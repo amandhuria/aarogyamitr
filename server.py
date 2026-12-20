@@ -5,6 +5,7 @@ Zero external Python dependencies (stdlib ThreadingHTTPServer + SQLite + PBKDF2 
 Strict single-language fields (_en / _hi) throughout.
 """
 
+import re
 import os
 import json
 import math
@@ -27,18 +28,100 @@ DATA_DIR = os.environ.get("DATA_DIR", BASE_DIR)
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, "aarogya.db")
 
+INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+DISCLAIMER_EN = "General wellness guidance, not medical advice. Check with your doctor."
+DISCLAIMER_HI = "यह सामान्य स्वास्थ्य मार्गदर्शन है, चिकित्सकीय सलाह नहीं। कृपया अपने डॉक्टर से परामर्श करें।"
+MEDICAL_GUARDRAIL_RE = re.compile(
+    r"(insulin|metformin|glimepiride|amlodipine|telmisartan|losartan|atorvastatin|thyroxine|dosage|dose\b|"
+    r"stop taking|skip my med|change my med|increase my|decrease my|double my|prescribe|diagnos|"
+    r"mg\s*(tablet|pill|dose|twice|daily)|units?\s*of\s*insulin|"
+    r"इंसुलिन|खुराक|डोज़|डोज|दवा\s*बदल|दवा\s*बंद|दवा\s*बढ़ा|दवा\s*घटा|प्रिस्क्राइब|निदान)",
+    re.I,
+)
+MEDICAL_OUTPUT_UNSAFE_RE = re.compile(
+    r"(take\s+\d+\s*(mg|units?|tablets?|pills?)|stop\s+taking\s+your|reduce\s+your\s+(dose|medication|insulin|tablet)|"
+    r"increase\s+your\s+(dose|medication|insulin|tablet)|you\s+have\s+been\s+diagnosed|i\s+diagnose)",
+    re.I,
+)
+
 AI_LOCK = threading.Lock()
 AI_CACHE = {}
 REGULATOR_ACTIVE = False
 REGULATOR_THREAD = None
 
+RATE_LOCK = threading.Lock()
+RATE_BUCKETS = {}
+JOIN_FAILURES = {}
+
+
+def _check_rate_limit(bucket_key, max_hits, window_sec):
+    now = time.time()
+    with RATE_LOCK:
+        hits = [t for t in RATE_BUCKETS.get(bucket_key, []) if now - t < window_sec]
+        if len(hits) >= max_hits:
+            retry_after = max(1, int(window_sec - (now - hits[0])))
+            RATE_BUCKETS[bucket_key] = hits
+            return False, retry_after
+        hits.append(now)
+        RATE_BUCKETS[bucket_key] = hits
+        return True, 0
+
+
+def _is_join_locked(ip):
+    now = time.time()
+    with RATE_LOCK:
+        fails = [t for t in JOIN_FAILURES.get(ip, []) if now - t < 900]
+        JOIN_FAILURES[ip] = fails
+        if len(fails) >= 5:
+            return True, max(1, int(900 - (now - fails[0])))
+        return False, 0
+
+
+def _record_join_failure(ip):
+    now = time.time()
+    with RATE_LOCK:
+        fails = [t for t in JOIN_FAILURES.get(ip, []) if now - t < 900]
+        fails.append(now)
+        JOIN_FAILURES[ip] = fails
+
+
+def _clear_join_failures(ip):
+    with RATE_LOCK:
+        JOIN_FAILURES.pop(ip, None)
+
+
+def _normalize_invite_code(code):
+    return "".join(c for c in (code or "").upper() if c.isalnum())
+
+
+def _format_invite_code(raw_code):
+    c = _normalize_invite_code(raw_code)
+    if len(c) == 8:
+        return f"{c[:4]}-{c[4:]}"
+    return c
+
+
+def _generate_secure_invite_code():
+    raw = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(8))
+    return raw
+
 
 def _has_any_gemini_key(profile=None):
-    if (os.environ.get("GEMINI_API_KEY") or "").strip():
-        return True
-    if profile and (profile.get("gemini_api_key") or "").strip():
-        return True
-    return False
+    return bool((os.environ.get("GEMINI_API_KEY") or "").strip())
+
+
+def _utc_now_str():
+    return datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _apply_medical_safety_text(text, lang="en"):
+    if not text:
+        return ""
+    if MEDICAL_OUTPUT_UNSAFE_RE.search(text):
+        if lang == "hi":
+            return "मैं दवाइयां बदलने, खुराक तय करने या बीमारी का निदान करने की सलाह नहीं दे सकता। कृपया अपने डॉक्टर से तुरंत परामर्श करें।"
+        return "I cannot recommend medication changes, doses, or diagnoses. Please consult your doctor directly."
+    return text
 
 
 def _run_regulator_for_member(member_id):
@@ -51,38 +134,41 @@ def _run_regulator_for_member(member_id):
         if not state or not profile:
             return
 
-        ai_mode = "gemini_live" if _has_any_gemini_key(profile) else "clinical_engine"
+        ai_mode = "gemini_live" if _has_any_gemini_key() else "clinical_engine"
         briefing_en = dict(state["briefing_en"])
         briefing_hi = dict(state["briefing_hi"])
 
-        gemini_key = (profile.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY") or "").strip()
-        if gemini_key:
+        gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+        if gemini_key and state.get("has_metrics_today"):
             try:
                 sys_s = state["systems"]
                 lv = state["vitals"]["latest"]
                 prompt = (
-                    f"You are an AI physiological health regulator for {profile['name']} ({profile['age']}yo Indian parent, ailments: {profile['ailments']}). "
-                    f"Metrics: Recovery {sys_s['recovery']['score']}% ({sys_s['recovery']['zone']}), HRV {sys_s['recovery']['hrv_ms']}ms ({sys_s['recovery']['hrv_delta_ms']:+d} vs baseline), "
-                    f"RHR {sys_s['recovery']['resting_hr']}bpm ({sys_s['recovery']['rhr_delta_bpm']:+d}), Strain {sys_s['strain']['strain_21']}/21 (target {sys_s['strain']['target_min_21']}-{sys_s['strain']['target_max_21']}), "
-                    f"Sleep Need {sys_s['sleep']['sleep_need_hours']}h, Efficiency {sys_s['sleep']['sleep_efficiency']}%, Consistency {sys_s['sleep']['sleep_consistency']}%, "
-                    f"Stress {sys_s['stress']['stress_3']}/3.0, BP {lv['bp_systolic']}/{lv['bp_diastolic']}, Fasting Sugar {lv['blood_sugar_fasting']} mg/dL, "
+                    f"You are an AI wellness regulator for {profile['name']} ({profile['age']}yo Indian parent, ailments: {profile['ailments']}). "
+                    "STRICT SAFETY RULES: NEVER diagnose conditions, NEVER prescribe or change medications or doses (such as insulin, metformin, or BP tablets). Always treat this as general wellness guidance and advise checking with a doctor. "
+                    f"Metrics: Recovery {sys_s['recovery']['score']}%, Sleep Need {sys_s['sleep']['sleep_need_hours']}h, "
+                    f"BP {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, Fasting Sugar {lv.get('blood_sugar_fasting')} mg/dL, "
                     f"Remaining protein {state['deficit']['protein']}g, calcium {state['deficit']['calcium']}mg. "
                     "Return ONLY valid JSON with keys: headline_en, summary_en, headline_hi, summary_hi (keep English and Hindi strictly separate, max 1 sentence each)."
                 )
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={gemini_key}"
-                req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"), headers={"Content-Type": "application/json"})
+                url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key},
+                )
                 with urllib.request.urlopen(req, timeout=10) as resp:
                     raw_t = json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"].strip()
                     raw_t = raw_t.replace("```json", "").replace("```", "").strip()
                     parsed = json.loads(raw_t)
                     if parsed.get("headline_en"):
-                        briefing_en["headline"] = parsed["headline_en"]
+                        briefing_en["headline"] = _apply_medical_safety_text(parsed["headline_en"], "en")
                     if parsed.get("summary_en"):
-                        briefing_en["summary"] = parsed["summary_en"]
+                        briefing_en["summary"] = _apply_medical_safety_text(parsed["summary_en"], "en")
                     if parsed.get("headline_hi"):
-                        briefing_hi["headline"] = parsed["headline_hi"]
+                        briefing_hi["headline"] = _apply_medical_safety_text(parsed["headline_hi"], "hi")
                     if parsed.get("summary_hi"):
-                        briefing_hi["summary"] = parsed["summary_hi"]
+                        briefing_hi["summary"] = _apply_medical_safety_text(parsed["summary_hi"], "hi")
             except Exception as exc:
                 print(f"Background Gemini synthesis fallback for member {member_id}: {exc}")
                 ai_mode = "clinical_engine"
@@ -153,9 +239,8 @@ def verify_password(password, stored_hash):
         return False
 
 
-def make_invite_code(family_name):
-    prefix = "".join(c for c in (family_name or "FAM").upper() if c.isalpha())[:6] or "FAMILY"
-    return f"{prefix}-{secrets.randbelow(900) + 100}"
+def make_invite_code(family_name=None):
+    return _format_invite_code(_generate_secure_invite_code())
 
 
 # ==============================================================================
@@ -499,6 +584,12 @@ MEAL_PLAN_TEMPLATES = [
         "name_hi": "मधुमेह व हड्डी देखभाल आहार योजना",
         "focus_en": "Steady blood sugar, high fiber & joint calcium",
         "focus_hi": "स्थिर शुगर, उच्च फाइबर व जोड़ों के लिए कैल्शियम",
+        "author_en": "AarogyaMitr Wellness Template",
+        "author_hi": "आरोग्य मित्र सामान्य टेम्पलेट",
+        "last_reviewed": "2026-12-01",
+        "who_for_en": "Adults managing blood sugar & bone strength (confirm with doctor)",
+        "who_for_hi": "शुगर और हड्डियों की देखभाल करने वाले वरिष्ठ (डॉक्टर से पुष्टि करें)",
+        "is_medical_condition": True,
         "tags_en": ["Low GI", "High Protein", "Senior Safe"],
         "tags_hi": ["कम जीआई", "उच्च प्रोटीन", "वरिष्ठ सुरक्षित"],
         "slots": {
@@ -514,6 +605,12 @@ MEAL_PLAN_TEMPLATES = [
         "name_hi": "हृदय व रक्तचाप कम-नमक आहार योजना",
         "focus_en": "Low sodium (<1400mg), high potassium & gentle fats",
         "focus_hi": "कम सोडियम (<1400 मि.ग्रा.) व पोटेशियम युक्त आहार",
+        "author_en": "AarogyaMitr Wellness Template",
+        "author_hi": "आरोग्य मित्र सामान्य टेम्पलेट",
+        "last_reviewed": "2026-12-01",
+        "who_for_en": "Adults watching blood pressure & sodium (confirm with doctor)",
+        "who_for_hi": "रक्तचाप और नमक नियंत्रित करने वाले वरिष्ठ (डॉक्टर से पुष्टि करें)",
+        "is_medical_condition": True,
         "tags_en": ["Low Sodium", "Heart Friendly", "DASH"],
         "tags_hi": ["कम सोडियम", "हृदय अनुकूल", "बीपी नियंत्रक"],
         "slots": {
@@ -529,6 +626,12 @@ MEAL_PLAN_TEMPLATES = [
         "name_hi": "हड्डी व जोड़ कैल्शियम युक्त योजना",
         "focus_en": "1300mg calcium target with paneer, curd, ragi & haldi",
         "focus_hi": "पनीर, दही, रागी व हल्दी के साथ उच्च कैल्शियम",
+        "author_en": "AarogyaMitr Wellness Template",
+        "author_hi": "आरोग्य मित्र सामान्य टेम्पलेट",
+        "last_reviewed": "2026-12-01",
+        "who_for_en": "Older adults focusing on bone & joint support (confirm with doctor)",
+        "who_for_hi": "हड्डियों व जोड़ों के स्वास्थ्य हेतु वरिष्ठ (डॉक्टर से पुष्टि करें)",
+        "is_medical_condition": True,
         "tags_en": ["High Calcium", "Anti-Inflammatory", "Joints"],
         "tags_hi": ["उच्च कैल्शियम", "सूजन रोधी", "जोड़ों हेतु उत्तम"],
         "slots": {
@@ -544,6 +647,12 @@ MEAL_PLAN_TEMPLATES = [
         "name_hi": "सुपाच्य व एसिडिटी राहत आहार योजना",
         "focus_en": "Probiotic, low-spice meals easy on stomach",
         "focus_hi": "पेट के लिए हल्का, कम मसालेदार व सुपाच्य भोजन",
+        "author_en": "AarogyaMitr Wellness Template",
+        "author_hi": "आरोग्य मित्र सामान्य टेम्पलेट",
+        "last_reviewed": "2026-12-01",
+        "who_for_en": "General gentle digestion comfort (check allergies first)",
+        "who_for_hi": "हल्के व सुपाच्य भोजन हेतु (पहले एलर्जी की जांच करें)",
+        "is_medical_condition": False,
         "tags_en": ["Easy Digestion", "Probiotic", "Low Spice"],
         "tags_hi": ["सुपाच्य", "प्रोबायोटिक", "कम मसाला"],
         "slots": {
@@ -562,6 +671,12 @@ FITNESS_PLAN_TEMPLATES = [
         "name_hi": "घुटनों व जोड़ों के लिए कोमल व्यायाम",
         "focus_en": "Zero-impact chair strength & stiffness relief",
         "focus_hi": "बिना दबाव के कुर्सी व्यायाम व अकड़न से राहत",
+        "author_en": "AarogyaMitr Wellness Template",
+        "author_hi": "आरोग्य मित्र सामान्य टेम्पलेट",
+        "last_reviewed": "2026-12-01",
+        "who_for_en": "Seniors with knee stiffness seeking seated movement",
+        "who_for_hi": "घुटनों की अकड़न वाले वरिष्ठ जो कुर्सी व्यायाम चाहते हैं",
+        "is_medical_condition": True,
         "exercise_ids": ["chair_knee_extension", "chair_surya_namaskar", "calf_raises_chair"],
     },
     {
@@ -570,6 +685,12 @@ FITNESS_PLAN_TEMPLATES = [
         "name_hi": "मधुमेह व हृदय स्फूर्ति व्यायाम योजना",
         "focus_en": "Post-meal glucose clearance & upper-body bone strength",
         "focus_hi": "भोजन के बाद शुगर नियंत्रण व हड्डियों की मजबूती",
+        "author_en": "AarogyaMitr Wellness Template",
+        "author_hi": "आरोग्य मित्र सामान्य टेम्पलेट",
+        "last_reviewed": "2026-12-01",
+        "who_for_en": "Mobile seniors approved for light walking (confirm with doctor)",
+        "who_for_hi": "हल्की सैर के लिए सक्षम वरिष्ठ (डॉक्टर से पुष्टि करें)",
+        "is_medical_condition": True,
         "exercise_ids": ["shatapawali_brisk_walk", "anulom_vilom_pranayama", "wall_pushups"],
     },
     {
@@ -578,6 +699,12 @@ FITNESS_PLAN_TEMPLATES = [
         "name_hi": "रक्तचाप शांति व प्राणायाम दिनचर्या",
         "focus_en": "Parasympathetic breathing, gentle mobility & light walking",
         "focus_hi": "तनाव मुक्ति, हल्का योग व शांत सैर",
+        "author_en": "AarogyaMitr Wellness Template",
+        "author_hi": "आरोग्य मित्र सामान्य टेम्पलेट",
+        "last_reviewed": "2026-12-01",
+        "who_for_en": "Seniors focusing on calm breathing and gentle walking",
+        "who_for_hi": "शांत श्वास और हल्की सैर करने वाले वरिष्ठ",
+        "is_medical_condition": True,
         "exercise_ids": ["anulom_vilom_pranayama", "chair_surya_namaskar", "shatapawali_brisk_walk"],
     },
 ]
@@ -779,6 +906,118 @@ def init_db():
         )
     """)
 
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS family_invites (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            family_id INTEGER NOT NULL,
+            member_id INTEGER,
+            code TEXT UNIQUE NOT NULL,
+            role TEXT DEFAULT 'parent',
+            created_by_user_id INTEGER,
+            created_by_name TEXT,
+            expires_at TEXT NOT NULL,
+            used_at TEXT,
+            used_by_user_id INTEGER,
+            status TEXT DEFAULT 'active',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS member_sharing_preferences (
+            member_id INTEGER PRIMARY KEY,
+            share_medicines INTEGER DEFAULT 1,
+            share_meals INTEGER DEFAULT 1,
+            share_vitals INTEGER DEFAULT 1,
+            share_mood INTEGER DEFAULT 1,
+            consent_version TEXT DEFAULT '1.0',
+            consented_at TIMESTAMP,
+            revoked_at TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS data_access_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            member_id INTEGER NOT NULL,
+            viewer_user_id INTEGER,
+            viewer_name TEXT,
+            action TEXT,
+            viewed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS plan_assignment_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            member_id INTEGER NOT NULL,
+            plan_type TEXT NOT NULL,
+            plan_id TEXT,
+            plan_name TEXT,
+            assigned_by_user_id INTEGER,
+            assigned_by_name TEXT,
+            clinician_confirmed INTEGER DEFAULT 0,
+            confirmed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS member_alert_thresholds (
+            member_id INTEGER PRIMARY KEY,
+            bp_sys_urgent INTEGER DEFAULT 180,
+            bp_dia_urgent INTEGER DEFAULT 120,
+            sugar_low_urgent INTEGER DEFAULT 70,
+            sugar_high_urgent INTEGER DEFAULT 300,
+            spo2_low_urgent INTEGER DEFAULT 92,
+            clinician_confirmed INTEGER DEFAULT 0,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS care_alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            member_id INTEGER NOT NULL,
+            severity TEXT DEFAULT 'urgent',
+            code TEXT,
+            message_en TEXT,
+            message_hi TEXT,
+            metric_value TEXT,
+            status TEXT DEFAULT 'open',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            resolved_at TIMESTAMP
+        )
+    """)
+
+    # Idempotent column migrations for existing DBs
+    migrations = [
+        "ALTER TABLE families ADD COLUMN is_demo INTEGER DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN approval_status TEXT DEFAULT 'approved'",
+        "ALTER TABLE users ADD COLUMN is_demo INTEGER DEFAULT 0",
+        "ALTER TABLE sessions ADD COLUMN expires_at TEXT",
+        "ALTER TABLE family_members ADD COLUMN data_source_mode TEXT DEFAULT 'manual'",
+        "ALTER TABLE family_members ADD COLUMN is_demo INTEGER DEFAULT 0",
+        "ALTER TABLE member_vitals_logs ADD COLUMN data_source TEXT DEFAULT 'manual'",
+        "ALTER TABLE member_meal_logs ADD COLUMN data_source TEXT DEFAULT 'manual'",
+    ]
+    for sql in migrations:
+        try:
+            cur.execute(sql)
+        except sqlite3.OperationalError:
+            pass
+
+    # Phase 1 security hygiene: scrub any legacy client-stored Gemini keys
+    try:
+        cur.execute("UPDATE family_members SET gemini_api_key = '' WHERE gemini_api_key IS NOT NULL AND gemini_api_key != ''")
+    except sqlite3.OperationalError:
+        pass
+
+    # Mark existing seeded Sharma demo family explicitly as demo data
+    cur.execute("UPDATE families SET is_demo = 1 WHERE family_name = 'Sharma Family' AND invite_code = 'SHARMA-482'")
+    cur.execute("UPDATE users SET is_demo = 1 WHERE email IN ('rohan@sharma.family', 'sunita@sharma.family', 'rajesh@sharma.family')")
+    cur.execute("UPDATE family_members SET is_demo = 1, data_source_mode = 'demo_simulated', wearable_source = 'Demo simulated data (not live watch)' WHERE family_id IN (SELECT id FROM families WHERE is_demo = 1)")
+
     conn.commit()
     seed_demo_family(conn)
     conn.close()
@@ -863,16 +1102,16 @@ def seed_demo_family(conn):
     now_ts = _now_ts()
     today_str = get_today_str()
 
-    # 1. Sharma Family
-    cur.execute("INSERT INTO families (family_name, invite_code) VALUES (?, ?)", ("Sharma Family", "SHARMA-482"))
+    # 1. Sharma Family (explicitly marked as demo data)
+    cur.execute("INSERT INTO families (family_name, invite_code, is_demo) VALUES (?, ?, 1)", ("Sharma Family", "SHARMA-482"))
     fam_id = cur.lastrowid
 
     # 2. Parent 1: Sunita (Mother)
     cur.execute("""
         INSERT INTO family_members
         (family_id, name, relation_en, relation_hi, age, sex, height_cm, weight_kg, activity_level,
-         dietary_preference, ailments, sleep_goal_hours, water_goal_glasses, wearable_source, last_sync_at)
-        VALUES (?, 'Sunita', 'Mother', 'माता जी', 62, 'female', 158, 64, 'light', 'vegetarian', ?, 7.5, 8, 'Apple Watch Series 10 + FreeStyle Libre', ?)
+         dietary_preference, ailments, sleep_goal_hours, water_goal_glasses, wearable_source, data_source_mode, is_demo, last_sync_at)
+        VALUES (?, 'Sunita', 'Mother', 'माता जी', 62, 'female', 158, 64, 'light', 'vegetarian', ?, 7.5, 8, 'Demo simulated data (not live watch)', 'demo_simulated', 1, ?)
     """, (fam_id, json.dumps(["diabetes", "joint_pain"]), now_ts))
     sunita_id = cur.lastrowid
 
@@ -880,25 +1119,28 @@ def seed_demo_family(conn):
     cur.execute("""
         INSERT INTO family_members
         (family_id, name, relation_en, relation_hi, age, sex, height_cm, weight_kg, activity_level,
-         dietary_preference, ailments, sleep_goal_hours, water_goal_glasses, wearable_source, last_sync_at)
-        VALUES (?, 'Rajesh', 'Father', 'पिता जी', 66, 'male', 171, 72.2, 'light', 'vegetarian', ?, 7.5, 8, 'Fitbit Sense 2', ?)
+         dietary_preference, ailments, sleep_goal_hours, water_goal_glasses, wearable_source, data_source_mode, is_demo, last_sync_at)
+        VALUES (?, 'Rajesh', 'Father', 'पिता जी', 66, 'male', 171, 72.2, 'light', 'vegetarian', ?, 7.5, 8, 'Demo simulated data (not live watch)', 'demo_simulated', 1, ?)
     """, (fam_id, json.dumps(["hypertension", "cholesterol"]), now_ts))
     rajesh_id = cur.lastrowid
 
-    # 4. Seed Auth Users (demo password: demo123)
+    # 4. Seed Auth Users (demo password: demo123 — gated behind ?demo=1)
     pw_hash = hash_password("demo123")
     cur.execute("""
-        INSERT INTO users (family_id, email, password_hash, full_name, role, linked_member_id)
-        VALUES (?, 'rohan@sharma.family', ?, 'Rohan Sharma', 'child', NULL)
+        INSERT INTO users (family_id, email, password_hash, full_name, role, linked_member_id, approval_status, is_demo)
+        VALUES (?, 'rohan@sharma.family', ?, 'Rohan Sharma', 'child', NULL, 'approved', 1)
     """, (fam_id, pw_hash))
     cur.execute("""
-        INSERT INTO users (family_id, email, password_hash, full_name, role, linked_member_id)
-        VALUES (?, 'sunita@sharma.family', ?, 'Sunita', 'parent', ?)
+        INSERT INTO users (family_id, email, password_hash, full_name, role, linked_member_id, approval_status, is_demo)
+        VALUES (?, 'sunita@sharma.family', ?, 'Sunita', 'parent', ?, 'approved', 1)
     """, (fam_id, pw_hash, sunita_id))
     cur.execute("""
-        INSERT INTO users (family_id, email, password_hash, full_name, role, linked_member_id)
-        VALUES (?, 'rajesh@sharma.family', ?, 'Rajesh', 'parent', ?)
+        INSERT INTO users (family_id, email, password_hash, full_name, role, linked_member_id, approval_status, is_demo)
+        VALUES (?, 'rajesh@sharma.family', ?, 'Rajesh', 'parent', ?, 'approved', 1)
     """, (fam_id, pw_hash, rajesh_id))
+    for mid in (sunita_id, rajesh_id):
+        cur.execute("INSERT OR IGNORE INTO member_sharing_preferences (member_id, share_medicines, share_meals, share_vitals, share_mood, consented_at) VALUES (?, 1, 1, 1, 1, CURRENT_TIMESTAMP)", (mid,))
+        cur.execute("INSERT OR IGNORE INTO member_alert_thresholds (member_id) VALUES (?)", (mid,))
 
     # 5. Seed 7-day telemetry
     _seed_member_history(cur, sunita_id, is_father=False)
@@ -1212,6 +1454,8 @@ def analyze_food_input(data, profile):
                     "food_quality_score": fq, "glycemic_impact": gi,
                     "glucose_curve": _build_glucose_curve(baseline_sugar, norm["carbs"], norm["fiber"], norm["protein"], has_diabetes),
                     "confidence": 0.99, "image": "/sample_foods/thali.jpg",
+                    "data_source": "manual",
+                    "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI,
                 }
 
     if food_id:
@@ -1237,38 +1481,49 @@ def analyze_food_input(data, profile):
                     "food_quality_score": fq, "glycemic_impact": gi,
                     "glucose_curve": _build_glucose_curve(baseline_sugar, norm["carbs"], norm["fiber"], norm["protein"], has_diabetes),
                     "confidence": 0.96, "image": preset["image"],
+                    "data_source": "manual",
+                    "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI,
                 }
 
-    # Optional Gemini Multimodal / Text Analysis
-    gemini_key = (profile.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY") or "").strip()
+    # Optional Server-Side Gemini Multimodal / Text Analysis (env key only)
+    gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
     if gemini_key and (image_base64 or dish_name):
         try:
             prompt = (
-                f"You are an Indian clinical geriatric dietitian. Profile: Age {profile.get('age')}, Sex {profile.get('sex')}, "
+                f"You are an Indian nutrition assistant. Profile: Age {profile.get('age')}, Sex {profile.get('sex')}, "
                 f"Ailments: {ailments}, Diet: {profile.get('dietary_preference')}. "
+                "STRICT SAFETY RULES: NEVER diagnose conditions, NEVER prescribe or change medications or doses (such as insulin, metformin, or BP tablets). Always state that guidance is general wellness information and to check with a doctor. "
                 f"Analyze this meal {'from the image' if image_base64 else 'described as: ' + dish_name}. "
                 "Return ONLY valid JSON: dish_name_en, dish_name_hi, subtitle_en, subtitle_hi, "
                 "items ([{name_en, name_hi, portion_en, portion_hi, cal, p, c, f, fib, ca, na, k}]), "
                 "totals ({calories, protein, carbs, fat, fiber, calcium, sodium, potassium}), "
                 "health_notes_en ([]), health_notes_hi ([]). Keep English and Hindi strictly separate."
             )
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={gemini_key}"
+            url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
             parts = [{"text": prompt}]
             if image_base64:
                 mime = image_base64.split(";")[0].split(":")[1] if "," in image_base64 else "image/jpeg"
                 raw_b64 = image_base64.split(",")[1] if "," in image_base64 else image_base64
                 parts.append({"inline_data": {"mime_type": mime, "data": raw_b64}})
-            req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}]}).encode("utf-8"), headers={"Content-Type": "application/json"})
+            req = urllib.request.Request(
+                url,
+                data=json.dumps({"contents": [{"parts": parts}]}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key},
+            )
             with urllib.request.urlopen(req, timeout=12) as resp:
                 raw_text = json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"].strip()
                 raw_text = raw_text.replace("```json", "").replace("```", "").strip()
                 parsed = json.loads(raw_text)
                 norm = parsed.get("totals", {})
                 fq, gi = _score_meal_quality(norm, ailments)
+                parsed["health_notes_en"] = [_apply_medical_safety_text(n, "en") for n in parsed.get("health_notes_en", [])]
+                parsed["health_notes_hi"] = [_apply_medical_safety_text(n, "hi") for n in parsed.get("health_notes_hi", [])]
                 parsed.update({
                     "meal_type": meal_type, "food_quality_score": fq, "glycemic_impact": gi,
                     "glucose_curve": _build_glucose_curve(baseline_sugar, norm.get("carbs", 35), norm.get("fiber", 5), norm.get("protein", 12), has_diabetes),
                     "confidence": 0.94,
+                    "data_source": "photo_ai",
+                    "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI,
                 })
                 return parsed
         except Exception as exc:
@@ -1333,6 +1588,8 @@ def analyze_food_input(data, profile):
         "food_quality_score": fq, "glycemic_impact": gi,
         "glucose_curve": _build_glucose_curve(baseline_sugar, norm["carbs"], norm["fiber"], norm["protein"], has_diabetes),
         "confidence": 0.92, "image": img,
+        "data_source": "photo_ai" if image_base64 else "manual",
+        "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI,
     }
 
 
@@ -1340,58 +1597,197 @@ def _fetch_member(cur, member_id):
     cur.execute("""
         SELECT id, family_id, name, relation_en, relation_hi, age, sex, height_cm, weight_kg,
                activity_level, dietary_preference, ailments, sleep_goal_hours, water_goal_glasses,
-               gemini_api_key, wearable_source, last_sync_at
+               wearable_source, last_sync_at, COALESCE(data_source_mode, 'manual'), COALESCE(is_demo, 0)
         FROM family_members WHERE id = ?
     """, (member_id,))
     r = cur.fetchone()
     if not r:
         return None
+    is_demo = bool(r[17])
     return {
         "id": r[0], "family_id": r[1], "name": r[2], "relation_en": r[3], "relation_hi": r[4],
         "age": r[5], "sex": r[6], "height_cm": r[7], "weight_kg": r[8],
         "activity_level": r[9], "dietary_preference": r[10],
         "ailments": json.loads(r[11]) if r[11] else [],
         "sleep_goal_hours": r[12] or 7.5, "water_goal_glasses": r[13] or 8,
-        "has_gemini_key": bool(r[14]), "gemini_api_key": r[14] or "",
-        "wearable_source": r[15] or "Apple Watch Series 10",
-        "last_sync_at": r[16] or _now_ts(),
+        "wearable_source": r[14] or ("Demo simulated data (not live watch)" if is_demo else "Manual entry"),
+        "last_sync_at": r[15] or "",
+        "data_source_mode": r[16] or ("demo_simulated" if is_demo else "manual"),
+        "is_demo": is_demo,
     }
 
 
 def _get_session_user(conn, headers):
     auth = headers.get("Authorization", "")
     token = auth[7:].strip() if auth.startswith("Bearer ") else ""
+    if not token:
+        return None
     cur = conn.cursor()
-    if token:
-        cur.execute("""
-            SELECT u.id, u.family_id, u.email, u.full_name, u.role, u.linked_member_id, u.preferred_language, u.theme,
-                   f.family_name, f.invite_code
-            FROM sessions s
-            JOIN users u ON s.user_id = u.id
-            JOIN families f ON u.family_id = f.id
-            WHERE s.token = ?
-        """, (token,))
-        row = cur.fetchone()
-        if row:
-            return _user_dict(row)
-    # Default gracefully to Demo Caregiver Rohan for seamless instant investor presentation
     cur.execute("""
         SELECT u.id, u.family_id, u.email, u.full_name, u.role, u.linked_member_id, u.preferred_language, u.theme,
-               f.family_name, f.invite_code
-        FROM users u
+               f.family_name, f.invite_code, COALESCE(u.approval_status, 'approved'), COALESCE(u.is_demo, 0), s.expires_at
+        FROM sessions s
+        JOIN users u ON s.user_id = u.id
         JOIN families f ON u.family_id = f.id
-        ORDER BY u.id ASC LIMIT 1
-    """)
+        WHERE s.token = ?
+    """, (token,))
     row = cur.fetchone()
-    return _user_dict(row) if row else None
+    if not row:
+        return None
+    if row[12]:
+        try:
+            exp = datetime.strptime(row[12][:19], "%Y-%m-%d %H:%M:%S")
+            if exp <= datetime.utcnow():
+                cur.execute("DELETE FROM sessions WHERE token = ?", (token,))
+                conn.commit()
+                return None
+        except Exception:
+            pass
+    return _user_dict(row[:12])
 
 
 def _user_dict(row):
     return {
         "id": row[0], "family_id": row[1], "email": row[2], "full_name": row[3],
         "role": row[4], "linked_member_id": row[5], "preferred_language": row[6] or "en",
-        "theme": row[7] or "light", "family_name": row[8], "invite_code": row[9],
+        "theme": row[7] or "dark", "family_name": row[8], "invite_code": row[9],
+        "approval_status": row[10] if len(row) > 10 else "approved",
+        "is_demo": bool(row[11]) if len(row) > 11 else False,
     }
+
+
+def _verify_member_access(conn, user, member_id, require_caregiver=False):
+    if not user or user.get("approval_status") != "approved":
+        return False, "Awaiting caregiver approval", 403
+    if require_caregiver and user.get("role") != "child":
+        return False, "Caregiver role required", 403
+    cur = conn.cursor()
+    cur.execute("SELECT family_id FROM family_members WHERE id = ?", (member_id,))
+    row = cur.fetchone()
+    if not row or row[0] != user["family_id"]:
+        return False, "Access denied", 403
+    if user.get("role") == "parent" and user.get("linked_member_id") != member_id:
+        return False, "Access denied", 403
+    return True, None, 200
+
+
+def _get_sharing_prefs(cur, member_id):
+    cur.execute("""
+        SELECT share_medicines, share_meals, share_vitals, share_mood, consent_version, consented_at, revoked_at
+        FROM member_sharing_preferences WHERE member_id = ?
+    """, (member_id,))
+    r = cur.fetchone()
+    if not r:
+        return {"share_medicines": True, "share_meals": True, "share_vitals": True, "share_mood": True, "consent_version": "1.0", "consented_at": None, "revoked_at": None}
+    return {
+        "share_medicines": bool(r[0]), "share_meals": bool(r[1]), "share_vitals": bool(r[2]), "share_mood": bool(r[3]),
+        "consent_version": r[4] or "1.0", "consented_at": r[5], "revoked_at": r[6],
+    }
+
+
+def _get_thresholds(cur, member_id):
+    cur.execute("""
+        SELECT bp_sys_urgent, bp_dia_urgent, sugar_low_urgent, sugar_high_urgent, spo2_low_urgent, clinician_confirmed, updated_at
+        FROM member_alert_thresholds WHERE member_id = ?
+    """, (member_id,))
+    r = cur.fetchone()
+    if not r:
+        return {"bp_sys_urgent": 180, "bp_dia_urgent": 120, "sugar_low_urgent": 70, "sugar_high_urgent": 300, "spo2_low_urgent": 92, "clinician_confirmed": False, "updated_at": None}
+    return {
+        "bp_sys_urgent": int(r[0]), "bp_dia_urgent": int(r[1]), "sugar_low_urgent": int(r[2]),
+        "sugar_high_urgent": int(r[3]), "spo2_low_urgent": int(r[4]),
+        "clinician_confirmed": bool(r[5]), "updated_at": r[6],
+    }
+
+
+def _log_data_access(conn, member_id, viewer_user, action):
+    if not viewer_user or viewer_user.get("role") != "child":
+        return
+    try:
+        cur = conn.cursor()
+        cutoff = (datetime.utcnow() - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+        cur.execute("""
+            SELECT id FROM data_access_logs
+            WHERE member_id = ? AND viewer_user_id = ? AND action = ? AND viewed_at >= ?
+            LIMIT 1
+        """, (member_id, viewer_user["id"], action, cutoff))
+        if cur.fetchone():
+            return
+        cur.execute("""
+            INSERT INTO data_access_logs (member_id, viewer_user_id, viewer_name, action, viewed_at)
+            VALUES (?, ?, ?, ?, ?)
+        """, (member_id, viewer_user["id"], viewer_user["full_name"], action, _utc_now_str()))
+        conn.commit()
+    except Exception:
+        pass
+
+
+def _redact_state_for_caregiver(state, prefs):
+    out = dict(state)
+    if not prefs.get("share_vitals", True):
+        out["vitals"] = {"hidden": True, "latest": {}, "history": []}
+        if "systems" in out:
+            out["systems"] = dict(out["systems"])
+            out["systems"]["health_monitor"] = {"hidden": True, "in_range_count": 0, "total_vitals_count": 0, "vitals": []}
+        out["alerts_en"] = [a for a in out.get("alerts_en", []) if "BP" not in a and "sugar" not in a.lower() and "oxygen" not in a.lower()]
+        out["alerts_hi"] = [a for a in out.get("alerts_hi", []) if "बीपी" not in a and "शुगर" not in a and "ऑक्सीजन" not in a]
+    if not prefs.get("share_meals", True):
+        out["meals"] = []
+        out["consumed"] = {"hidden": True}
+        out["meals_hidden"] = True
+    if not prefs.get("share_medicines", True):
+        if "journal" in out:
+            j = dict(out["journal"])
+            h = dict(j.get("habits", {}))
+            h.pop("medicines_on_time", None)
+            j["habits"] = h
+            out["journal"] = j
+        out["alerts_en"] = [a for a in out.get("alerts_en", []) if "medicine" not in a.lower()]
+        out["alerts_hi"] = [a for a in out.get("alerts_hi", []) if "दवाई" not in a]
+    if not prefs.get("share_mood", True):
+        if "journal" in out:
+            j = dict(out["journal"])
+            j["mood"] = None
+            j["joint_pain_level"] = None
+            j["mood_hidden"] = True
+            out["journal"] = j
+    out["sharing_prefs"] = prefs
+    return out
+
+
+def _evaluate_urgent_vitals(cur, member_id, bp_sys, bp_dia, fbs, ppbs, spo2):
+    th = _get_thresholds(cur, member_id)
+    found = []
+    if bp_sys and bp_dia and (bp_sys >= th["bp_sys_urgent"] or bp_dia >= th["bp_dia_urgent"]):
+        found.append({
+            "code": "bp_urgent",
+            "metric_value": f"{bp_sys}/{bp_dia} mmHg",
+            "message_en": f"Urgent: Blood pressure is {bp_sys}/{bp_dia} mmHg (threshold {th['bp_sys_urgent']}/{th['bp_dia_urgent']}). Please sit calmly, re-check, and call your doctor or emergency (112 in India).",
+            "message_hi": f"तुरंत ध्यान दें: रक्तचाप {bp_sys}/{bp_dia} mmHg है। शांत बैठें और तुरंत अपने डॉक्टर या आपातकालीन सेवा (112) को फ़ोन करें।",
+        })
+    for label_en, label_hi, val in [("Fasting sugar", "खाली पेट शुगर", fbs), ("Post-meal sugar", "भोजन बाद शुगर", ppbs)]:
+        if val and val < th["sugar_low_urgent"]:
+            found.append({
+                "code": "sugar_low_urgent",
+                "metric_value": f"{val} mg/dL",
+                "message_en": f"Urgent: {label_en} is very low ({val} mg/dL, below {th['sugar_low_urgent']}). Please call your doctor or emergency (112 in India).",
+                "message_hi": f"तुरंत ध्यान दें: {label_hi} बहुत कम ({val} mg/dL) है। कृपया तुरंत अपने डॉक्टर या 112 को फ़ोन करें।",
+            })
+        elif val and val > th["sugar_high_urgent"]:
+            found.append({
+                "code": "sugar_high_urgent",
+                "metric_value": f"{val} mg/dL",
+                "message_en": f"Urgent: {label_en} is very high ({val} mg/dL, above {th['sugar_high_urgent']}). Please call your doctor or emergency (112 in India).",
+                "message_hi": f"तुरंत ध्यान दें: {label_hi} बहुत अधिक ({val} mg/dL) है। कृपया तुरंत अपने डॉक्टर या 112 को फ़ोन करें।",
+            })
+    if spo2 and spo2 < th["spo2_low_urgent"]:
+        found.append({
+            "code": "spo2_low_urgent",
+            "metric_value": f"{spo2}%",
+            "message_en": f"Urgent: Blood oxygen (SpO2) is low ({spo2}%, below {th['spo2_low_urgent']}%). Please call your doctor or emergency (112 in India).",
+            "message_hi": f"तुरंत ध्यान दें: रक्त ऑक्सीजन ({spo2}%) कम है। कृपया तुरंत अपने डॉक्टर या आपातकालीन सेवा (112) को फ़ोन करें।",
+        })
+    return found
 
 
 def rank_exercises(user_ailments, recovery_zone="green", assigned_ids=None):
@@ -1464,7 +1860,9 @@ def compute_member_state(conn, member_id):
     """, (member_id,))
     m_rows = cur.fetchall()
     today_m = next((r for r in m_rows if r[0] == today_str), None)
-    if not today_m:
+    is_demo_member = bool(profile.get("is_demo"))
+    has_metrics_today = today_m is not None
+    if not today_m and is_demo_member:
         cur.execute("""
             INSERT OR IGNORE INTO member_daily_metrics
             (member_id, log_date, sleep_hours, sleep_quality, sleep_deep_min, sleep_rem_min, sleep_core_min, sleep_awake_min,
@@ -1483,27 +1881,37 @@ def compute_member_state(conn, member_id):
             FROM member_daily_metrics WHERE member_id = ? ORDER BY log_date DESC LIMIT 7
         """, (member_id,))
         m_rows = cur.fetchall()
-        today_m = next((r for r in m_rows if r[0] == today_str), m_rows[0])
+        today_m = next((r for r in m_rows if r[0] == today_str), m_rows[0] if m_rows else None)
+        has_metrics_today = today_m is not None
 
     # Journal
     cur.execute("SELECT habits_json, mood, joint_pain_level, notes FROM member_journal_entries WHERE member_id = ? AND log_date = ?", (member_id, today_str))
     jrow = cur.fetchone()
     habits = json.loads(jrow[0]) if (jrow and jrow[0]) else {}
-    mood = jrow[1] if jrow else 4
-    joint_pain = jrow[2] if jrow else 2
+    mood = jrow[1] if jrow else (4 if is_demo_member else None)
+    joint_pain = jrow[2] if jrow else (2 if is_demo_member else None)
 
     # Vitals
     cur.execute("""
-        SELECT id, log_date, timestamp, bp_systolic, bp_diastolic, blood_sugar_fasting, blood_sugar_pp, resting_hr, hrv_ms, resp_rate, spo2, weight_kg
+        SELECT id, log_date, timestamp, bp_systolic, bp_diastolic, blood_sugar_fasting, blood_sugar_pp, resting_hr, hrv_ms, resp_rate, spo2, weight_kg, COALESCE(data_source, 'manual')
         FROM member_vitals_logs WHERE member_id = ? ORDER BY id DESC LIMIT 7
     """, (member_id,))
     vrows = cur.fetchall()
-    lv = vrows[0] if vrows else (0, today_str, f"{today_str} 08:15:00", 126, 80, 110, 142, 68, 42, 15.1, 98, profile["weight_kg"])
+    has_vitals = len(vrows) > 0
+    if has_vitals:
+        lv = vrows[0]
+        latest_vitals_source = "demo_simulated" if is_demo_member else (lv[12] or "manual")
+    elif is_demo_member:
+        lv = (0, today_str, f"{today_str} 08:15:00", 126, 80, 110, 142, 68, 42, 15.1, 98, profile["weight_kg"], "demo_simulated")
+        latest_vitals_source = "demo_simulated"
+    else:
+        lv = (0, today_str, None, None, None, None, None, None, None, None, None, profile["weight_kg"], "manual")
+        latest_vitals_source = "manual"
 
     # Meals today
     cur.execute("""
         SELECT id, meal_type, slot_key, dish_name_en, dish_name_hi, calories, protein, carbs, fat, fiber, calcium, sodium, potassium,
-               health_notes_en, health_notes_hi, food_quality_score, glycemic_impact, glucose_curve_json, timestamp
+               health_notes_en, health_notes_hi, food_quality_score, glycemic_impact, glucose_curve_json, timestamp, COALESCE(data_source, 'manual')
         FROM member_meal_logs WHERE member_id = ? AND log_date = ? ORDER BY id DESC
     """, (member_id, today_str))
     meal_rows = cur.fetchall()
@@ -1557,33 +1965,47 @@ def compute_member_state(conn, member_id):
             "caregiver_note_en": afp_row[5] or "", "caregiver_note_hi": afp_row[6] or "",
         }
 
-    # Physiology Calculations
-    sleep_hours = float(today_m[1] or 7.3)
-    sleep_quality = int(today_m[2] or 80)
-    deep_min = int(today_m[3] or 82)
-    rem_min = int(today_m[4] or 96)
-    core_min = int(today_m[5] or 225)
-    awake_min = int(today_m[6] or 28)
-    water_glasses = int(today_m[12] or 0)
-    nap_minutes = int(today_m[13] or 0)
-    rhr = int(lv[7] or today_m[14] or 68)
-    hrv = int(lv[8] or today_m[15] or 43)
-    resp_rate = float(lv[9] or today_m[16] or 15.0)
-    spo2 = int(lv[10] or today_m[17] or 98)
-    steps = int(today_m[18] or 3200)
+    # Physiology Calculations (strictly honest when a real member has no logged metrics yet)
+    _jp = joint_pain if joint_pain is not None else 2
+    _src_tag = "demo_simulated" if is_demo_member else "manual"
+    if today_m:
+        sleep_hours = float(today_m[1] if today_m[1] is not None else 0)
+        sleep_quality = int(today_m[2] or 0)
+        deep_min = int(today_m[3] or 0)
+        rem_min = int(today_m[4] or 0)
+        core_min = int(today_m[5] or 0)
+        awake_min = int(today_m[6] or 0)
+        water_glasses = int(today_m[12] or 0)
+        nap_minutes = int(today_m[13] or 0)
+        rhr = int(lv[7] if lv[7] is not None else (today_m[14] or 0))
+        hrv = int(lv[8] if lv[8] is not None else (today_m[15] or 0))
+        resp_rate = float(lv[9] if lv[9] is not None else (today_m[16] or 0))
+        spo2 = int(lv[10] if lv[10] is not None else (today_m[17] or 0))
+        steps = int(today_m[18] or 0)
+    else:
+        sleep_hours = 0.0
+        sleep_quality = 0
+        deep_min = rem_min = core_min = awake_min = 0
+        water_glasses = 0
+        nap_minutes = 0
+        rhr = int(lv[7] or 0)
+        hrv = int(lv[8] or 0)
+        resp_rate = float(lv[9] or 0)
+        spo2 = int(lv[10] or 0)
+        steps = 0
 
-    # 7-Day Rolling Baseline Regulators (HRV, RHR, Resp Rate, Sleep Variance)
-    hrv_vals = [float(r[15] or 42) for r in m_rows]
-    rhr_vals = [float(r[14] or 68) for r in m_rows]
-    rr_vals = [float(r[16] or 15.0) for r in m_rows]
-    sh_vals = [float(r[1] or 7.2) for r in m_rows]
-    hrv_baseline = round(sum(hrv_vals) / max(1, len(hrv_vals)))
-    rhr_baseline = round(sum(rhr_vals) / max(1, len(rhr_vals)))
-    resp_baseline = round(sum(rr_vals) / max(1, len(rr_vals)), 1)
-    hrv_delta_ms = int(hrv - hrv_baseline)
-    rhr_delta_bpm = int(rhr - rhr_baseline)
-    resp_delta = round(resp_rate - resp_baseline, 1)
-    skin_temp_delta_c = round((rhr_delta_bpm * 0.04) + (resp_delta * 0.08), 1)
+    # 7-Day Rolling Baseline Regulators (only from real rows present)
+    hrv_vals = [float(r[15]) for r in m_rows if r[15]]
+    rhr_vals = [float(r[14]) for r in m_rows if r[14]]
+    rr_vals = [float(r[16]) for r in m_rows if r[16]]
+    sh_vals = [float(r[1]) for r in m_rows if r[1]]
+    hrv_baseline = round(sum(hrv_vals) / len(hrv_vals)) if hrv_vals else 0
+    rhr_baseline = round(sum(rhr_vals) / len(rhr_vals)) if rhr_vals else 0
+    resp_baseline = round(sum(rr_vals) / len(rr_vals), 1) if rr_vals else 0.0
+    hrv_delta_ms = int(hrv - hrv_baseline) if (hrv and hrv_baseline) else 0
+    rhr_delta_bpm = int(rhr - rhr_baseline) if (rhr and rhr_baseline) else 0
+    resp_delta = round(resp_rate - resp_baseline, 1) if (resp_rate and resp_baseline) else 0.0
+    skin_temp_delta_c = round((rhr_delta_bpm * 0.04) + (resp_delta * 0.08), 1) if (rhr_baseline or resp_baseline) else 0.0
     if skin_temp_delta_c == 0.0:
         skin_temp_delta_c = 0.0
 
@@ -1655,13 +2077,13 @@ def compute_member_state(conn, member_id):
     # Recovery Regulator (1-99%) using baseline deviations (WHOOP semantic green/yellow/red)
     hrv_z_score = max(15, min(100, round(68 + hrv_delta_ms * 3.8)))
     rhr_z_score = max(15, min(100, round(72 - rhr_delta_bpm * 4.5)))
-    h_score = 70 + (8 if habits.get("medicines_on_time") else 0) + (8 if habits.get("pranayama") else 0) + (6 if habits.get("afternoon_nap") or nap_minutes >= 15 else 0) + (5 if habits.get("morning_sunlight") else 0) - (12 if habits.get("late_dinner") else 0) - (10 if habits.get("high_salt_snack") else 0) - max(0, (joint_pain - 2) * 6)
+    h_score = 70 + (8 if habits.get("medicines_on_time") else 0) + (8 if habits.get("pranayama") else 0) + (6 if habits.get("afternoon_nap") or nap_minutes >= 15 else 0) + (5 if habits.get("morning_sunlight") else 0) - (12 if habits.get("late_dinner") else 0) - (10 if habits.get("high_salt_snack") else 0) - max(0, (_jp - 2) * 6)
     h_score = max(20, min(100, h_score))
-    recovery_score = min(99, max(1, round(hrv_z_score * 0.35 + rhr_z_score * 0.20 + sleep_score * 0.30 + h_score * 0.15)))
+    recovery_score = min(99, max(1, round(hrv_z_score * 0.35 + rhr_z_score * 0.20 + sleep_score * 0.30 + h_score * 0.15))) if (has_metrics_today or is_demo_member) else 0
     recovery_zone = "green" if recovery_score >= 67 else ("yellow" if recovery_score >= 34 else "red")
 
     # Adaptive Strain Target Band (0-100% AND WHOOP 0.0-21.0)
-    if recovery_zone == "green" and joint_pain <= 3:
+    if recovery_zone == "green" and _jp <= 3:
         target_strain = [34, 54]
         target_min_21, target_max_21 = 8.0, 12.5
     elif recovery_zone == "yellow":
@@ -1671,28 +2093,42 @@ def compute_member_state(conn, member_id):
         target_strain = [10, 22]
         target_min_21, target_max_21 = 2.0, 5.0
 
-    bp_sys, bp_dia = int(lv[3] or 125), int(lv[4] or 80)
+    bp_sys, bp_dia = (int(lv[3]), int(lv[4])) if (lv[3] is not None and lv[4] is not None) else (None, None)
     pranayama_done = bool(habits.get("pranayama")) or any(w["exercise_id"] == "anulom_vilom_pranayama" for w in workouts)
-    stress_score = int(max(12, min(92, round(34 + (rhr - 66) * 1.1 + max(0, (bp_sys - 125) * 0.7) + (joint_pain - 1) * 4 + (8 if habits.get("late_dinner") else 0) - (9 if pranayama_done else 0) - (6 if nap_minutes >= 15 else 0)))))
-    stress_3 = round(min(3.0, max(0.2, (stress_score / 100.0) * 3.0)), 1)
-    stress_curve = [{"label": lbl, "value": int(max(10, min(95, round(max(14, stress_score - 8) + math.sin(i * 0.65) * 8 - (8 if pranayama_done and i in (2, 3) else 0) - (9 if nap_minutes >= 15 and i in (6, 7) else 0)))))} for i, lbl in enumerate(["6a", "7a", "8a", "9a", "11a", "1p", "2p", "4p", "5p", "7p", "8p", "9p"])]
+    _bp_s = bp_sys or 120
+    _rhr_s = rhr or 68
+    stress_score = int(max(12, min(92, round(34 + (_rhr_s - 66) * 1.1 + max(0, (_bp_s - 125) * 0.7) + (_jp - 1) * 4 + (8 if habits.get("late_dinner") else 0) - (9 if pranayama_done else 0) - (6 if nap_minutes >= 15 else 0))))) if (has_metrics_today or is_demo_member) else 0
+    stress_3 = round(min(3.0, max(0.0, (stress_score / 100.0) * 3.0)), 1) if stress_score else 0.0
+    stress_curve = [{"label": lbl, "value": int(max(10, min(95, round(max(14, stress_score - 8) + math.sin(i * 0.65) * 8 - (8 if pranayama_done and i in (2, 3) else 0) - (9 if nap_minutes >= 15 and i in (6, 7) else 0)))))} for i, lbl in enumerate(["6a", "7a", "8a", "9a", "11a", "1p", "2p", "4p", "5p", "7p", "8p", "9p"])] if stress_score else []
 
-    # WHOOP 5-Vital Health Monitor + 2 Indian Senior Clinical Vitals
-    hm_vitals = [
-        {"key": "hrv", "label_en": "HRV", "label_hi": "एचआरवी", "value": f"{hrv} ms", "delta": f"{hrv_delta_ms:+d} ms", "status": "in_range" if hrv_delta_ms >= -5 else ("watch" if hrv_delta_ms >= -10 else "alert")},
-        {"key": "rhr", "label_en": "Resting HR", "label_hi": "विश्राम हृदय गति", "value": f"{rhr} bpm", "delta": f"{rhr_delta_bpm:+d} bpm", "status": "in_range" if rhr_delta_bpm <= 3 else ("watch" if rhr_delta_bpm <= 6 else "alert")},
-        {"key": "resp", "label_en": "Resp Rate", "label_hi": "श्वसन दर", "value": f"{resp_rate} /m", "delta": f"{resp_delta:+.1f}", "status": "in_range" if abs(resp_delta) <= 1.2 else "watch"},
-        {"key": "spo2", "label_en": "Blood Oxygen", "label_hi": "रक्त ऑक्सीजन", "value": f"{spo2}%", "delta": "95–100%", "status": "in_range" if spo2 >= 95 else "alert"},
-        {"key": "temp", "label_en": "Skin Temp", "label_hi": "त्वचा तापमान", "value": f"{skin_temp_delta_c:+.1f}°C", "delta": "±0.5°C", "status": "in_range" if abs(skin_temp_delta_c) <= 0.5 else "watch"},
-        {"key": "bp", "label_en": "Blood Pressure", "label_hi": "रक्तचाप", "value": f"{bp_sys}/{bp_dia}", "delta": "mmHg", "status": "in_range" if bp_sys <= 130 and bp_dia <= 85 else ("watch" if bp_sys <= 145 else "alert")},
-        {"key": "sugar", "label_en": "Fasting Sugar", "label_hi": "खाली पेट शुगर", "value": f"{lv[5]} mg/dL", "delta": f"PP {lv[6]}", "status": "in_range" if (lv[5] or 108) <= 125 else ("watch" if (lv[5] or 108) <= 150 else "alert")},
-    ]
+    # Health Monitor Vitals (honestly labelled with source; no fake values for empty real profiles)
+    hm_vitals = []
+    if hrv:
+        hm_vitals.append({"key": "hrv", "label_en": "HRV", "label_hi": "एचआरवी", "value": f"{hrv} ms", "delta": f"{hrv_delta_ms:+d} ms" if hrv_baseline else "—", "status": "in_range" if hrv_delta_ms >= -5 else ("watch" if hrv_delta_ms >= -10 else "alert"), "source": latest_vitals_source})
+    if rhr:
+        hm_vitals.append({"key": "rhr", "label_en": "Resting HR", "label_hi": "विश्राम हृदय गति", "value": f"{rhr} bpm", "delta": f"{rhr_delta_bpm:+d} bpm" if rhr_baseline else "—", "status": "in_range" if rhr_delta_bpm <= 3 else ("watch" if rhr_delta_bpm <= 6 else "alert"), "source": latest_vitals_source})
+    if resp_rate:
+        hm_vitals.append({"key": "resp", "label_en": "Resp Rate", "label_hi": "श्वसन दर", "value": f"{resp_rate} /m", "delta": f"{resp_delta:+.1f}" if resp_baseline else "—", "status": "in_range" if abs(resp_delta) <= 1.2 else "watch", "source": latest_vitals_source})
+    if spo2:
+        th_check = _get_thresholds(cur, member_id)
+        hm_vitals.append({"key": "spo2", "label_en": "Blood Oxygen", "label_hi": "रक्त ऑक्सीजन", "value": f"{spo2}%", "delta": f"≥{th_check['spo2_low_urgent']}%", "status": "in_range" if spo2 >= 95 else ("watch" if spo2 >= th_check["spo2_low_urgent"] else "alert"), "source": latest_vitals_source})
+    if is_demo_member:
+        hm_vitals.append({"key": "temp", "label_en": "Skin Temp", "label_hi": "त्वचा तापमान", "value": f"{skin_temp_delta_c:+.1f}°C", "delta": "±0.5°C", "status": "in_range" if abs(skin_temp_delta_c) <= 0.5 else "watch", "source": "demo_simulated"})
+    if bp_sys is not None and bp_dia is not None:
+        th_check = _get_thresholds(cur, member_id)
+        bp_status = "alert" if (bp_sys >= th_check["bp_sys_urgent"] or bp_dia >= th_check["bp_dia_urgent"] or bp_sys > 145) else ("in_range" if bp_sys <= 130 and bp_dia <= 85 else "watch")
+        hm_vitals.append({"key": "bp", "label_en": "Blood Pressure", "label_hi": "रक्तचाप", "value": f"{bp_sys}/{bp_dia}", "delta": "mmHg", "status": bp_status, "source": latest_vitals_source})
+    if lv[5] is not None:
+        th_check = _get_thresholds(cur, member_id)
+        sg = int(lv[5])
+        sg_status = "alert" if (sg < th_check["sugar_low_urgent"] or sg > th_check["sugar_high_urgent"] or sg > 150) else ("in_range" if sg <= 125 else "watch")
+        hm_vitals.append({"key": "sugar", "label_en": "Fasting Sugar", "label_hi": "खाली पेट शुगर", "value": f"{sg} mg/dL", "delta": f"PP {lv[6]}" if lv[6] is not None else "—", "status": sg_status, "source": latest_vitals_source})
     in_range_count = sum(1 for hv in hm_vitals if hv["status"] == "in_range")
 
-    # Pace of Aging / Vitality Regulator (WHOOP Healthspan-style)
-    avg_rec_7d = sum(d["recovery_score"] for d in history_7d) / max(1, len(history_7d))
-    pace_of_aging = round(max(0.68, min(1.32, 1.04 - (avg_rec_7d - 65) * 0.008 - (sleep_consistency - 80) * 0.004 + (0.06 if bp_sys > 135 else 0.0))), 2)
-    healthspan_years_delta = round((pace_of_aging - 1.0) * 14.0, 1)
+    # Pace of Aging / Vitality Regulator
+    avg_rec_7d = sum(d["recovery_score"] for d in history_7d) / max(1, len(history_7d)) if history_7d else 0
+    pace_of_aging = round(max(0.68, min(1.32, 1.04 - (avg_rec_7d - 65) * 0.008 - (sleep_consistency - 80) * 0.004 + (0.06 if (bp_sys or 0) > 135 else 0.0))), 2) if history_7d else 1.0
+    healthspan_years_delta = round((pace_of_aging - 1.0) * 14.0, 1) if history_7d else 0.0
 
     targets = calculate_daily_targets(profile)
     consumed = {"calories": 0.0, "protein": 0.0, "carbs": 0.0, "fat": 0.0, "fiber": 0.0, "calcium": 0.0, "sodium": 0.0, "potassium": 0.0}
@@ -1716,6 +2152,7 @@ def compute_member_state(conn, member_id):
             "health_notes_hi": json.loads(m[14]) if m[14] else [],
             "food_quality_score": fq, "glycemic_impact": gi,
             "glucose_curve": gc, "timestamp": m[18],
+            "data_source": "demo_simulated" if is_demo_member else (m[19] if len(m) > 19 and m[19] else "manual"),
         })
         for k, idx in [("calories", 5), ("protein", 6), ("carbs", 7), ("fat", 8), ("fiber", 9), ("calcium", 10), ("sodium", 11), ("potassium", 12)]:
             consumed[k] += (m[idx] or 0)
@@ -1739,12 +2176,13 @@ def compute_member_state(conn, member_id):
         energy_curve.append({"label": lbl, "value": int(round(cur_e))})
     energy_curve[-1]["value"] = energy_bank
 
-    cur.execute("""
-        UPDATE member_daily_metrics
-        SET sleep_score = ?, recovery_score = ?, strain_score = ?, stress_score = ?, energy_bank = ?, resting_hr = ?, hrv_ms = ?
-        WHERE member_id = ? AND log_date = ?
-    """, (sleep_score, recovery_score, strain_score, stress_score, energy_bank, rhr, hrv, member_id, today_str))
-    conn.commit()
+    if today_m:
+        cur.execute("""
+            UPDATE member_daily_metrics
+            SET sleep_score = ?, recovery_score = ?, strain_score = ?, stress_score = ?, energy_bank = ?, resting_hr = ?, hrv_ms = ?
+            WHERE member_id = ? AND log_date = ?
+        """, (sleep_score, recovery_score, strain_score, stress_score, energy_bank, rhr, hrv, member_id, today_str))
+        conn.commit()
     if history_7d and history_7d[-1]["date"] == today_str:
         history_7d[-1].update({"sleep_score": sleep_score, "recovery_score": recovery_score, "strain_score": strain_score, "stress_score": stress_score, "energy_bank": energy_bank})
 
@@ -1752,47 +2190,73 @@ def compute_member_state(conn, member_id):
     ranked_ex = rank_exercises(ailments, recovery_zone, assigned_ex_ids)
     top_ex = ranked_ex[0]
 
-    # Care Alerts (for Child Caregiver dashboard)
+    # Care Alerts & Persistent Urgent Alerts (configurable clinical thresholds)
+    urgent_items = _evaluate_urgent_vitals(cur, member_id, bp_sys, bp_dia, lv[5], lv[6], spo2) if has_vitals or is_demo_member else []
     alerts_en, alerts_hi = [], []
-    if bp_sys >= 135 or bp_dia >= 86:
-        alerts_en.append(f"Elevated BP ({bp_sys}/{bp_dia}) — encourage calm breathing")
-        alerts_hi.append(f"बढ़ा हुआ बीपी ({bp_sys}/{bp_dia}) — प्राणायाम की सलाह दें")
-    if (lv[5] or 0) >= 126:
-        alerts_en.append(f"High fasting sugar ({lv[5]} mg/dL)")
-        alerts_hi.append(f"उच्च फास्टिंग शुगर ({lv[5]} mg/dL)")
-    if water_glasses < 4:
+    for u in urgent_items:
+        alerts_en.append(u["message_en"])
+        alerts_hi.append(u["message_hi"])
+    if bp_sys is not None and bp_dia is not None and (bp_sys >= 135 or bp_dia >= 86) and not any(u["code"] == "bp_urgent" for u in urgent_items):
+        alerts_en.append(f"Elevated BP ({bp_sys}/{bp_dia}) — monitor and consult doctor if persistent")
+        alerts_hi.append(f"बढ़ा हुआ बीपी ({bp_sys}/{bp_dia}) — निगरानी रखें व बढ़ने पर डॉक्टर से मिलें")
+    if lv[5] is not None and lv[5] >= 126 and not any(u["code"].startswith("sugar_") for u in urgent_items):
+        alerts_en.append(f"Elevated fasting sugar ({lv[5]} mg/dL)")
+        alerts_hi.append(f"बढ़ी हुई फास्टिंग शुगर ({lv[5]} mg/dL)")
+    if has_metrics_today and water_glasses < 4:
         alerts_en.append(f"Low hydration ({water_glasses}/{water_goal} glasses)")
         alerts_hi.append(f"कम पानी सेवन ({water_glasses}/{water_goal} गिलास)")
-    if not habits.get("medicines_on_time"):
+    if (has_metrics_today or is_demo_member) and not habits.get("medicines_on_time"):
         alerts_en.append("Medicines not confirmed yet today")
         alerts_hi.append("आज की दवाई की पुष्टि अभी बाकी है")
 
-    # Bevel Intelligence Morning Briefing
+    cur.execute("""
+        SELECT id, severity, code, message_en, message_hi, metric_value, status, created_at
+        FROM care_alerts WHERE member_id = ? AND status = 'open' ORDER BY id DESC LIMIT 10
+    """, (member_id,))
+    open_care_alerts = [
+        {"id": r[0], "severity": r[1], "code": r[2], "message_en": r[3], "message_hi": r[4], "metric_value": r[5], "status": r[6], "created_at": r[7]}
+        for r in cur.fetchall()
+    ]
+    thresholds = _get_thresholds(cur, member_id)
+    sharing_prefs = _get_sharing_prefs(cur, member_id)
+
+    # Morning Briefing (strictly honest when no real readings exist yet)
     p_rem = max(0, round(deficit["protein"], 1))
     ca_rem = max(0, round(deficit["calcium"]))
-    fbs = lv[5] or 108
-    if recovery_zone == "green":
+    fbs = lv[5]
+    if not has_metrics_today and not has_vitals and not is_demo_member:
+        hl_en = "Welcome — log your first meal or reading to start"
+        hl_hi = "स्वागत है — शुरुआत करने हेतु आज का भोजन या मानक दर्ज करें"
+        summary_en = "No health readings logged yet. All data entered here is manual unless connected."
+        summary_hi = "अभी कोई स्वास्थ्य मानक दर्ज नहीं है। यहां दर्ज सभी आंकड़े मैनुअल हैं।"
+    elif recovery_zone == "green":
         hl_en, hl_hi = f"Strong {recovery_score}% Recovery — Ready for Today's Plan", f"उत्तम {recovery_score}% रिकवरी — आज की दिनचर्या हेतु तैयार"
+        summary_en = f"Energy Bank is {energy_bank}%, sleep was {sleep_hours}h ({sleep_bank_hours:+.1f}h 7-day bank), fasting sugar {fbs if fbs is not None else '—'} mg/dL, BP {f'{bp_sys}/{bp_dia}' if bp_sys is not None else '—'}."
+        summary_hi = f"एनर्जी बैंक {energy_bank}%, नींद {sleep_hours} घंटे ({sleep_bank_hours:+.1f} घंटे बैंक), शुगर {fbs if fbs is not None else '—'} mg/dL और बीपी {f'{bp_sys}/{bp_dia}' if bp_sys is not None else '—'} है।"
     elif recovery_zone == "yellow":
         hl_en, hl_hi = f"Steady {recovery_score}% Recovery — Pace Gently Today", f"संतुलित {recovery_score}% रिकवरी — आज सहज गति से चलें"
+        summary_en = f"Energy Bank is {energy_bank}%, sleep was {sleep_hours}h ({sleep_bank_hours:+.1f}h 7-day bank), fasting sugar {fbs if fbs is not None else '—'} mg/dL, BP {f'{bp_sys}/{bp_dia}' if bp_sys is not None else '—'}."
+        summary_hi = f"एनर्जी बैंक {energy_bank}%, नींद {sleep_hours} घंटे ({sleep_bank_hours:+.1f} घंटे बैंक), शुगर {fbs if fbs is not None else '—'} mg/dL और बीपी {f'{bp_sys}/{bp_dia}' if bp_sys is not None else '—'} है।"
     else:
         hl_en, hl_hi = f"Low {recovery_score}% Recovery — Focus on Rest & Breathing", f"कम {recovery_score}% रिकवरी — आज विश्राम व प्राणायाम करें"
+        summary_en = f"Energy Bank is {energy_bank}%, sleep was {sleep_hours}h ({sleep_bank_hours:+.1f}h 7-day bank), fasting sugar {fbs if fbs is not None else '—'} mg/dL, BP {f'{bp_sys}/{bp_dia}' if bp_sys is not None else '—'}."
+        summary_hi = f"एनर्जी बैंक {energy_bank}%, नींद {sleep_hours} घंटे ({sleep_bank_hours:+.1f} घंटे बैंक), शुगर {fbs if fbs is not None else '—'} mg/dL और बीपी {f'{bp_sys}/{bp_dia}' if bp_sys is not None else '—'} है।"
 
     briefing_en = {
         "headline": hl_en,
-        "summary": f"Energy Bank is {energy_bank}%, sleep was {sleep_hours}h ({sleep_bank_hours:+.1f}h 7-day bank), fasting sugar {fbs} mg/dL, BP {bp_sys}/{bp_dia}.",
+        "summary": summary_en,
         "actions": [
             f"Complete {p_rem}g protein and {ca_rem}mg calcium with {recommendations[0]['title_en']}.",
-            f"Today's movement: {top_ex['name_en']} ({top_ex['duration_en']}) within {target_min_21}–{target_max_21} strain.",
+            f"Today's movement: {top_ex['name_en']} ({top_ex['duration_en']}).",
             f"Drink {max(0, water_goal - water_glasses)} more glasses of water today.",
         ],
     }
     briefing_hi = {
         "headline": hl_hi,
-        "summary": f"एनर्जी बैंक {energy_bank}%, नींद {sleep_hours} घंटे ({sleep_bank_hours:+.1f} घंटे बैंक), शुगर {fbs} mg/dL और बीपी {bp_sys}/{bp_dia} है।",
+        "summary": summary_hi,
         "actions": [
             f"शेष {p_rem} ग्राम प्रोटीन व {ca_rem} मि.ग्रा. कैल्शियम के लिए {recommendations[0]['title_hi']} लें।",
-            f"आज का व्यायाम: {top_ex['name_hi']} ({top_ex['duration_hi']}) — लक्ष्य स्ट्रेन {target_min_21}–{target_max_21}।",
+            f"आज का व्यायाम: {top_ex['name_hi']} ({top_ex['duration_hi']})।",
             f"आज {max(0, water_goal - water_glasses)} गिलास पानी और पिएं।",
         ],
     }
@@ -1814,28 +2278,40 @@ def compute_member_state(conn, member_id):
         timeline.append({"kind": "meal", "id": m["id"], "time": (m["timestamp"] or "")[11:16] or "12:00", "title_en": m["dish_name_en"], "title_hi": m["dish_name_hi"], "meta_en": f"{round(m['calories'])} kcal • {round(m['protein'],1)}g P • Quality {m['food_quality_score']}", "meta_hi": f"{round(m['calories'])} कैलोरी • {round(m['protein'],1)} ग्राम प्रोटीन • गुणवत्ता {m['food_quality_score']}"})
     for w in workouts:
         timeline.append({"kind": "workout", "id": w["id"], "time": (w["timestamp"] or "")[11:16] or "08:00", "title_en": w["name_en"], "title_hi": w["name_hi"], "meta_en": f"+{w['strain_added']} Strain • {round(w['calories_burned'])} kcal", "meta_hi": f"+{w['strain_added']} स्ट्रेन • {round(w['calories_burned'])} कैलोरी"})
-    if lv and lv[1] == today_str:
-        timeline.append({"kind": "vitals", "id": lv[0], "time": (lv[2] or "")[11:16] or "08:15", "title_en": "Morning Vitals Synced", "title_hi": "सुबह के स्वास्थ्य मानक", "meta_en": f"BP {bp_sys}/{bp_dia} • Sugar {fbs} • RHR {rhr} bpm", "meta_hi": f"बीपी {bp_sys}/{bp_dia} • शुगर {fbs} • हृदय गति {rhr}"})
+    if (has_vitals or is_demo_member) and lv and lv[1] == today_str and bp_sys is not None:
+        src_lbl = "Demo simulated" if latest_vitals_source == "demo_simulated" else "Manual entry"
+        src_lbl_hi = "डेमो डेटा" if latest_vitals_source == "demo_simulated" else "मैनुअल प्रविष्टि"
+        timeline.append({"kind": "vitals", "id": lv[0], "time": (lv[2] or "")[11:16] or "08:15", "title_en": f"Vitals ({src_lbl})", "title_hi": f"स्वास्थ्य मानक ({src_lbl_hi})", "meta_en": f"BP {bp_sys}/{bp_dia} • Sugar {fbs if fbs is not None else '—'} • RHR {rhr or '—'} bpm", "meta_hi": f"बीपी {bp_sys}/{bp_dia} • शुगर {fbs if fbs is not None else '—'} • हृदय गति {rhr or '—'}"})
     timeline.sort(key=lambda x: x["time"], reverse=True)
 
     return {
         "today": today_str,
-        "profile": {k: v for k, v in profile.items() if k != "gemini_api_key"},
+        "has_metrics_today": has_metrics_today,
+        "has_vitals": has_vitals or is_demo_member,
+        "is_demo": is_demo_member,
+        "data_source": _src_tag,
+        "disclaimer_en": DISCLAIMER_EN,
+        "disclaimer_hi": DISCLAIMER_HI,
+        "profile": profile,
         "systems": {
-            "strain": {"score": strain_score, "strain_21": strain_21, "target_min": target_strain[0], "target_max": target_strain[1], "target_min_21": target_min_21, "target_max_21": target_max_21, "cardio_load": round(base_ambient + cardio_strain, 1), "muscular_load": round(muscular_strain, 1), "steps": steps, "workouts_count": len(workouts)},
-            "recovery": {"score": recovery_score, "zone": recovery_zone, "resting_hr": rhr, "rhr_baseline": rhr_baseline, "rhr_delta_bpm": rhr_delta_bpm, "hrv_ms": hrv, "hrv_baseline": hrv_baseline, "hrv_delta_ms": hrv_delta_ms},
-            "sleep": {"score": sleep_score, "hours": sleep_hours, "quality": sleep_quality, "goal_hours": sleep_goal, "sleep_need_hours": sleep_need_hours, "sleep_efficiency": sleep_efficiency, "sleep_consistency": sleep_consistency, "sleep_bank_hours": sleep_bank_hours, "nap_minutes": nap_minutes, "deep_min": deep_min, "rem_min": rem_min, "core_min": core_min, "awake_min": awake_min, "recommended_bedtime": peak_bedtime, "peak_bedtime": peak_bedtime, "perform_bedtime": perform_bedtime, "get_by_bedtime": get_by_bedtime},
-            "energy_bank": {"score": energy_bank, "curve": energy_curve, "recharged_by_nap": nap_minutes >= 15},
-            "stress": {"score": stress_score, "stress_3": stress_3, "zone": "low" if stress_score < 35 else ("moderate" if stress_score < 65 else "elevated"), "curve": stress_curve},
-            "nutrition_score": {"food_quality": avg_fq, "glycemic_impact": overall_gi, "meals_count": len(meals), "water_glasses": water_glasses, "water_goal": water_goal, "glucose_curve": latest_glucose_curve},
-            "health_monitor": {"in_range_count": in_range_count, "total_vitals_count": len(hm_vitals), "skin_temp_delta_c": skin_temp_delta_c, "vitals": hm_vitals},
-            "vitality": {"pace_of_aging": pace_of_aging, "healthspan_years_delta": healthspan_years_delta},
+            "strain": {"score": strain_score, "strain_21": strain_21, "target_min": target_strain[0], "target_max": target_strain[1], "target_min_21": target_min_21, "target_max_21": target_max_21, "cardio_load": round(base_ambient + cardio_strain, 1), "muscular_load": round(muscular_strain, 1), "steps": steps, "workouts_count": len(workouts), "data_source": _src_tag},
+            "recovery": {"score": recovery_score, "zone": recovery_zone, "resting_hr": rhr, "rhr_baseline": rhr_baseline, "rhr_delta_bpm": rhr_delta_bpm, "hrv_ms": hrv, "hrv_baseline": hrv_baseline, "hrv_delta_ms": hrv_delta_ms, "data_source": latest_vitals_source},
+            "sleep": {"score": sleep_score if (has_metrics_today or is_demo_member) else 0, "hours": sleep_hours, "quality": sleep_quality, "goal_hours": sleep_goal, "sleep_need_hours": sleep_need_hours, "sleep_efficiency": sleep_efficiency if (has_metrics_today or is_demo_member) else 0, "sleep_consistency": sleep_consistency if history_7d else 0, "sleep_bank_hours": sleep_bank_hours, "nap_minutes": nap_minutes, "deep_min": deep_min, "rem_min": rem_min, "core_min": core_min, "awake_min": awake_min, "recommended_bedtime": peak_bedtime, "peak_bedtime": peak_bedtime, "perform_bedtime": perform_bedtime, "get_by_bedtime": get_by_bedtime, "data_source": _src_tag},
+            "energy_bank": {"score": energy_bank if (has_metrics_today or is_demo_member) else 0, "curve": energy_curve if (has_metrics_today or is_demo_member) else [], "recharged_by_nap": nap_minutes >= 15, "data_source": _src_tag},
+            "stress": {"score": stress_score, "stress_3": stress_3, "zone": "low" if stress_score < 35 else ("moderate" if stress_score < 65 else "elevated"), "curve": stress_curve, "data_source": _src_tag},
+            "nutrition_score": {"food_quality": avg_fq, "glycemic_impact": overall_gi, "meals_count": len(meals), "water_glasses": water_glasses, "water_goal": water_goal, "glucose_curve": latest_glucose_curve, "data_source": _src_tag},
+            "health_monitor": {"in_range_count": in_range_count, "total_vitals_count": len(hm_vitals), "skin_temp_delta_c": skin_temp_delta_c, "vitals": hm_vitals, "data_source": latest_vitals_source},
+            "vitality": {"pace_of_aging": pace_of_aging, "healthspan_years_delta": healthspan_years_delta, "data_source": _src_tag},
         },
-        "regulator_meta": {"ai_mode": ai_mode, "background_active": REGULATOR_ACTIVE, "last_run_at": last_reg_run, "battery_pct": 94},
+        "regulator_meta": {"ai_mode": ai_mode, "background_active": REGULATOR_ACTIVE, "last_run_at": last_reg_run, "battery_pct": 94 if is_demo_member else None, "is_demo": is_demo_member},
         "assigned_meal_plan": assigned_meal_plan,
         "assigned_fitness_plan": assigned_fitness_plan,
         "alerts_en": alerts_en,
         "alerts_hi": alerts_hi,
+        "care_alerts": open_care_alerts,
+        "urgent_alerts": urgent_items,
+        "alert_thresholds": thresholds,
+        "sharing_prefs": sharing_prefs,
         "briefing_en": briefing_en,
         "briefing_hi": briefing_hi,
         "targets": targets,
@@ -1847,8 +2323,8 @@ def compute_member_state(conn, member_id):
         "exercises": ranked_ex,
         "journal": {"habits": habits, "habit_catalog": HABIT_CATALOG, "mood": mood, "joint_pain_level": joint_pain, "correlations": compute_habit_correlations(cur, member_id)},
         "vitals": {
-            "latest": {"id": lv[0], "date": lv[1], "timestamp": lv[2], "bp_systolic": bp_sys, "bp_diastolic": bp_dia, "blood_sugar_fasting": lv[5], "blood_sugar_pp": lv[6], "resting_hr": rhr, "hrv_ms": hrv, "resp_rate": resp_rate, "spo2": spo2, "weight_kg": lv[11]},
-            "history": [{"date": v[1], "bp_systolic": v[3], "bp_diastolic": v[4], "blood_sugar_fasting": v[5], "blood_sugar_pp": v[6], "resting_hr": v[7], "hrv_ms": v[8], "spo2": v[10], "weight_kg": v[11]} for v in reversed(vrows)],
+            "latest": {"id": lv[0], "date": lv[1], "timestamp": lv[2], "bp_systolic": bp_sys, "bp_diastolic": bp_dia, "blood_sugar_fasting": lv[5], "blood_sugar_pp": lv[6], "resting_hr": rhr or None, "hrv_ms": hrv or None, "resp_rate": resp_rate or None, "spo2": spo2 or None, "weight_kg": lv[11], "data_source": latest_vitals_source},
+            "history": [{"date": v[1], "bp_systolic": v[3], "bp_diastolic": v[4], "blood_sugar_fasting": v[5], "blood_sugar_pp": v[6], "resting_hr": v[7], "hrv_ms": v[8], "spo2": v[10], "weight_kg": v[11], "data_source": "demo_simulated" if is_demo_member else (v[12] or "manual")} for v in reversed(vrows)],
         },
         "history_7d": history_7d,
         "timeline": timeline,
@@ -1857,7 +2333,15 @@ def compute_member_state(conn, member_id):
 
 def generate_coach_reply(question, lang, state, profile):
     q = (question or "").strip()
-    gemini_key = (profile.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY") or "").strip()
+    disclaimer = DISCLAIMER_HI if lang == "hi" else DISCLAIMER_EN
+
+    # Hard medical safety guardrail: never change meds, give doses, or diagnose
+    if MEDICAL_GUARDRAIL_RE.search(q):
+        if lang == "hi":
+            return {"reply": f"मैं दवाइयों, उनकी खुराक बदलने या बीमारी के निदान पर सलाह नहीं दे सकता। कृपया अपनी दवा या लक्षणों के लिए तुरंत अपने डॉक्टर से बात करें। ({disclaimer})", "source": "safety_refusal", "disclaimer": disclaimer}
+        return {"reply": f"I cannot give advice on changing medications, doses, or diagnosing conditions. Please speak with your doctor directly about your medicines or symptoms. ({disclaimer})", "source": "safety_refusal", "disclaimer": disclaimer}
+
+    gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
     sys_s = state["systems"]
     rec, slp, eb = sys_s["recovery"]["score"], sys_s["sleep"]["hours"], sys_s["energy_bank"]["score"]
     deficit = state["deficit"]
@@ -1868,32 +2352,38 @@ def generate_coach_reply(question, lang, state, profile):
         try:
             lang_name = "Hindi (Devanagari script only)" if lang == "hi" else "English only"
             prompt = (
-                f"You are AarogyaMitr AI Health Coach for {profile['name']} ({profile['age']}yo, {profile['ailments']}). "
-                f"Recovery {rec}%, Sleep {slp}h, Energy Bank {eb}%, Strain {sys_s['strain']['score']}%, BP {lv['bp_systolic']}/{lv['bp_diastolic']}, "
-                f"Sugar {lv['blood_sugar_fasting']}, remaining protein {deficit['protein']}g, calcium {deficit['calcium']}mg. "
+                f"You are AarogyaMitr AI Wellness Assistant for {profile['name']} ({profile['age']}yo, {profile['ailments']}). "
+                "STRICT SAFETY RULES: NEVER diagnose conditions, NEVER prescribe or change medications or doses (insulin, metformin, BP tablets, etc.). Remind the user this is general wellness guidance and to check with their doctor. "
+                f"Sleep {slp}h, BP {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, "
+                f"Sugar {lv.get('blood_sugar_fasting')}, remaining protein {deficit['protein']}g, calcium {deficit['calcium']}mg. "
                 f"Answer concisely in 2-3 caring sentences strictly in {lang_name}: {q}"
             )
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={gemini_key}"
-            req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"), headers={"Content-Type": "application/json"})
+            url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key},
+            )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 ans = json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"].strip()
-                return {"reply": ans, "source": "gemini"}
+                ans = _apply_medical_safety_text(ans, lang)
+                return {"reply": f"{ans} ({disclaimer})", "source": "gemini", "disclaimer": disclaimer}
         except Exception:
             pass
 
     ql = q.lower()
     if any(k in ql for k in ["eat", "food", "dinner", "meal", "protein", "calcium", "खा", "भोजन", "प्रोटीन"]):
         if lang == "hi":
-            return {"reply": f"आज {max(0, round(deficit['protein'], 1))} ग्राम प्रोटीन और {max(0, round(deficit['calcium']))} मि.ग्रा. कैल्शियम शेष है। सबसे उत्तम विकल्प '{top_rec['title_hi']}' रहेगा।", "source": "engine"}
-        return {"reply": f"You still need {max(0, round(deficit['protein'], 1))}g protein and {max(0, round(deficit['calcium']))}mg calcium today. Try {top_rec['title_en']}.", "source": "engine"}
+            return {"reply": f"आज {max(0, round(deficit['protein'], 1))} ग्राम प्रोटीन और {max(0, round(deficit['calcium']))} मि.ग्रा. कैल्शियम शेष है। एक अच्छा विकल्प '{top_rec['title_hi']}' हो सकता है। ({disclaimer})", "source": "engine", "disclaimer": disclaimer}
+        return {"reply": f"You still have about {max(0, round(deficit['protein'], 1))}g protein and {max(0, round(deficit['calcium']))}mg calcium remaining today. Consider {top_rec['title_en']}. ({disclaimer})", "source": "engine", "disclaimer": disclaimer}
     if any(k in ql for k in ["exercise", "walk", "yoga", "knee", "pain", "व्यायाम", "सैर", "घुटने"]):
         ex = state["exercises"][0]
         if lang == "hi":
-            return {"reply": f"{rec}% रिकवरी के साथ आज '{ex['name_hi']}' ({ex['duration_hi']}) सुरक्षित और लाभकारी है।", "source": "engine"}
-        return {"reply": f"With {rec}% recovery, {ex['name_en']} ({ex['duration_en']}) is your safest choice today.", "source": "engine"}
+            return {"reply": f"आज हल्के अभ्यास के रूप में '{ex['name_hi']}' ({ex['duration_hi']}) एक सौम्य विकल्प है। दर्द बढ़े तो तुरंत रुक जाएं। ({disclaimer})", "source": "engine", "disclaimer": disclaimer}
+        return {"reply": f"For gentle movement today, {ex['name_en']} ({ex['duration_en']}) is a supportive option. Stop if you feel pain. ({disclaimer})", "source": "engine", "disclaimer": disclaimer}
     if lang == "hi":
-        return {"reply": f"आज रिकवरी {rec}%, एनर्जी बैंक {eb}% और नींद {slp} घंटे है। पर्याप्त पानी पिएं और '{top_rec['title_hi']}' शामिल करें।", "source": "engine"}
-    return {"reply": f"Today Recovery is {rec}%, Energy Bank is {eb}%, and Sleep was {slp}h. Stay hydrated and consider {top_rec['title_en']}.", "source": "engine"}
+        return {"reply": f"आज पर्याप्त पानी पिएं, समय पर भोजन करें और '{top_rec['title_hi']}' जैसा संतुलित विकल्प शामिल करें। ({disclaimer})", "source": "engine", "disclaimer": disclaimer}
+    return {"reply": f"Stay hydrated today, keep regular meal times, and consider a balanced option like {top_rec['title_en']}. ({disclaimer})", "source": "engine", "disclaimer": disclaimer}
 
 
 # ==============================================================================
@@ -1915,8 +2405,24 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=PUBLIC_DIR, **kwargs)
 
+    def _client_ip(self):
+        fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        if fwd:
+            return fwd
+        return self.client_address[0] if self.client_address else "unknown"
+
     def end_headers(self):
-        if self.path.split("?")[0] == "/sw.js":
+        clean_path = self.path.split("?")[0]
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "geolocation=(), payment=()")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+            "script-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'",
+        )
+        if clean_path == "/sw.js":
             self.send_header("Service-Worker-Allowed", "/")
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
@@ -1926,13 +2432,15 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS, DELETE")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
     def _resolve_member_id(self, conn, user, qs_member_id=None, body_member_id=None):
+        if not user:
+            return None
+        if user.get("role") == "parent" and user.get("linked_member_id"):
+            return user["linked_member_id"]
         cur = conn.cursor()
         candidate = body_member_id or qs_member_id
         if candidate:
@@ -1943,17 +2451,14 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                     return mid
             except Exception:
                 pass
-        if user and user.get("linked_member_id"):
+        if user.get("linked_member_id"):
             return user["linked_member_id"]
         cur.execute("SELECT id FROM family_members WHERE family_id = ? ORDER BY id ASC LIMIT 1", (user["family_id"],))
         row = cur.fetchone()
-        return row[0] if row else 1
+        return row[0] if row else None
 
     def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS, DELETE")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_response(204)
         self.end_headers()
 
     def do_GET(self):
@@ -1963,7 +2468,12 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
-            self._send_json({"status": "ok", "version": "3.1.0", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
+            self._send_json({"status": "ok", "version": "3.2.0-phase1", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
+            return
+
+        if path == "/privacy":
+            self.path = "/privacy.html"
+            super().do_GET()
             return
 
         if path == "/api/presets":
@@ -1975,61 +2485,218 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/plan-templates":
-            self._send_json({"meal_plans": MEAL_PLAN_TEMPLATES, "fitness_plans": FITNESS_PLAN_TEMPLATES, "exercises": EXERCISES_DATABASE})
+            self._send_json({"meal_plans": MEAL_PLAN_TEMPLATES, "fitness_plans": FITNESS_PLAN_TEMPLATES, "exercises": EXERCISES_DATABASE, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
             return
 
-        if path == "/api/auth/me":
+        # -------- AUTHENTICATED GET ROUTES --------
+        if path.startswith("/api/"):
             conn = sqlite3.connect(DB_PATH)
             user = _get_session_user(conn, self.headers)
-            cur = conn.cursor()
-            cur.execute("SELECT id, name, relation_en, relation_hi, age, sex FROM family_members WHERE family_id = ? ORDER BY id ASC", (user["family_id"],))
-            members = [{"id": r[0], "name": r[1], "relation_en": r[2], "relation_hi": r[3], "age": r[4], "sex": r[5]} for r in cur.fetchall()]
-            conn.close()
-            self._send_json({"user": user, "members": members})
-            return
+            if not user:
+                conn.close()
+                self._send_json({"error": "Authentication required"}, 401)
+                return
 
-        if path == "/api/family/overview":
-            conn = sqlite3.connect(DB_PATH)
-            user = _get_session_user(conn, self.headers)
-            cur = conn.cursor()
-            cur.execute("SELECT id FROM family_members WHERE family_id = ? ORDER BY id ASC", (user["family_id"],))
-            mids = [r[0] for r in cur.fetchall()]
-            cards = []
-            for mid in mids:
-                st = compute_member_state(conn, mid)
-                cards.append({
-                    "id": mid,
-                    "profile": st["profile"],
-                    "systems": {k: st["systems"][k] for k in ("strain", "recovery", "sleep", "energy_bank", "stress", "nutrition_score", "health_monitor", "vitality")},
-                    "regulator_meta": st["regulator_meta"],
-                    "vitals": st["vitals"]["latest"],
-                    "assigned_meal_plan": st["assigned_meal_plan"],
-                    "assigned_fitness_plan": st["assigned_fitness_plan"],
-                    "alerts_en": st["alerts_en"],
-                    "alerts_hi": st["alerts_hi"],
-                    "consumed": st["consumed"],
-                    "targets": st["targets"],
-                })
-            conn.close()
-            self._send_json({"family_name": user["family_name"], "invite_code": user["invite_code"], "members": cards})
-            return
+            if path == "/api/auth/me":
+                members = []
+                if user.get("approval_status") == "approved":
+                    cur = conn.cursor()
+                    if user.get("role") == "parent":
+                        cur.execute("SELECT id, name, relation_en, relation_hi, age, sex, COALESCE(is_demo, 0) FROM family_members WHERE id = ? AND family_id = ?", (user.get("linked_member_id"), user["family_id"]))
+                    else:
+                        cur.execute("SELECT id, name, relation_en, relation_hi, age, sex, COALESCE(is_demo, 0) FROM family_members WHERE family_id = ? ORDER BY id ASC", (user["family_id"],))
+                    members = [{"id": r[0], "name": r[1], "relation_en": r[2], "relation_hi": r[3], "age": r[4], "sex": r[5], "is_demo": bool(r[6])} for r in cur.fetchall()]
+                conn.close()
+                safe_user = {k: v for k, v in user.items() if k != "invite_code"}
+                self._send_json({"user": safe_user, "members": members})
+                return
 
-        if path == "/api/dashboard":
-            conn = sqlite3.connect(DB_PATH)
-            user = _get_session_user(conn, self.headers)
-            mid = self._resolve_member_id(conn, user, q_mid)
-            state = compute_member_state(conn, mid)
-            conn.close()
-            self._send_json(state)
-            return
+            if user.get("approval_status") != "approved":
+                conn.close()
+                self._send_json({"error": "Awaiting caregiver approval", "approval_status": user.get("approval_status")}, 403)
+                return
 
-        if path == "/api/exercises":
-            conn = sqlite3.connect(DB_PATH)
-            user = _get_session_user(conn, self.headers)
-            mid = self._resolve_member_id(conn, user, q_mid)
-            state = compute_member_state(conn, mid)
+            if path == "/api/family/invites":
+                if user.get("role") != "child":
+                    conn.close()
+                    self._send_json({"error": "Caregiver role required"}, 403)
+                    return
+                cur = conn.cursor()
+                cur.execute("""
+                    SELECT id, member_id, code, role, created_by_name, expires_at, used_at, status, created_at
+                    FROM family_invites WHERE family_id = ? ORDER BY id DESC LIMIT 20
+                """, (user["family_id"],))
+                invites = [
+                    {"id": r[0], "member_id": r[1], "code": _format_invite_code(r[2]), "role": r[3], "created_by_name": r[4], "expires_at": r[5], "used_at": r[6], "status": r[7], "created_at": r[8]}
+                    for r in cur.fetchall()
+                ]
+                cur.execute("""
+                    SELECT id, full_name, email, role, linked_member_id, approval_status, created_at
+                    FROM users WHERE family_id = ? AND approval_status = 'pending_approval' ORDER BY id DESC
+                """, (user["family_id"],))
+                pending = [
+                    {"id": r[0], "full_name": r[1], "email": r[2], "role": r[3], "linked_member_id": r[4], "approval_status": r[5], "created_at": r[6]}
+                    for r in cur.fetchall()
+                ]
+                conn.close()
+                self._send_json({"invites": invites, "pending_approvals": pending})
+                return
+
+            if path == "/api/family/overview":
+                cur = conn.cursor()
+                if user.get("role") == "parent":
+                    mids = [user["linked_member_id"]] if user.get("linked_member_id") else []
+                else:
+                    cur.execute("SELECT id FROM family_members WHERE family_id = ? ORDER BY id ASC", (user["family_id"],))
+                    mids = [r[0] for r in cur.fetchall()]
+                cards = []
+                for mid in mids:
+                    st = compute_member_state(conn, mid)
+                    if not st:
+                        continue
+                    if user.get("role") == "child":
+                        _log_data_access(conn, mid, user, "viewed daily summary")
+                        st = _redact_state_for_caregiver(st, st.get("sharing_prefs", {}))
+                    cards.append({
+                        "id": mid,
+                        "is_demo": st.get("is_demo", False),
+                        "has_vitals": st.get("has_vitals", False),
+                        "has_metrics_today": st.get("has_metrics_today", False),
+                        "profile": st["profile"],
+                        "systems": {k: st["systems"][k] for k in ("strain", "recovery", "sleep", "energy_bank", "stress", "nutrition_score", "health_monitor", "vitality")},
+                        "regulator_meta": st["regulator_meta"],
+                        "vitals": st["vitals"]["latest"],
+                        "vitals_hidden": bool(st["vitals"].get("hidden")),
+                        "assigned_meal_plan": st["assigned_meal_plan"],
+                        "assigned_fitness_plan": st["assigned_fitness_plan"],
+                        "alerts_en": st["alerts_en"],
+                        "alerts_hi": st["alerts_hi"],
+                        "care_alerts": st.get("care_alerts", []),
+                        "alert_thresholds": st.get("alert_thresholds", {}),
+                        "sharing_prefs": st.get("sharing_prefs", {}),
+                        "consumed": st["consumed"],
+                        "targets": st["targets"],
+                    })
+                pending_count = 0
+                if user.get("role") == "child":
+                    cur.execute("SELECT COUNT(*) FROM users WHERE family_id = ? AND approval_status = 'pending_approval'", (user["family_id"],))
+                    pending_count = cur.fetchone()[0]
+                conn.close()
+                self._send_json({"family_name": user["family_name"], "pending_approvals_count": pending_count, "members": cards, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
+                return
+
+            if path == "/api/dashboard":
+                mid = self._resolve_member_id(conn, user, q_mid)
+                if not mid:
+                    conn.close()
+                    self._send_json({"error": "No family member linked"}, 404)
+                    return
+                ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=False)
+                if not ok:
+                    conn.close()
+                    self._send_json({"error": err_msg}, err_code)
+                    return
+                state = compute_member_state(conn, mid)
+                if user.get("role") == "child":
+                    _log_data_access(conn, mid, user, "opened detailed health view")
+                    state = _redact_state_for_caregiver(state, state.get("sharing_prefs", {}))
+                conn.close()
+                self._send_json(state)
+                return
+
+            if path == "/api/exercises":
+                mid = self._resolve_member_id(conn, user, q_mid)
+                ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=False)
+                if not ok:
+                    conn.close()
+                    self._send_json({"error": err_msg}, err_code)
+                    return
+                state = compute_member_state(conn, mid)
+                conn.close()
+                self._send_json({"exercises": state["exercises"], "assigned_fitness_plan": state["assigned_fitness_plan"], "strain": state["systems"]["strain"]})
+                return
+
+            if path.startswith("/api/member/") and path.endswith("/thresholds"):
+                try:
+                    mid = int(path.split("/")[3])
+                except Exception:
+                    conn.close()
+                    self._send_json({"error": "Invalid member ID"}, 400)
+                    return
+                ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=False)
+                if not ok:
+                    conn.close()
+                    self._send_json({"error": err_msg}, err_code)
+                    return
+                th = _get_thresholds(conn.cursor(), mid)
+                conn.close()
+                self._send_json(th)
+                return
+
+            if path == "/api/privacy/settings":
+                mid = self._resolve_member_id(conn, user, q_mid)
+                if not mid:
+                    conn.close()
+                    self._send_json({"error": "No member found"}, 404)
+                    return
+                ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=False)
+                if not ok:
+                    conn.close()
+                    self._send_json({"error": err_msg}, err_code)
+                    return
+                cur = conn.cursor()
+                prefs = _get_sharing_prefs(cur, mid)
+                cur.execute("SELECT id, full_name, email, role FROM users WHERE family_id = ? AND role = 'child' AND approval_status = 'approved'", (user["family_id"],))
+                caregivers = [{"id": r[0], "full_name": r[1], "email": r[2], "role": r[3]} for r in cur.fetchall()]
+                cur.execute("SELECT viewer_name, action, viewed_at FROM data_access_logs WHERE member_id = ? ORDER BY id DESC LIMIT 30", (mid,))
+                access_logs = [{"viewer_name": r[0], "action": r[1], "viewed_at": r[2]} for r in cur.fetchall()]
+                cur.execute("SELECT plan_type, plan_name, assigned_by_name, clinician_confirmed, confirmed_at FROM plan_assignment_logs WHERE member_id = ? ORDER BY id DESC LIMIT 20", (mid,))
+                plan_logs = [{"plan_type": r[0], "plan_name": r[1], "assigned_by_name": r[2], "clinician_confirmed": bool(r[3]), "confirmed_at": r[4]} for r in cur.fetchall()]
+                conn.close()
+                self._send_json({"member_id": mid, "sharing_prefs": prefs, "caregivers": caregivers, "access_logs": access_logs, "plan_assignment_logs": plan_logs})
+                return
+
+            if path == "/api/privacy/export":
+                mid = self._resolve_member_id(conn, user, q_mid)
+                if not mid:
+                    conn.close()
+                    self._send_json({"error": "No member found"}, 404)
+                    return
+                ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=False)
+                if not ok:
+                    conn.close()
+                    self._send_json({"error": err_msg}, err_code)
+                    return
+                cur = conn.cursor()
+                state = compute_member_state(conn, mid)
+                prefs = _get_sharing_prefs(cur, mid)
+                cur.execute("SELECT viewer_name, action, viewed_at FROM data_access_logs WHERE member_id = ? ORDER BY id DESC LIMIT 100", (mid,))
+                access_logs = [{"viewer_name": r[0], "action": r[1], "viewed_at": r[2]} for r in cur.fetchall()]
+                cur.execute("SELECT plan_type, plan_name, assigned_by_name, clinician_confirmed, confirmed_at FROM plan_assignment_logs WHERE member_id = ? ORDER BY id DESC LIMIT 50", (mid,))
+                plan_logs = [{"plan_type": r[0], "plan_name": r[1], "assigned_by_name": r[2], "clinician_confirmed": bool(r[3]), "confirmed_at": r[4]} for r in cur.fetchall()]
+                conn.close()
+                export_payload = {
+                    "exported_at": _utc_now_str(),
+                    "profile": state["profile"],
+                    "sharing_preferences": prefs,
+                    "vitals_history": state["vitals"]["history"],
+                    "meals_today": state["meals"],
+                    "workouts_today": state["workouts"],
+                    "access_logs": access_logs,
+                    "plan_assignment_logs": plan_logs,
+                }
+                body = json.dumps(export_payload, indent=2).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="aarogyamitr-export-{mid}.json"')
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
             conn.close()
-            self._send_json({"exercises": state["exercises"], "assigned_fitness_plan": state["assigned_fitness_plan"], "strain": state["systems"]["strain"]})
+            self._send_json({"error": "Not found"}, 404)
             return
 
         # Clean SPA fallback for root
@@ -2040,96 +2707,207 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
     def do_DELETE(self):
         path = urllib.parse.urlparse(self.path).path
         if path.startswith("/api/meal/"):
+            conn = sqlite3.connect(DB_PATH)
+            user = _get_session_user(conn, self.headers)
+            if not user:
+                conn.close()
+                self._send_json({"error": "Authentication required"}, 401)
+                return
             try:
                 meal_id = int(path.split("/api/meal/")[1])
-                conn = sqlite3.connect(DB_PATH)
-                conn.execute("DELETE FROM member_meal_logs WHERE id = ?", (meal_id,))
+                cur = conn.cursor()
+                cur.execute("SELECT member_id FROM member_meal_logs WHERE id = ?", (meal_id,))
+                row = cur.fetchone()
+                if not row:
+                    conn.close()
+                    self._send_json({"error": "Meal not found"}, 404)
+                    return
+                ok, err_msg, err_code = _verify_member_access(conn, user, row[0], require_caregiver=False)
+                if not ok:
+                    conn.close()
+                    self._send_json({"error": err_msg}, err_code)
+                    return
+                cur.execute("DELETE FROM member_meal_logs WHERE id = ?", (meal_id,))
                 conn.commit()
                 conn.close()
                 self._send_json({"success": True})
-            except Exception as exc:
-                self._send_json({"error": str(exc)}, 400)
+            except Exception:
+                conn.close()
+                self._send_json({"error": "Invalid meal ID"}, 400)
             return
         self._send_json({"error": "Not found"}, 404)
 
     def do_POST(self):
         url = urllib.parse.urlparse(self.path)
         path = url.path
-        length = int(self.headers.get("Content-Length", 0))
-        raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+        ip = self._client_ip()
+        max_len = 6_000_000 if path == "/api/analyze-food" else 131_072
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            self._send_json({"error": "Invalid Content-Length"}, 400)
+            return
+        if length < 0 or length > max_len:
+            self._send_json({"error": "Request body too large"}, 413)
+            return
+        raw = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else "{}"
         try:
             data = json.loads(raw)
         except Exception:
             data = {}
 
-        # -------- AUTH --------
+        # -------- PUBLIC AUTH & INVITE PREVIEW ROUTES --------
         if path == "/api/auth/register":
+            allowed, retry = _check_rate_limit(f"reg:{ip}", 10, 900)
+            if not allowed:
+                self._send_json({"error": "Too many attempts. Please try again later.", "retry_after_seconds": retry}, 429)
+                return
             email = (data.get("email") or "").strip().lower()
             password = data.get("password") or ""
             full_name = (data.get("full_name") or "Caregiver").strip()
             family_name = (data.get("family_name") or f"{full_name.split()[0]} Family").strip()
-            parent_name = (data.get("parent_name") or "Mother").strip()
-            if not email or len(password) < 4:
-                self._send_json({"error": "Valid email and password (4+ chars) required"}, 400)
+            parent_name = (data.get("parent_name") or "Parent").strip()
+            if not email or "@" not in email or len(password) < 8:
+                self._send_json({"error": "Valid email and password (8+ chars) required"}, 400)
                 return
             conn = sqlite3.connect(DB_PATH)
             cur = conn.cursor()
             try:
-                inv = make_invite_code(family_name)
-                cur.execute("INSERT INTO families (family_name, invite_code) VALUES (?, ?)", (family_name, inv))
+                inv = _generate_secure_invite_code()
+                cur.execute("INSERT INTO families (family_name, invite_code, is_demo) VALUES (?, ?, 0)", (family_name, _format_invite_code(inv)))
                 fam_id = cur.lastrowid
+                sex = "male" if data.get("parent_sex") == "male" else "female"
+                rel_en = "Father" if sex == "male" else "Mother"
+                rel_hi = "पिता जी" if sex == "male" else "माता जी"
                 cur.execute("""
-                    INSERT INTO family_members (family_id, name, relation_en, relation_hi, age, sex, ailments, last_sync_at)
-                    VALUES (?, ?, 'Mother', 'माता जी', ?, ?, ?, ?)
-                """, (fam_id, parent_name, int(data.get("parent_age", 62)), data.get("parent_sex", "female"), json.dumps(data.get("ailments", ["diabetes", "joint_pain"])), _now_ts()))
+                    INSERT INTO family_members (family_id, name, relation_en, relation_hi, age, sex, ailments, wearable_source, data_source_mode, is_demo, last_sync_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'Manual entry', 'manual', 0, '')
+                """, (fam_id, parent_name, rel_en, rel_hi, int(data.get("parent_age", 62)), sex, json.dumps(data.get("ailments", []))))
                 mid = cur.lastrowid
-                _seed_member_history(cur, mid, is_father=(data.get("parent_sex") == "male"))
-                mp = MEAL_PLAN_TEMPLATES[0]
-                fp = FITNESS_PLAN_TEMPLATES[0]
-                cur.execute("INSERT INTO assigned_meal_plans (member_id, plan_id, plan_name_en, plan_name_hi, assigned_by_name, slots_json, caregiver_note_en, caregiver_note_hi) VALUES (?, ?, ?, ?, ?, ?, '', '')",
-                            (mid, mp["id"], mp["name_en"], mp["name_hi"], full_name, json.dumps(mp["slots"])))
-                cur.execute("INSERT INTO assigned_fitness_plans (member_id, plan_id, plan_name_en, plan_name_hi, assigned_by_name, exercise_ids_json, caregiver_note_en, caregiver_note_hi) VALUES (?, ?, ?, ?, ?, ?, '', '')",
-                            (mid, fp["id"], fp["name_en"], fp["name_hi"], full_name, json.dumps(fp["exercise_ids"])))
-                cur.execute("INSERT INTO users (family_id, email, password_hash, full_name, role) VALUES (?, ?, ?, ?, 'child')",
+                cur.execute("INSERT OR IGNORE INTO member_sharing_preferences (member_id, share_medicines, share_meals, share_vitals, share_mood) VALUES (?, 1, 1, 1, 1)", (mid,))
+                cur.execute("INSERT OR IGNORE INTO member_alert_thresholds (member_id) VALUES (?)", (mid,))
+                cur.execute("INSERT INTO users (family_id, email, password_hash, full_name, role, approval_status, is_demo) VALUES (?, ?, ?, ?, 'child', 'approved', 0)",
                             (fam_id, email, hash_password(password), full_name))
                 uid = cur.lastrowid
                 token = secrets.token_urlsafe(32)
-                cur.execute("INSERT INTO sessions (token, user_id) VALUES (?, ?)", (token, uid))
+                expires_at = (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+                cur.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)", (token, uid, expires_at))
                 conn.commit()
-                self._send_json({"token": token, "user": {"id": uid, "family_id": fam_id, "email": email, "full_name": full_name, "role": "child", "family_name": family_name, "invite_code": inv}, "member_id": mid})
+                self._send_json({"token": token, "user": {"id": uid, "family_id": fam_id, "email": email, "full_name": full_name, "role": "child", "family_name": family_name, "approval_status": "approved", "is_demo": False}, "member_id": mid})
             except sqlite3.IntegrityError:
                 self._send_json({"error": "Email already registered"}, 409)
             finally:
                 conn.close()
             return
 
+        if path == "/api/invites/preview":
+            locked, retry = _is_join_locked(ip)
+            if locked:
+                self._send_json({"error": "Too many failed attempts. Please try again later.", "retry_after_seconds": retry}, 429)
+                return
+            code = _normalize_invite_code(data.get("invite_code"))
+            conn = sqlite3.connect(DB_PATH)
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT fi.id, fi.family_id, fi.member_id, fi.role, fi.created_by_name, fi.expires_at, fi.used_at, fi.status,
+                       f.family_name, fm.name
+                FROM family_invites fi
+                JOIN families f ON fi.family_id = f.id
+                LEFT JOIN family_members fm ON fi.member_id = fm.id
+                WHERE fi.code = ?
+            """, (code,))
+            row = cur.fetchone()
+            conn.close()
+            valid = False
+            if row and row[7] == "active" and not row[6]:
+                try:
+                    exp = datetime.strptime(row[5][:19], "%Y-%m-%d %H:%M:%S")
+                    valid = exp > datetime.utcnow()
+                except Exception:
+                    valid = False
+            if not valid:
+                _record_join_failure(ip)
+                self._send_json({"error": "Invalid or expired invite code"}, 404)
+                return
+            self._send_json({
+                "valid": True,
+                "family_name": row[8],
+                "invited_by": row[4] or "Family",
+                "member_name": row[9] or "",
+                "role": row[3] or "parent",
+                "expires_at": row[5],
+            })
+            return
+
         if path == "/api/auth/join":
-            code = (data.get("invite_code") or "").strip().upper()
+            locked, retry = _is_join_locked(ip)
+            if locked:
+                self._send_json({"error": "Too many failed attempts. Please try again later.", "retry_after_seconds": retry}, 429)
+                return
+            code = _normalize_invite_code(data.get("invite_code"))
             email = (data.get("email") or "").strip().lower()
             password = data.get("password") or ""
             full_name = (data.get("full_name") or "Member").strip()
-            role = "parent" if data.get("role") == "parent" else "child"
+            if not email or "@" not in email or len(password) < 8:
+                self._send_json({"error": "Valid email and password (8+ chars) required"}, 400)
+                return
             conn = sqlite3.connect(DB_PATH)
             cur = conn.cursor()
-            cur.execute("SELECT id, family_name, invite_code FROM families WHERE invite_code = ?", (code,))
-            fam = cur.fetchone()
-            if not fam:
+            cur.execute("""
+                SELECT fi.id, fi.family_id, fi.member_id, fi.role, fi.expires_at, fi.used_at, fi.status, f.family_name
+                FROM family_invites fi
+                JOIN families f ON fi.family_id = f.id
+                WHERE fi.code = ?
+            """, (code,))
+            inv_row = cur.fetchone()
+            valid = False
+            if inv_row and inv_row[6] == "active" and not inv_row[5]:
+                try:
+                    exp = datetime.strptime(inv_row[4][:19], "%Y-%m-%d %H:%M:%S")
+                    valid = exp > datetime.utcnow()
+                except Exception:
+                    valid = False
+            if not valid:
                 conn.close()
-                self._send_json({"error": "Invalid family invite code"}, 404)
+                _record_join_failure(ip)
+                self._send_json({"error": "Invalid or expired invite code"}, 404)
                 return
-            linked_mid = None
-            if role == "parent":
-                cur.execute("SELECT id FROM family_members WHERE family_id = ? ORDER BY id ASC LIMIT 1", (fam[0],))
+            inv_id, fam_id, linked_mid, role, _, _, _, fam_name = inv_row
+            if role == "parent" and not data.get("consent_accepted"):
+                conn.close()
+                self._send_json({"error": "Parent consent is required before joining"}, 400)
+                return
+            _clear_join_failures(ip)
+            if role == "parent" and not linked_mid:
+                cur.execute("SELECT id FROM family_members WHERE family_id = ? ORDER BY id ASC LIMIT 1", (fam_id,))
                 mr = cur.fetchone()
                 linked_mid = mr[0] if mr else None
             try:
-                cur.execute("INSERT INTO users (family_id, email, password_hash, full_name, role, linked_member_id) VALUES (?, ?, ?, ?, ?, ?)",
-                            (fam[0], email, hash_password(password), full_name, role, linked_mid))
+                cur.execute("""
+                    INSERT INTO users (family_id, email, password_hash, full_name, role, linked_member_id, approval_status, is_demo)
+                    VALUES (?, ?, ?, ?, ?, ?, 'pending_approval', 0)
+                """, (fam_id, email, hash_password(password), full_name, role, linked_mid))
                 uid = cur.lastrowid
+                cur.execute("UPDATE family_invites SET used_at = ?, used_by_user_id = ?, status = 'used' WHERE id = ?", (_utc_now_str(), uid, inv_id))
+                if role == "parent" and linked_mid:
+                    sp = data.get("sharing_prefs") if isinstance(data.get("sharing_prefs"), dict) else {}
+                    cur.execute("""
+                        INSERT OR REPLACE INTO member_sharing_preferences
+                        (member_id, share_medicines, share_meals, share_vitals, share_mood, consent_version, consented_at, revoked_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, '1.0', ?, NULL, CURRENT_TIMESTAMP)
+                    """, (
+                        linked_mid,
+                        1 if sp.get("share_medicines", True) else 0,
+                        1 if sp.get("share_meals", True) else 0,
+                        1 if sp.get("share_vitals", True) else 0,
+                        1 if sp.get("share_mood", True) else 0,
+                        _utc_now_str(),
+                    ))
                 token = secrets.token_urlsafe(32)
-                cur.execute("INSERT INTO sessions (token, user_id) VALUES (?, ?)", (token, uid))
+                expires_at = (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+                cur.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)", (token, uid, expires_at))
                 conn.commit()
-                self._send_json({"token": token, "user": {"id": uid, "family_id": fam[0], "email": email, "full_name": full_name, "role": role, "linked_member_id": linked_mid, "family_name": fam[1], "invite_code": fam[2]}})
+                self._send_json({"token": token, "user": {"id": uid, "family_id": fam_id, "email": email, "full_name": full_name, "role": role, "linked_member_id": linked_mid, "family_name": fam_name, "approval_status": "pending_approval", "is_demo": False}})
             except sqlite3.IntegrityError:
                 self._send_json({"error": "Email already registered"}, 409)
             finally:
@@ -2137,35 +2915,45 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/auth/login":
+            allowed, retry = _check_rate_limit(f"login:{ip}", 10, 900)
+            if not allowed:
+                self._send_json({"error": "Too many login attempts. Please try again later.", "retry_after_seconds": retry}, 429)
+                return
             email = (data.get("email") or "").strip().lower()
             password = data.get("password") or ""
             conn = sqlite3.connect(DB_PATH)
             cur = conn.cursor()
             cur.execute("""
                 SELECT u.id, u.family_id, u.email, u.full_name, u.role, u.linked_member_id, u.preferred_language, u.theme,
-                       f.family_name, f.invite_code, u.password_hash
+                       f.family_name, f.invite_code, COALESCE(u.approval_status, 'approved'), COALESCE(u.is_demo, 0), u.password_hash
                 FROM users u JOIN families f ON u.family_id = f.id WHERE u.email = ?
             """, (email,))
             row = cur.fetchone()
-            if not row or not verify_password(password, row[10]):
+            if not row or not verify_password(password, row[12]):
                 conn.close()
                 self._send_json({"error": "Invalid email or password"}, 401)
                 return
             token = secrets.token_urlsafe(32)
-            cur.execute("INSERT INTO sessions (token, user_id) VALUES (?, ?)", (token, row[0]))
+            expires_at = (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+            cur.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)", (token, row[0], expires_at))
             conn.commit()
             conn.close()
-            self._send_json({"token": token, "user": _user_dict(row[:10])})
+            uobj = _user_dict(row[:12])
+            uobj.pop("invite_code", None)
+            self._send_json({"token": token, "user": uobj})
             return
 
         if path == "/api/auth/demo":
+            if os.environ.get("DISABLE_DEMO_MODE") == "1" or data.get("demo_mode") is not True:
+                self._send_json({"error": "Demo mode is disabled"}, 403)
+                return
             role = data.get("role", "child")
             target_email = "rohan@sharma.family" if role == "child" else ("rajesh@sharma.family" if role == "father" else "sunita@sharma.family")
             conn = sqlite3.connect(DB_PATH)
             cur = conn.cursor()
             cur.execute("""
                 SELECT u.id, u.family_id, u.email, u.full_name, u.role, u.linked_member_id, u.preferred_language, u.theme,
-                       f.family_name, f.invite_code
+                       f.family_name, f.invite_code, COALESCE(u.approval_status, 'approved'), COALESCE(u.is_demo, 1)
                 FROM users u JOIN families f ON u.family_id = f.id WHERE u.email = ?
             """, (target_email,))
             row = cur.fetchone()
@@ -2174,10 +2962,14 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 self._send_json({"error": "Demo account not found"}, 404)
                 return
             token = secrets.token_urlsafe(32)
-            cur.execute("INSERT INTO sessions (token, user_id) VALUES (?, ?)", (token, row[0]))
+            expires_at = (datetime.utcnow() + timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+            cur.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)", (token, row[0], expires_at))
             conn.commit()
             conn.close()
-            self._send_json({"token": token, "user": _user_dict(row)})
+            uobj = _user_dict(row[:12])
+            uobj["is_demo"] = True
+            uobj.pop("invite_code", None)
+            self._send_json({"token": token, "user": uobj})
             return
 
         if path == "/api/auth/logout":
@@ -2191,76 +2983,324 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             self._send_json({"success": True})
             return
 
-        # -------- AUTHENTICATED / DEMO FAMILY ACTIONS --------
+        # -------- AUTHENTICATED FAMILY ACTIONS --------
         conn = sqlite3.connect(DB_PATH)
         user = _get_session_user(conn, self.headers)
+        if not user:
+            conn.close()
+            self._send_json({"error": "Authentication required"}, 401)
+            return
+        if user.get("approval_status") != "approved":
+            conn.close()
+            self._send_json({"error": "Awaiting caregiver approval", "approval_status": user.get("approval_status")}, 403)
+            return
         cur = conn.cursor()
 
         if path == "/api/family/members":
+            if user.get("role") != "child":
+                conn.close()
+                self._send_json({"error": "Caregiver role required"}, 403)
+                return
             name = (data.get("name") or "Parent").strip()
-            sex = data.get("sex", "female")
+            sex = "male" if data.get("sex") == "male" else "female"
             rel_en = data.get("relation_en") or ("Father" if sex == "male" else "Mother")
             rel_hi = data.get("relation_hi") or ("पिता जी" if sex == "male" else "माता जी")
             age = int(data.get("age", 64))
-            ailments = data.get("ailments", ["diabetes"])
+            ailments = data.get("ailments", [])
             cur.execute("""
-                INSERT INTO family_members (family_id, name, relation_en, relation_hi, age, sex, weight_kg, height_cm, dietary_preference, ailments, last_sync_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (user["family_id"], name, rel_en, rel_hi, age, sex, float(data.get("weight_kg", 66)), float(data.get("height_cm", 162)), data.get("dietary_preference", "vegetarian"), json.dumps(ailments), _now_ts()))
+                INSERT INTO family_members (family_id, name, relation_en, relation_hi, age, sex, weight_kg, height_cm, dietary_preference, ailments, wearable_source, data_source_mode, is_demo, last_sync_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Manual entry', 'manual', 0, '')
+            """, (user["family_id"], name, rel_en, rel_hi, age, sex, float(data.get("weight_kg", 66)), float(data.get("height_cm", 162)), data.get("dietary_preference", "vegetarian"), json.dumps(ailments)))
             mid = cur.lastrowid
-            _seed_member_history(cur, mid, is_father=(sex == "male"))
-            mp = MEAL_PLAN_TEMPLATES[1 if "hypertension" in ailments else 0]
-            fp = FITNESS_PLAN_TEMPLATES[0 if "joint_pain" in ailments else 1]
-            cur.execute("INSERT INTO assigned_meal_plans (member_id, plan_id, plan_name_en, plan_name_hi, assigned_by_name, slots_json, caregiver_note_en, caregiver_note_hi) VALUES (?, ?, ?, ?, ?, ?, '', '')",
-                        (mid, mp["id"], mp["name_en"], mp["name_hi"], user["full_name"], json.dumps(mp["slots"])))
-            cur.execute("INSERT INTO assigned_fitness_plans (member_id, plan_id, plan_name_en, plan_name_hi, assigned_by_name, exercise_ids_json, caregiver_note_en, caregiver_note_hi) VALUES (?, ?, ?, ?, ?, ?, '', '')",
-                        (mid, fp["id"], fp["name_en"], fp["name_hi"], user["full_name"], json.dumps(fp["exercise_ids"])))
+            cur.execute("INSERT OR IGNORE INTO member_sharing_preferences (member_id, share_medicines, share_meals, share_vitals, share_mood) VALUES (?, 1, 1, 1, 1)", (mid,))
+            cur.execute("INSERT OR IGNORE INTO member_alert_thresholds (member_id) VALUES (?)", (mid,))
             conn.commit()
             conn.close()
             self._send_json({"success": True, "member_id": mid})
             return
 
+        if path == "/api/family/invites":
+            if user.get("role") != "child":
+                conn.close()
+                self._send_json({"error": "Caregiver role required"}, 403)
+                return
+            role = "child" if data.get("role") == "child" else "parent"
+            member_id = data.get("member_id")
+            if member_id:
+                ok, err_msg, err_code = _verify_member_access(conn, user, int(member_id), require_caregiver=True)
+                if not ok:
+                    conn.close()
+                    self._send_json({"error": err_msg}, err_code)
+                    return
+                member_id = int(member_id)
+            code = _generate_secure_invite_code()
+            expires_at = (datetime.utcnow() + timedelta(hours=48)).strftime("%Y-%m-%d %H:%M:%S")
+            cur.execute("""
+                INSERT INTO family_invites (family_id, member_id, code, role, created_by_user_id, created_by_name, expires_at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'active')
+            """, (user["family_id"], member_id, code, role, user["id"], user["full_name"], expires_at))
+            conn.commit()
+            conn.close()
+            fmt = _format_invite_code(code)
+            self._send_json({"success": True, "code": fmt, "invite_url": f"/?invite={fmt}", "expires_at": expires_at, "role": role, "member_id": member_id})
+            return
+
+        if path.startswith("/api/family/approvals/"):
+            if user.get("role") != "child":
+                conn.close()
+                self._send_json({"error": "Caregiver role required"}, 403)
+                return
+            try:
+                target_uid = int(path.split("/api/family/approvals/")[1])
+            except Exception:
+                conn.close()
+                self._send_json({"error": "Invalid user ID"}, 400)
+                return
+            decision = data.get("decision")
+            if decision not in ("approve", "reject"):
+                conn.close()
+                self._send_json({"error": "Invalid decision"}, 400)
+                return
+            new_status = "approved" if decision == "approve" else "rejected"
+            cur.execute("UPDATE users SET approval_status = ? WHERE id = ? AND family_id = ?", (new_status, target_uid, user["family_id"]))
+            if cur.rowcount == 0:
+                conn.close()
+                self._send_json({"error": "Pending user not found"}, 404)
+                return
+            if decision == "approve" and data.get("member_id"):
+                cur.execute("UPDATE users SET linked_member_id = ? WHERE id = ? AND family_id = ?", (int(data["member_id"]), target_uid, user["family_id"]))
+            conn.commit()
+            conn.close()
+            self._send_json({"success": True, "status": new_status})
+            return
+
+        if path.startswith("/api/alerts/"):
+            if user.get("role") != "child":
+                conn.close()
+                self._send_json({"error": "Caregiver role required"}, 403)
+                return
+            try:
+                alert_id = int(path.split("/api/alerts/")[1])
+            except Exception:
+                conn.close()
+                self._send_json({"error": "Invalid alert ID"}, 400)
+                return
+            action = data.get("action", "resolve")
+            new_status = "resolved" if action == "resolve" else "snoozed"
+            cur.execute("SELECT member_id FROM care_alerts WHERE id = ?", (alert_id,))
+            ar = cur.fetchone()
+            if not ar:
+                conn.close()
+                self._send_json({"error": "Alert not found"}, 404)
+                return
+            ok, err_msg, err_code = _verify_member_access(conn, user, ar[0], require_caregiver=True)
+            if not ok:
+                conn.close()
+                self._send_json({"error": err_msg}, err_code)
+                return
+            cur.execute("UPDATE care_alerts SET status = ?, resolved_at = ? WHERE id = ?", (new_status, _utc_now_str(), alert_id))
+            conn.commit()
+            conn.close()
+            self._send_json({"success": True, "status": new_status})
+            return
+
+        # Privacy actions
+        if path == "/api/privacy/sharing":
+            mid = self._resolve_member_id(conn, user, None, data.get("member_id"))
+            ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=False)
+            if not ok:
+                conn.close()
+                self._send_json({"error": err_msg}, err_code)
+                return
+            cur.execute("""
+                INSERT OR REPLACE INTO member_sharing_preferences
+                (member_id, share_medicines, share_meals, share_vitals, share_mood, consent_version, consented_at, revoked_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, '1.0', COALESCE((SELECT consented_at FROM member_sharing_preferences WHERE member_id=?), ?), NULL, CURRENT_TIMESTAMP)
+            """, (
+                mid,
+                1 if data.get("share_medicines", True) else 0,
+                1 if data.get("share_meals", True) else 0,
+                1 if data.get("share_vitals", True) else 0,
+                1 if data.get("share_mood", True) else 0,
+                mid, _utc_now_str(),
+            ))
+            conn.commit()
+            conn.close()
+            self._send_json({"success": True})
+            return
+
+        if path == "/api/privacy/revoke":
+            mid = self._resolve_member_id(conn, user, None, data.get("member_id"))
+            ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=False)
+            if not ok:
+                conn.close()
+                self._send_json({"error": err_msg}, err_code)
+                return
+            cur.execute("""
+                INSERT OR REPLACE INTO member_sharing_preferences
+                (member_id, share_medicines, share_meals, share_vitals, share_mood, consent_version, consented_at, revoked_at, updated_at)
+                VALUES (?, 0, 0, 0, 0, '1.0', (SELECT consented_at FROM member_sharing_preferences WHERE member_id=?), ?, CURRENT_TIMESTAMP)
+            """, (mid, mid, _utc_now_str()))
+            conn.commit()
+            conn.close()
+            self._send_json({"success": True})
+            return
+
+        if path == "/api/privacy/delete":
+            if data.get("confirm") != "DELETE":
+                conn.close()
+                self._send_json({"error": "Type DELETE to confirm account deletion"}, 400)
+                return
+            if user.get("is_demo"):
+                conn.close()
+                self._send_json({"error": "Demo profiles cannot be deleted"}, 400)
+                return
+            mid = user.get("linked_member_id")
+            if user.get("role") == "parent" and mid:
+                for tbl in ("member_meal_logs", "member_daily_metrics", "member_workout_logs", "member_journal_entries", "member_vitals_logs", "assigned_meal_plans", "assigned_fitness_plans", "member_sharing_preferences", "data_access_logs", "plan_assignment_logs", "member_alert_thresholds", "care_alerts"):
+                    cur.execute(f"DELETE FROM {tbl} WHERE member_id = ?", (mid,))
+                cur.execute("DELETE FROM family_members WHERE id = ?", (mid,))
+                cur.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
+                cur.execute("DELETE FROM users WHERE id = ?", (user["id"],))
+            else:
+                fam_id = user["family_id"]
+                cur.execute("SELECT id FROM family_members WHERE family_id = ?", (fam_id,))
+                fam_mids = [r[0] for r in cur.fetchall()]
+                for m_i in fam_mids:
+                    for tbl in ("member_meal_logs", "member_daily_metrics", "member_workout_logs", "member_journal_entries", "member_vitals_logs", "assigned_meal_plans", "assigned_fitness_plans", "member_sharing_preferences", "data_access_logs", "plan_assignment_logs", "member_alert_thresholds", "care_alerts"):
+                        cur.execute(f"DELETE FROM {tbl} WHERE member_id = ?", (m_i,))
+                cur.execute("DELETE FROM family_invites WHERE family_id = ?", (fam_id,))
+                cur.execute("DELETE FROM family_members WHERE family_id = ?", (fam_id,))
+                cur.execute("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE family_id = ?)", (fam_id,))
+                cur.execute("DELETE FROM users WHERE family_id = ?", (fam_id,))
+                cur.execute("DELETE FROM families WHERE id = ?", (fam_id,))
+            conn.commit()
+            conn.close()
+            self._send_json({"success": True, "deleted": True})
+            return
+
         # Assign Meal Plan: POST /api/member/<id>/meal-plan
         if path.startswith("/api/member/") and path.endswith("/meal-plan"):
-            mid = int(path.split("/")[3])
+            try:
+                mid = int(path.split("/")[3])
+            except Exception:
+                conn.close()
+                self._send_json({"error": "Invalid member ID"}, 400)
+                return
+            ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=True)
+            if not ok:
+                conn.close()
+                self._send_json({"error": err_msg}, err_code)
+                return
             plan_id = data.get("plan_id")
             tpl = next((p for p in MEAL_PLAN_TEMPLATES if p["id"] == plan_id), MEAL_PLAN_TEMPLATES[0])
+            if tpl.get("is_medical_condition") and not data.get("clinician_confirmed"):
+                conn.close()
+                self._send_json({"error": "Please confirm you will check this plan with the parent's doctor or dietitian."}, 400)
+                return
             slots = data.get("slots") or tpl["slots"]
             note_en = data.get("caregiver_note_en") or ""
             note_hi = data.get("caregiver_note_hi") or note_en
+            p_en = data.get("plan_name_en") or tpl["name_en"]
+            p_hi = data.get("plan_name_hi") or tpl["name_hi"]
             cur.execute("""
                 INSERT OR REPLACE INTO assigned_meal_plans
                 (member_id, plan_id, plan_name_en, plan_name_hi, assigned_by_name, slots_json, caregiver_note_en, caregiver_note_hi, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            """, (mid, tpl["id"], data.get("plan_name_en") or tpl["name_en"], data.get("plan_name_hi") or tpl["name_hi"], user["full_name"].split()[0], json.dumps(slots), note_en, note_hi))
+            """, (mid, tpl["id"], p_en, p_hi, user["full_name"].split()[0], json.dumps(slots), note_en, note_hi))
+            cur.execute("""
+                INSERT INTO plan_assignment_logs (member_id, plan_type, plan_id, plan_name, assigned_by_user_id, assigned_by_name, clinician_confirmed, confirmed_at)
+                VALUES (?, 'meal', ?, ?, ?, ?, ?, ?)
+            """, (mid, tpl["id"], p_en, user["id"], user["full_name"], 1 if data.get("clinician_confirmed") else 0, _utc_now_str()))
             conn.commit()
             conn.close()
             trigger_regulator(mid)
-            self._send_json({"success": True})
+            self._send_json({"success": True, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
             return
 
         # Assign Fitness Plan: POST /api/member/<id>/fitness-plan
         if path.startswith("/api/member/") and path.endswith("/fitness-plan"):
-            mid = int(path.split("/")[3])
+            try:
+                mid = int(path.split("/")[3])
+            except Exception:
+                conn.close()
+                self._send_json({"error": "Invalid member ID"}, 400)
+                return
+            ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=True)
+            if not ok:
+                conn.close()
+                self._send_json({"error": err_msg}, err_code)
+                return
             plan_id = data.get("plan_id")
             tpl = next((p for p in FITNESS_PLAN_TEMPLATES if p["id"] == plan_id), FITNESS_PLAN_TEMPLATES[0])
+            if tpl.get("is_medical_condition") and not data.get("clinician_confirmed"):
+                conn.close()
+                self._send_json({"error": "Please confirm you will check this plan with the parent's doctor or dietitian."}, 400)
+                return
             ex_ids = data.get("exercise_ids") or tpl["exercise_ids"]
             note_en = data.get("caregiver_note_en") or ""
             note_hi = data.get("caregiver_note_hi") or note_en
+            p_en = data.get("plan_name_en") or tpl["name_en"]
+            p_hi = data.get("plan_name_hi") or tpl["name_hi"]
             cur.execute("""
                 INSERT OR REPLACE INTO assigned_fitness_plans
                 (member_id, plan_id, plan_name_en, plan_name_hi, assigned_by_name, exercise_ids_json, caregiver_note_en, caregiver_note_hi, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            """, (mid, tpl["id"], data.get("plan_name_en") or tpl["name_en"], data.get("plan_name_hi") or tpl["name_hi"], user["full_name"].split()[0], json.dumps(ex_ids), note_en, note_hi))
+            """, (mid, tpl["id"], p_en, p_hi, user["full_name"].split()[0], json.dumps(ex_ids), note_en, note_hi))
+            cur.execute("""
+                INSERT INTO plan_assignment_logs (member_id, plan_type, plan_id, plan_name, assigned_by_user_id, assigned_by_name, clinician_confirmed, confirmed_at)
+                VALUES (?, 'fitness', ?, ?, ?, ?, ?, ?)
+            """, (mid, tpl["id"], p_en, user["id"], user["full_name"], 1 if data.get("clinician_confirmed") else 0, _utc_now_str()))
             conn.commit()
             conn.close()
             trigger_regulator(mid)
+            self._send_json({"success": True, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
+            return
+
+        # Configure Alert Thresholds: POST /api/member/<id>/thresholds
+        if path.startswith("/api/member/") and path.endswith("/thresholds"):
+            try:
+                mid = int(path.split("/")[3])
+            except Exception:
+                conn.close()
+                self._send_json({"error": "Invalid member ID"}, 400)
+                return
+            ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=True)
+            if not ok:
+                conn.close()
+                self._send_json({"error": err_msg}, err_code)
+                return
+            cur.execute("""
+                INSERT OR REPLACE INTO member_alert_thresholds
+                (member_id, bp_sys_urgent, bp_dia_urgent, sugar_low_urgent, sugar_high_urgent, spo2_low_urgent, clinician_confirmed, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            """, (
+                mid,
+                int(data.get("bp_sys_urgent", 180)),
+                int(data.get("bp_dia_urgent", 120)),
+                int(data.get("sugar_low_urgent", 70)),
+                int(data.get("sugar_high_urgent", 300)),
+                int(data.get("spo2_low_urgent", 92)),
+                1 if data.get("clinician_confirmed") else 0,
+            ))
+            conn.commit()
+            conn.close()
             self._send_json({"success": True})
             return
 
         # 1-Tap Complete Assigned Meal Slot: POST /api/member/<id>/complete-plan-meal
         if path.startswith("/api/member/") and path.endswith("/complete-plan-meal"):
-            mid = int(path.split("/")[3])
+            try:
+                mid = int(path.split("/")[3])
+            except Exception:
+                conn.close()
+                self._send_json({"error": "Invalid member ID"}, 400)
+                return
+            ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=False)
+            if not ok:
+                conn.close()
+                self._send_json({"error": err_msg}, err_code)
+                return
             slot_key = data.get("slot_key", "lunch")
             cur.execute("SELECT slots_json FROM assigned_meal_plans WHERE member_id = ?", (mid,))
             row = cur.fetchone()
@@ -2283,8 +3323,8 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 INSERT INTO member_meal_logs
                 (member_id, log_date, meal_type, slot_key, dish_name_en, dish_name_hi, items_json,
                  calories, protein, carbs, fat, fiber, calcium, sodium, potassium,
-                 health_notes_en, health_notes_hi, food_quality_score, glycemic_impact, glucose_curve_json, image_path)
-                VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 health_notes_en, health_notes_hi, food_quality_score, glycemic_impact, glucose_curve_json, image_path, data_source)
+                VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual')
             """, (mid, get_today_str(), slot_key, slot_key, slot["name_en"], slot["name_hi"],
                   norm["calories"], norm["protein"], norm["carbs"], norm["fat"], norm["fiber"], norm["calcium"], norm["sodium"], norm["potassium"],
                   json.dumps(notes_en), json.dumps(notes_hi), fq, gi, json.dumps(gc), slot.get("image", "/sample_foods/thali.jpg")))
@@ -2295,9 +3335,24 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             return
 
         mid = self._resolve_member_id(conn, user, None, data.get("member_id"))
+        if not mid:
+            conn.close()
+            self._send_json({"error": "No family member found"}, 404)
+            return
+        ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=False)
+        if not ok:
+            conn.close()
+            self._send_json({"error": err_msg}, err_code)
+            return
         profile = _fetch_member(cur, mid)
 
         if path == "/api/analyze-food":
+            u_ok, u_retry = _check_rate_limit(f"ai_user:{user['id']}", 20, 600)
+            f_ok, f_retry = _check_rate_limit(f"ai_fam:{user['family_id']}", 40, 600)
+            if not u_ok or not f_ok:
+                conn.close()
+                self._send_json({"error": "Rate limit reached. Please wait a few minutes.", "retry_after_seconds": max(u_retry, f_retry)}, 429)
+                return
             res = analyze_food_input(data, profile)
             conn.close()
             self._send_json(res)
@@ -2305,13 +3360,14 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/log-meal":
             tot = data.get("totals", {})
+            src = data.get("data_source") if data.get("data_source") in ("manual", "photo_ai", "demo_simulated") else "manual"
             gc = data.get("glucose_curve") or _build_glucose_curve(108, tot.get("carbs", 35), tot.get("fiber", 5), tot.get("protein", 12), "diabetes" in profile["ailments"])
             cur.execute("""
                 INSERT INTO member_meal_logs
                 (member_id, log_date, meal_type, slot_key, dish_name_en, dish_name_hi, items_json,
                  calories, protein, carbs, fat, fiber, calcium, sodium, potassium,
-                 health_notes_en, health_notes_hi, food_quality_score, glycemic_impact, glucose_curve_json, image_path)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 health_notes_en, health_notes_hi, food_quality_score, glycemic_impact, glucose_curve_json, image_path, data_source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (mid, get_today_str(), data.get("meal_type", "lunch"), data.get("slot_key"),
                   data.get("dish_name_en") or "Home Meal", data.get("dish_name_hi") or "घरेलू भोजन",
                   json.dumps(data.get("items", [])),
@@ -2319,7 +3375,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                   tot.get("fiber", 0), tot.get("calcium", 0), tot.get("sodium", 0), tot.get("potassium", 0),
                   json.dumps(data.get("health_notes_en", [])), json.dumps(data.get("health_notes_hi", [])),
                   int(data.get("food_quality_score", 84)), data.get("glycemic_impact", "low"),
-                  json.dumps(gc), data.get("image", "/sample_foods/thali.jpg")))
+                  json.dumps(gc), data.get("image", "/sample_foods/thali.jpg"), src))
             conn.commit()
             conn.close()
             trigger_regulator(mid)
@@ -2358,9 +3414,10 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/log-water":
             delta = int(data.get("delta", 1))
             today_str = get_today_str()
+            cur.execute("INSERT OR IGNORE INTO member_daily_metrics (member_id, log_date, water_glasses) VALUES (?, ?, 0)", (mid, today_str))
             cur.execute("SELECT water_glasses FROM member_daily_metrics WHERE member_id = ? AND log_date = ?", (mid, today_str))
             row = cur.fetchone()
-            nw = max(0, min(20, (int(row[0]) if row else 0) + delta))
+            nw = max(0, min(20, (int(row[0]) if (row and row[0] is not None) else 0) + delta))
             cur.execute("UPDATE member_daily_metrics SET water_glasses = ? WHERE member_id = ? AND log_date = ?", (nw, mid, today_str))
             cur.execute("SELECT habits_json FROM member_journal_entries WHERE member_id = ? AND log_date = ?", (mid, today_str))
             jr = cur.fetchone()
@@ -2377,6 +3434,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/journal":
             today_str = get_today_str()
             if "sleep_hours" in data:
+                cur.execute("INSERT OR IGNORE INTO member_daily_metrics (member_id, log_date, water_glasses) VALUES (?, ?, 0)", (mid, today_str))
                 cur.execute("UPDATE member_daily_metrics SET sleep_hours = ?, sleep_quality = ?, nap_minutes = ? WHERE member_id = ? AND log_date = ?",
                             (float(data["sleep_hours"]), int(data.get("sleep_quality", 80)), int(data.get("nap_minutes", 0)), mid, today_str))
             cur.execute("SELECT habits_json, mood, joint_pain_level FROM member_journal_entries WHERE member_id = ? AND log_date = ?", (mid, today_str))
@@ -2395,37 +3453,57 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/vitals":
             today_str = get_today_str()
-            bps, bpd = int(data.get("bp_systolic", 125)), int(data.get("bp_diastolic", 80))
-            fbs, ppbs = int(data.get("blood_sugar_fasting", 108)), int(data.get("blood_sugar_pp", 140))
-            rhr, spo2 = int(data.get("resting_hr", 68)), int(data.get("spo2", 98))
-            hrv = int(data.get("hrv_ms", 43))
-            rr = float(data.get("resp_rate", 15.0))
-            wt = float(data.get("weight_kg", profile["weight_kg"]))
+            bps = int(data["bp_systolic"]) if data.get("bp_systolic") not in (None, "") else None
+            bpd = int(data["bp_diastolic"]) if data.get("bp_diastolic") not in (None, "") else None
+            fbs = int(data["blood_sugar_fasting"]) if data.get("blood_sugar_fasting") not in (None, "") else None
+            ppbs = int(data["blood_sugar_pp"]) if data.get("blood_sugar_pp") not in (None, "") else None
+            rhr = int(data["resting_hr"]) if data.get("resting_hr") not in (None, "") else None
+            spo2 = int(data["spo2"]) if data.get("spo2") not in (None, "") else None
+            hrv = int(data["hrv_ms"]) if data.get("hrv_ms") not in (None, "") else None
+            rr = float(data["resp_rate"]) if data.get("resp_rate") not in (None, "") else None
+            wt = float(data["weight_kg"]) if data.get("weight_kg") not in (None, "") else profile["weight_kg"]
+            src = "demo_simulated" if profile.get("is_demo") else "manual"
             cur.execute("""
-                INSERT INTO member_vitals_logs (member_id, log_date, bp_systolic, bp_diastolic, blood_sugar_fasting, blood_sugar_pp, resting_hr, hrv_ms, resp_rate, spo2, weight_kg)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (mid, today_str, bps, bpd, fbs, ppbs, rhr, hrv, rr, spo2, wt))
-            cur.execute("UPDATE member_daily_metrics SET resting_hr = ?, hrv_ms = ?, resp_rate = ?, spo2 = ? WHERE member_id = ? AND log_date = ?", (rhr, hrv, rr, spo2, mid, today_str))
+                INSERT INTO member_vitals_logs (member_id, log_date, bp_systolic, bp_diastolic, blood_sugar_fasting, blood_sugar_pp, resting_hr, hrv_ms, resp_rate, spo2, weight_kg, data_source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (mid, today_str, bps, bpd, fbs, ppbs, rhr, hrv, rr, spo2, wt, src))
+            cur.execute("INSERT OR IGNORE INTO member_daily_metrics (member_id, log_date, water_glasses) VALUES (?, ?, 0)", (mid, today_str))
+            if rhr is not None or hrv is not None or rr is not None or spo2 is not None:
+                cur.execute("""
+                    UPDATE member_daily_metrics
+                    SET resting_hr = COALESCE(?, resting_hr), hrv_ms = COALESCE(?, hrv_ms),
+                        resp_rate = COALESCE(?, resp_rate), spo2 = COALESCE(?, spo2)
+                    WHERE member_id = ? AND log_date = ?
+                """, (rhr, hrv, rr, spo2, mid, today_str))
             cur.execute("UPDATE family_members SET weight_kg = ?, last_sync_at = ? WHERE id = ?", (wt, _now_ts(), mid))
+            urgent_items = _evaluate_urgent_vitals(cur, mid, bps, bpd, fbs, ppbs, spo2)
+            for u in urgent_items:
+                cur.execute("""
+                    INSERT INTO care_alerts (member_id, severity, code, message_en, message_hi, metric_value, status, created_at)
+                    VALUES (?, 'urgent', ?, ?, ?, ?, 'open', ?)
+                """, (mid, u["code"], u["message_en"], u["message_hi"], u["metric_value"], _utc_now_str()))
             conn.commit()
             conn.close()
             trigger_regulator(mid)
-            self._send_json({"success": True})
+            self._send_json({"success": True, "data_source": src, "urgent_alert": urgent_items[0] if urgent_items else None, "urgent_alerts": urgent_items})
             return
 
         if path == "/api/wearable-sync":
+            if not profile.get("is_demo"):
+                conn.close()
+                self._send_json({"error": "Direct Apple Watch sync is not available in a web browser. Please log vitals manually."}, 400)
+                return
             today_str = get_today_str()
-            src = data.get("source") or profile["wearable_source"]
             new_steps = 4150 + secrets.randbelow(900)
             new_hrv = 44 + secrets.randbelow(7)
             new_rhr = 65 + secrets.randbelow(4)
             cur.execute("UPDATE member_daily_metrics SET steps = ?, hrv_ms = ?, resting_hr = ?, spo2 = 98, resp_rate = 14.9 WHERE member_id = ? AND log_date = ?",
                         (new_steps, new_hrv, new_rhr, mid, today_str))
-            cur.execute("UPDATE family_members SET wearable_source = ?, last_sync_at = ? WHERE id = ?", (src, _now_ts(), mid))
+            cur.execute("UPDATE family_members SET wearable_source = 'Demo simulated data (not live watch)', data_source_mode = 'demo_simulated', last_sync_at = ? WHERE id = ?", (_now_ts(), mid))
             conn.commit()
             conn.close()
             trigger_regulator(mid)
-            self._send_json({"success": True, "source": src, "steps": new_steps, "hrv_ms": new_hrv, "resting_hr": new_rhr})
+            self._send_json({"success": True, "source": "Demo simulated data (not live watch)", "data_source": "demo_simulated", "steps": new_steps, "hrv_ms": new_hrv, "resting_hr": new_rhr})
             return
 
         if path == "/api/profile":
@@ -2434,7 +3512,6 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                     name = ?, age = ?, sex = ?, height_cm = ?, weight_kg = ?,
                     activity_level = ?, dietary_preference = ?, ailments = ?,
                     sleep_goal_hours = ?, water_goal_glasses = ?,
-                    gemini_api_key = CASE WHEN ? != '' THEN ? ELSE gemini_api_key END,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             """, (
@@ -2443,7 +3520,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 data.get("activity_level", profile["activity_level"]), data.get("dietary_preference", profile["dietary_preference"]),
                 json.dumps(data.get("ailments", profile["ailments"])),
                 float(data.get("sleep_goal_hours", profile["sleep_goal_hours"])), int(data.get("water_goal_glasses", profile["water_goal_glasses"])),
-                data.get("gemini_api_key", ""), data.get("gemini_api_key", ""), mid,
+                mid,
             ))
             conn.commit()
             conn.close()
@@ -2452,6 +3529,12 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/coach":
+            u_ok, u_retry = _check_rate_limit(f"ai_user:{user['id']}", 20, 600)
+            f_ok, f_retry = _check_rate_limit(f"ai_fam:{user['family_id']}", 40, 600)
+            if not u_ok or not f_ok:
+                conn.close()
+                self._send_json({"error": "Rate limit reached. Please wait a few minutes.", "retry_after_seconds": max(u_retry, f_retry)}, 429)
+                return
             state = compute_member_state(conn, mid)
             conn.close()
             lang = data.get("lang") or "en"
@@ -2466,7 +3549,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.1 (WHOOP/Bevel Engine + Background Regulator) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.2 (Phase 1 Trust, Safety & Privacy) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 
