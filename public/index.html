@@ -15,8 +15,119 @@
 </head>
 <body>
 
-  <!-- WHOOP Obsidian Top Bar -->
-  <header class="top-bar">
+  <!-- Persistent Demo Data Banner (ONLY shown in ?demo=1 sessions) -->
+  <div class="demo-banner" id="demo-banner" style="display:none;" role="status">
+    <span id="demo-banner-text">Demo data — sample profiles, not real health records.</span>
+  </div>
+
+  <!-- Auth & Onboarding Landing (shown when unauthenticated) -->
+  <section id="view-auth" class="auth-shell" style="display:none;">
+    <div class="auth-hero-card">
+      <div class="row-between" style="margin-bottom:0.75rem;">
+        <div class="row-gap">
+          <div class="whoop-badge-mark">A</div>
+          <div>
+            <div class="brand-title" id="auth-brand-title">AarogyaMitr</div>
+            <div class="muted-txt" id="auth-tagline">Family health care for parents &amp; caregivers</div>
+          </div>
+        </div>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button class="lang-btn active" id="auth-lang-en" onclick="setLanguage('en')" type="button">EN</button>
+          <button class="lang-btn" id="auth-lang-hi" onclick="setLanguage('hi')" type="button">हिं</button>
+        </div>
+      </div>
+
+      <h1 class="hero-h1" id="auth-heading">Welcome to AarogyaMitr</h1>
+      <p class="muted-txt" id="auth-sub" style="margin-top:0.25rem;">Choose how you are using AarogyaMitr today.</p>
+
+      <div class="role-choice-grid">
+        <button class="role-choice-btn" id="role-btn-parent" onclick="selectOnboardingRole('parent')" type="button">
+          <strong id="role-parent-title">I am a parent</strong>
+          <span id="role-parent-sub">Join your family with an invite code</span>
+        </button>
+        <button class="role-choice-btn" id="role-btn-caregiver" onclick="selectOnboardingRole('caregiver')" type="button">
+          <strong id="role-caregiver-title">I am a family caregiver</strong>
+          <span id="role-caregiver-sub">Create a family or sign in</span>
+        </button>
+      </div>
+
+      <div class="segmented-bar" id="auth-landing-tabs" style="margin-bottom:0.85rem;">
+        <button class="seg-btn active" onclick="setLandingTab('create', this)" id="ltab-create" type="button">Create Family</button>
+        <button class="seg-btn" onclick="setLandingTab('join', this)" id="ltab-join" type="button">Join with Code</button>
+        <button class="seg-btn" onclick="setLandingTab('login', this)" id="ltab-login" type="button">Sign In</button>
+      </div>
+
+      <form id="landing-form-create" class="auth-form" onsubmit="submitRegister(event, 'landing')">
+        <input type="text" id="l-reg-fullname" class="input-field" placeholder="Your full name" required>
+        <input type="text" id="l-reg-family" class="input-field" placeholder="Family name" required>
+        <input type="text" id="l-reg-parent" class="input-field" placeholder="Parent's name" required>
+        <input type="email" id="l-reg-email" class="input-field" placeholder="Email" required>
+        <input type="password" id="l-reg-pass" class="input-field" placeholder="Password (8+ characters)" minlength="8" required>
+        <button type="submit" class="primary-btn full-btn" id="l-btn-reg">Create Family</button>
+      </form>
+
+      <form id="landing-form-join" class="auth-form" style="display:none;" onsubmit="submitJoin(event, 'landing')">
+        <div class="inline-form">
+          <input type="text" id="l-join-code" class="input-field" placeholder="8-char invite code (e.g. ABCD-2345)" required>
+          <button type="button" class="soft-btn small" onclick="previewInviteCode('landing')" id="l-btn-check-code">Check</button>
+        </div>
+        <div class="consent-box" id="landing-consent-box" style="display:none;">
+          <strong id="l-consent-title">Parent consent &amp; sharing</strong>
+          <p class="muted-txt" id="l-consent-meta" style="margin:0.3rem 0 0.5rem;"></p>
+          <label class="check-row"><input type="checkbox" id="l-share-meds" checked> <span id="l-lbl-share-meds">Medicines confirmation</span></label>
+          <label class="check-row"><input type="checkbox" id="l-share-meals" checked> <span id="l-lbl-share-meals">Meals logged</span></label>
+          <label class="check-row"><input type="checkbox" id="l-share-vitals" checked> <span id="l-lbl-share-vitals">Blood pressure, sugar &amp; vitals</span></label>
+          <label class="check-row"><input type="checkbox" id="l-share-mood" checked> <span id="l-lbl-share-mood">Mood &amp; daily check-in</span></label>
+          <label class="check-row" style="margin-top:0.6rem;font-weight:700;">
+            <input type="checkbox" id="l-consent-accept">
+            <span id="l-lbl-consent-accept">I understand and agree to share the selected information with my family.</span>
+          </label>
+        </div>
+        <input type="text" id="l-join-name" class="input-field" placeholder="Your name" required>
+        <input type="email" id="l-join-email" class="input-field" placeholder="Email" required>
+        <input type="password" id="l-join-pass" class="input-field" placeholder="Password (8+ characters)" minlength="8" required>
+        <button type="submit" class="primary-btn full-btn" id="l-btn-join">Request to Join Family</button>
+      </form>
+
+      <form id="landing-form-login" class="auth-form" style="display:none;" onsubmit="submitLogin(event, 'landing')">
+        <input type="email" id="l-login-email" class="input-field" placeholder="Email" required>
+        <input type="password" id="l-login-pass" class="input-field" placeholder="Password" required>
+        <button type="submit" class="primary-btn full-btn" id="l-btn-login">Sign In</button>
+      </form>
+
+      <!-- Demo profiles strictly gated behind ?demo=1 -->
+      <div id="landing-demo-section" style="display:none;margin-top:1.1rem;padding-top:1rem;border-top:1px solid var(--border);">
+        <p class="tiny-lbl" id="l-demo-lbl" style="margin-bottom:0.45rem;">Demo mode (sample data only)</p>
+        <div class="demo-btn-row">
+          <button class="soft-btn" onclick="demoLogin('child')" type="button">Rohan (Demo)</button>
+          <button class="soft-btn" onclick="demoLogin('mother')" type="button">Sunita (Demo)</button>
+          <button class="soft-btn" onclick="demoLogin('father')" type="button">Rajesh (Demo)</button>
+        </div>
+      </div>
+
+      <p class="disclaimer-bar" id="auth-disclaimer">General wellness guidance, not medical advice. Check with your doctor.</p>
+      <div style="text-align:center;margin-top:0.75rem;">
+        <a class="privacy-link" href="/privacy" id="auth-privacy-link">Privacy Policy</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Pending Caregiver Approval Screen -->
+  <section id="view-pending" class="auth-shell" style="display:none;">
+    <div class="auth-hero-card">
+      <h1 class="hero-h1" id="pending-title">Waiting for family approval</h1>
+      <p class="muted-txt" id="pending-sub" style="margin:0.6rem 0 1rem;">
+        Your consent and request were sent to your caregiver. Once they approve, your family space will open automatically.
+      </p>
+      <div class="row-gap wrap-gap">
+        <button class="primary-btn small" onclick="bootstrapApp()" type="button" id="btn-pending-refresh">Refresh Status</button>
+        <button class="soft-btn small" onclick="logoutUser()" type="button" id="btn-pending-logout">Sign Out</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Sticky Top Bar -->
+  <header class="top-bar" id="main-top-bar" style="display:none;">
     <div class="top-bar-inner">
       <button class="top-brand-btn" onclick="openAccountModal()" type="button">
         <div class="whoop-badge-mark">A</div>
@@ -44,7 +155,7 @@
     </div>
   </header>
 
-  <main class="app-shell">
+  <main class="app-shell" id="main-app-shell" style="display:none;">
 
     <!-- ===================================================== -->
     <!-- CAREGIVER / FAMILY PORTAL                             -->
@@ -54,21 +165,33 @@
         <div class="row-between wrap-gap">
           <div>
             <p class="eyebrow" id="fam-eyebrow">FAMILY CARE PORTAL</p>
-            <h1 class="hero-h1" id="fam-heading">Sharma Family</h1>
-            <p class="muted-txt" id="fam-sub">Select meal & fitness plans and monitor your parents daily.</p>
+            <h1 class="hero-h1" id="fam-heading">Family</h1>
+            <p class="muted-txt" id="fam-sub">Select meal &amp; fitness plans and monitor your parents daily.</p>
           </div>
-          <div class="invite-box">
-            <span class="tiny-lbl" id="lbl-invite-code">Invite Code</span>
-            <button class="code-copy-btn" onclick="copyInviteCode()" type="button">
-              <strong id="val-invite-code">SHARMA-482</strong>
-              <span id="lbl-copy">Copy</span>
-            </button>
+          <button class="primary-btn small" onclick="generateInviteLink()" type="button" id="btn-gen-invite">Generate Invite Link</button>
+        </div>
+        <div class="invite-result-box" id="generated-invite-box" style="display:none;">
+          <div class="row-between wrap-gap">
+            <div>
+              <strong id="generated-invite-code">----</strong>
+              <span class="plan-meta-line" id="generated-invite-exp">Single-use code · expires in 48 hours</span>
+            </div>
+            <div class="row-gap">
+              <button class="soft-btn small" onclick="copyGeneratedInvite('code')" type="button" id="btn-copy-inv-code">Copy Code</button>
+              <button class="strain-btn small" onclick="copyGeneratedInvite('link')" type="button" id="btn-copy-inv-link">Copy Link</button>
+            </div>
           </div>
+        </div>
+        <div class="pending-card" id="pending-approvals-card" style="display:none;">
+          <strong id="lbl-pending-approvals">Pending Join Requests</strong>
+          <div id="pending-approvals-list" style="margin-top:0.5rem;"></div>
         </div>
         <div class="row-gap wrap-gap" style="margin-top:0.95rem;">
           <button class="primary-btn small" onclick="openAddParentModal()" type="button" id="btn-add-parent">+ Add Parent</button>
-          <button class="soft-btn small" onclick="openAccountModal()" type="button" id="btn-switch-account">Switch Account</button>
+          <button class="soft-btn small" onclick="openAccountModal()" type="button" id="btn-switch-account">Account</button>
+          <button class="soft-btn small" onclick="logoutUser()" type="button" id="btn-logout-fam">Sign Out</button>
         </div>
+        <p class="disclaimer-bar" id="fam-disclaimer">General wellness guidance, not medical advice. Check with your doctor.</p>
       </div>
 
       <div class="parents-grid" id="family-parents-grid"></div>
@@ -374,10 +497,10 @@
           <div class="row-between wrap-gap" style="margin-bottom:0.8rem;">
             <div>
               <h2 class="section-h2" id="lbl-vitals-title">Health Monitor</h2>
-              <p class="muted-txt" id="wearable-status-line">Synced • Apple Watch</p>
+              <p class="muted-txt" id="wearable-status-line">Manual entry — web browsers cannot read Apple Watch directly</p>
             </div>
             <div class="row-gap">
-              <button class="primary-btn small" onclick="syncWearable()" id="btn-sync-wearable" type="button">Sync</button>
+              <button class="primary-btn small" onclick="syncWearable()" id="btn-sync-wearable" type="button" style="display:none;">Simulate Demo</button>
               <button class="soft-btn small" onclick="exportHealthCsv()" id="btn-export-csv" type="button">CSV</button>
             </div>
           </div>
@@ -388,15 +511,16 @@
           <h3 class="section-h3" id="lbl-log-vitals" style="margin-bottom:0.75rem;">Log Vitals</h3>
           <form onsubmit="saveVitals(event)">
             <div class="form-grid-3">
-              <div class="form-group"><label id="lbl-vit-sys">BP Systolic</label><input type="number" id="vit-bp-sys" class="input-field" value="124" required></div>
-              <div class="form-group"><label id="lbl-vit-dia">BP Diastolic</label><input type="number" id="vit-bp-dia" class="input-field" value="80" required></div>
-              <div class="form-group"><label id="lbl-vit-fbs">Fasting Sugar</label><input type="number" id="vit-fbs" class="input-field" value="108" required></div>
-              <div class="form-group"><label id="lbl-vit-ppbs">Post-Meal Sugar</label><input type="number" id="vit-ppbs" class="input-field" value="138" required></div>
-              <div class="form-group"><label id="lbl-vit-rhr">Resting HR</label><input type="number" id="vit-rhr" class="input-field" value="67" required></div>
-              <div class="form-group"><label id="lbl-vit-spo2">SpO2 (%)</label><input type="number" id="vit-spo2" class="input-field" value="98" required></div>
+              <div class="form-group"><label for="vit-bp-sys" id="lbl-vit-sys">BP Systolic</label><input type="number" id="vit-bp-sys" class="input-field" min="50" max="300" placeholder="e.g. 124"></div>
+              <div class="form-group"><label for="vit-bp-dia" id="lbl-vit-dia">BP Diastolic</label><input type="number" id="vit-bp-dia" class="input-field" min="30" max="200" placeholder="e.g. 80"></div>
+              <div class="form-group"><label for="vit-fbs" id="lbl-vit-fbs">Fasting Sugar</label><input type="number" id="vit-fbs" class="input-field" min="20" max="600" placeholder="e.g. 108"></div>
+              <div class="form-group"><label for="vit-ppbs" id="lbl-vit-ppbs">Post-Meal Sugar</label><input type="number" id="vit-ppbs" class="input-field" min="20" max="700" placeholder="e.g. 140"></div>
+              <div class="form-group"><label for="vit-rhr" id="lbl-vit-rhr">Resting HR</label><input type="number" id="vit-rhr" class="input-field" min="30" max="220" placeholder="e.g. 68"></div>
+              <div class="form-group"><label for="vit-spo2" id="lbl-vit-spo2">SpO2 (%)</label><input type="number" id="vit-spo2" class="input-field" min="50" max="100" placeholder="e.g. 98"></div>
             </div>
             <button type="submit" class="strain-btn small" style="margin-top:0.85rem;" id="btn-save-vitals">Save Vitals</button>
           </form>
+          <p class="disclaimer-bar" id="vitals-disclaimer">General wellness guidance, not medical advice. For urgent readings, call your doctor or 112 in India.</p>
         </div>
       </div>
 
@@ -449,17 +573,37 @@
               <div class="form-group"><label id="lbl-p-height">Height (cm)</label><input type="number" id="prof-height" class="input-field"></div>
               <div class="form-group"><label id="lbl-p-sleep">Sleep Goal (hrs)</label><input type="number" step="0.5" id="prof-sleep" class="input-field"></div>
               <div class="form-group full"><label id="lbl-p-ailments">Health Conditions</label><div class="chips-wrap" id="ailments-chips"></div></div>
-              <div class="form-group full"><label id="lbl-p-gemini">Gemini API Key (Optional)</label><input type="password" id="prof-gemini" class="input-field" placeholder="Optional"></div>
             </div>
             <button type="submit" class="primary-btn" style="margin-top:0.95rem;" id="btn-save-prof">Save Profile</button>
           </form>
+        </div>
+
+        <!-- Phase 1: Privacy & Who Can See My Data -->
+        <div class="w-card">
+          <h2 class="section-h2" id="lbl-privacy-title" style="margin-bottom:0.4rem;">Privacy &amp; who can see my data</h2>
+          <p class="muted-txt" id="lbl-privacy-sub" style="margin-bottom:0.75rem;">Choose what your family caregivers can view. You can revoke access at any time.</p>
+          <div id="privacy-caregivers-list" style="margin-bottom:0.75rem;"></div>
+          <div class="consent-box">
+            <label class="check-row"><input type="checkbox" id="priv-share-meds" checked onchange="saveSharingPrefs()"> <span id="priv-lbl-meds">Medicines confirmation</span></label>
+            <label class="check-row"><input type="checkbox" id="priv-share-meals" checked onchange="saveSharingPrefs()"> <span id="priv-lbl-meals">Meals logged</span></label>
+            <label class="check-row"><input type="checkbox" id="priv-share-vitals" checked onchange="saveSharingPrefs()"> <span id="priv-lbl-vitals">Blood pressure, sugar &amp; vitals</span></label>
+            <label class="check-row"><input type="checkbox" id="priv-share-mood" checked onchange="saveSharingPrefs()"> <span id="priv-lbl-mood">Mood &amp; daily check-in</span></label>
+          </div>
+          <div class="row-gap wrap-gap" style="margin-top:0.75rem;">
+            <button class="danger-btn small" onclick="confirmRevokeAccess()" type="button" id="btn-revoke-access">Revoke access</button>
+            <button class="soft-btn small" onclick="exportMyData()" type="button" id="btn-export-my-data">Export my data</button>
+            <button class="soft-btn small" onclick="confirmDeleteMyData()" type="button" id="btn-delete-my-data">Delete my data</button>
+            <a class="privacy-link" href="/privacy" id="prof-privacy-link">Privacy Policy</a>
+          </div>
+          <h3 class="sub-h3" id="lbl-access-log-title">Recent access log</h3>
+          <div id="privacy-access-log"></div>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- Iconic WHOOP 5-Slot Bottom Navigation with Centered + Button -->
-  <nav class="bottom-nav" id="parent-bottom-nav">
+  <!-- Bottom Navigation -->
+  <nav class="bottom-nav" id="parent-bottom-nav" style="display:none;">
     <button class="bnav-btn active" id="bnav-today" onclick="switchTab('today')" type="button">
       <span>◎</span><span id="nav-lbl-today">Home</span>
     </button>
@@ -488,46 +632,58 @@
         <button class="sheet-tile" onclick="closeModal('quick-sheet');logWater(1);" type="button"><span>💧</span><span id="qa-water">+1 Water</span></button>
         <button class="sheet-tile" onclick="closeModal('quick-sheet');openInsightsSection('monitor');" type="button"><span>🩺</span><span id="qa-vitals">Vitals</span></button>
         <button class="sheet-tile" onclick="closeModal('quick-sheet');openInsightsSection('journal');" type="button"><span>📓</span><span id="qa-journal">Journal</span></button>
-        <button class="sheet-tile" onclick="closeModal('quick-sheet');toggleRoleView();" type="button"><span>👨‍👩‍👧</span><span id="qa-family">Family</span></button>
+        <button class="sheet-tile" id="qa-family-tile" onclick="closeModal('quick-sheet');toggleRoleView();" type="button"><span>👨‍👩‍👧</span><span id="qa-family">Family</span></button>
       </div>
     </div>
   </div>
 
-  <!-- Account & Demo Switcher Modal -->
-  <div class="modal-backdrop" id="account-modal" onclick="closeModal('account-modal', event)">
+  <!-- Account Modal -->
+  <div class="modal-backdrop" id="account-modal" role="dialog" aria-modal="true" onclick="closeModal('account-modal', event)">
     <div class="modal-card wide" onclick="event.stopPropagation()">
       <div class="row-between" style="margin-bottom:0.75rem;">
         <h2 class="section-h2" id="acc-modal-title">Family Account</h2>
-        <button class="soft-btn small" onclick="closeModal('account-modal')" type="button">✕</button>
+        <button class="soft-btn small" onclick="closeModal('account-modal')" type="button" aria-label="Close">✕</button>
       </div>
-      <p class="tiny-lbl" id="lbl-demo-switcher" style="margin-bottom:0.45rem;">Instant Demo Profiles</p>
-      <div class="demo-btn-row">
-        <button class="soft-btn" onclick="demoLogin('child')" type="button">Rohan</button>
-        <button class="soft-btn" onclick="demoLogin('mother')" type="button">Sunita</button>
-        <button class="soft-btn" onclick="demoLogin('father')" type="button">Rajesh</button>
+      <div id="modal-demo-section" style="display:none;margin-bottom:0.85rem;">
+        <p class="tiny-lbl" id="lbl-demo-switcher" style="margin-bottom:0.45rem;">Demo mode (sample data only)</p>
+        <div class="demo-btn-row">
+          <button class="soft-btn" onclick="demoLogin('child')" type="button">Rohan</button>
+          <button class="soft-btn" onclick="demoLogin('mother')" type="button">Sunita</button>
+          <button class="soft-btn" onclick="demoLogin('father')" type="button">Rajesh</button>
+        </div>
       </div>
-      <div class="segmented-bar" style="margin:0.9rem 0 0.7rem;">
+      <div class="row-gap wrap-gap" style="margin-bottom:0.8rem;">
+        <button class="soft-btn small" onclick="logoutUser()" type="button" id="btn-modal-logout">Sign Out</button>
+        <a class="privacy-link" href="/privacy" id="modal-privacy-link">Privacy Policy</a>
+      </div>
+      <div class="segmented-bar" style="margin:0.5rem 0 0.7rem;">
         <button class="seg-btn active" onclick="setAuthTab('create', this)" id="auth-tab-create" type="button">Create Family</button>
         <button class="seg-btn" onclick="setAuthTab('join', this)" id="auth-tab-join" type="button">Join Code</button>
         <button class="seg-btn" onclick="setAuthTab('login', this)" id="auth-tab-login" type="button">Sign In</button>
       </div>
-      <form id="auth-form-create" class="auth-form" onsubmit="submitRegister(event)">
+      <form id="auth-form-create" class="auth-form" onsubmit="submitRegister(event, 'modal')">
         <input type="text" id="reg-fullname" class="input-field" placeholder="Your full name" required>
         <input type="text" id="reg-family" class="input-field" placeholder="Family name" required>
         <input type="text" id="reg-parent" class="input-field" placeholder="Parent's name" required>
         <input type="email" id="reg-email" class="input-field" placeholder="Email" required>
-        <input type="password" id="reg-pass" class="input-field" placeholder="Password (4+ chars)" required>
+        <input type="password" id="reg-pass" class="input-field" placeholder="Password (8+ chars)" minlength="8" required>
         <button type="submit" class="primary-btn full-btn" id="btn-reg-submit">Create Family</button>
       </form>
-      <form id="auth-form-join" class="auth-form" style="display:none;" onsubmit="submitJoin(event)">
-        <input type="text" id="join-code" class="input-field" placeholder="Invite code (e.g. SHARMA-482)" required>
+      <form id="auth-form-join" class="auth-form" style="display:none;" onsubmit="submitJoin(event, 'modal')">
+        <div class="inline-form">
+          <input type="text" id="join-code" class="input-field" placeholder="8-char invite code" required>
+          <button type="button" class="soft-btn small" onclick="previewInviteCode('modal')">Check</button>
+        </div>
+        <div class="consent-box" id="modal-consent-box" style="display:none;">
+          <p class="muted-txt" id="m-consent-meta" style="margin-bottom:0.4rem;"></p>
+          <label class="check-row"><input type="checkbox" id="m-consent-accept"> <span>I understand and agree to share selected info with my family.</span></label>
+        </div>
         <input type="text" id="join-name" class="input-field" placeholder="Your name" required>
-        <select id="join-role" class="input-field"><option value="parent">Parent</option><option value="child">Caregiver</option></select>
         <input type="email" id="join-email" class="input-field" placeholder="Email" required>
-        <input type="password" id="join-pass" class="input-field" placeholder="Password" required>
-        <button type="submit" class="primary-btn full-btn" id="btn-join-submit">Join Family</button>
+        <input type="password" id="join-pass" class="input-field" placeholder="Password (8+ chars)" minlength="8" required>
+        <button type="submit" class="primary-btn full-btn" id="btn-join-submit">Request to Join Family</button>
       </form>
-      <form id="auth-form-login" class="auth-form" style="display:none;" onsubmit="submitLogin(event)">
+      <form id="auth-form-login" class="auth-form" style="display:none;" onsubmit="submitLogin(event, 'modal')">
         <input type="email" id="login-email" class="input-field" placeholder="Email" required>
         <input type="password" id="login-pass" class="input-field" placeholder="Password" required>
         <button type="submit" class="primary-btn full-btn" id="btn-login-submit">Sign In</button>
@@ -536,25 +692,59 @@
   </div>
 
   <!-- Plan Manager Modal -->
-  <div class="modal-backdrop" id="plan-modal" onclick="closeModal('plan-modal', event)">
+  <div class="modal-backdrop" id="plan-modal" role="dialog" aria-modal="true" onclick="closeModal('plan-modal', event)">
     <div class="modal-card wide" onclick="event.stopPropagation()">
       <div class="row-between" style="margin-bottom:0.75rem;">
         <h2 class="section-h2" id="plan-modal-title">Manage Plans</h2>
-        <button class="soft-btn small" onclick="closeModal('plan-modal')" type="button">✕</button>
+        <button class="soft-btn small" onclick="closeModal('plan-modal')" type="button" aria-label="Close">✕</button>
       </div>
+      <p class="disclaimer-bar" id="plan-disclaimer">General wellness guidance, not medical advice. Confirm medical plans with your parent's doctor or dietitian.</p>
       <div class="segmented-bar" style="margin-bottom:0.8rem;">
         <button class="seg-btn active" onclick="setPlanTab('meal', this)" id="ptab-meal" type="button">Meal Plan</button>
         <button class="seg-btn" onclick="setPlanTab('fitness', this)" id="ptab-fitness" type="button">Fitness Plan</button>
+        <button class="seg-btn" onclick="setPlanTab('thresholds', this)" id="ptab-thresholds" type="button">Alert Limits</button>
       </div>
       <div id="plan-meal-panel">
         <div id="meal-plan-templates-list" class="tpl-stack"></div>
         <input type="text" id="meal-caregiver-note" class="input-field" style="margin-top:0.7rem;" placeholder="Personal note for your parent...">
+        <label class="check-row" style="margin-top:0.65rem;">
+          <input type="checkbox" id="meal-clinician-confirm">
+          <span id="lbl-meal-clinician-confirm">Plans are general guidance. I will confirm with my parent's doctor or dietitian.</span>
+        </label>
         <button class="primary-btn full-btn" onclick="saveAssignedMealPlan()" id="btn-save-meal-plan" type="button">Assign Meal Plan</button>
       </div>
       <div id="plan-fitness-panel" style="display:none;">
         <div id="fitness-plan-templates-list" class="tpl-stack"></div>
         <input type="text" id="fitness-caregiver-note" class="input-field" style="margin-top:0.7rem;" placeholder="Note for today's movement...">
+        <label class="check-row" style="margin-top:0.65rem;">
+          <input type="checkbox" id="fitness-clinician-confirm">
+          <span id="lbl-fit-clinician-confirm">Plans are general guidance. I will confirm with my parent's doctor or physiotherapist.</span>
+        </label>
         <button class="strain-btn full-btn" onclick="saveAssignedFitnessPlan()" id="btn-save-fitness-plan" type="button">Assign Fitness Plan</button>
+      </div>
+      <div id="plan-thresholds-panel" style="display:none;">
+        <p class="muted-txt" style="margin-bottom:0.65rem;">Placeholder defaults — a clinician must confirm these urgent thresholds before launch.</p>
+        <div class="form-grid-2">
+          <div class="form-group"><label for="th-bp-sys">Urgent BP Systolic (≥)</label><input type="number" id="th-bp-sys" class="input-field" value="180"></div>
+          <div class="form-group"><label for="th-bp-dia">Urgent BP Diastolic (≥)</label><input type="number" id="th-bp-dia" class="input-field" value="120"></div>
+          <div class="form-group"><label for="th-sg-low">Low Sugar (&lt; mg/dL)</label><input type="number" id="th-sg-low" class="input-field" value="70"></div>
+          <div class="form-group"><label for="th-sg-high">High Sugar (&gt; mg/dL)</label><input type="number" id="th-sg-high" class="input-field" value="300"></div>
+          <div class="form-group"><label for="th-spo2">Low SpO2 (&lt; %)</label><input type="number" id="th-spo2" class="input-field" value="92"></div>
+        </div>
+        <label class="check-row" style="margin-top:0.6rem;"><input type="checkbox" id="th-clinician-confirm"> <span>Confirmed with parent's doctor</span></label>
+        <button class="primary-btn full-btn" onclick="saveAlertThresholds()" type="button">Save Alert Limits</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Urgent Safety Alert Modal (NEVER auto-dials) -->
+  <div class="modal-backdrop" id="urgent-alert-modal" role="alertdialog" aria-modal="true">
+    <div class="modal-card centered" style="border:2px solid #FCA5A5;">
+      <h2 class="hero-h1" style="color:#FCA5A5;" id="urgent-modal-title">Please call your doctor</h2>
+      <p class="muted-txt" id="urgent-modal-msg" style="margin:0.8rem 0 1.2rem;color:#F8FAFC;"></p>
+      <div class="row-gap center-row" style="flex-wrap:wrap;">
+        <a class="emergency-link-btn" href="tel:112" id="btn-call-112">Call Emergency (112)</a>
+        <button class="soft-btn small" onclick="closeModal('urgent-alert-modal')" type="button" id="btn-urgent-close">I understand</button>
       </div>
     </div>
   </div>

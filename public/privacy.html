@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — AarogyaMitr</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #F6F8F7;
+      color: #1B2A41;
+      line-height: 1.65;
+      padding: 2rem 1.25rem;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 16px;
+      padding: 2rem;
+    }
+    h1 { margin-top: 0; color: #0F766E; }
+    h2 { margin-top: 1.75rem; font-size: 1.15rem; color: #1B2A41; }
+    ul { padding-left: 1.25rem; }
+    .back { display: inline-block; margin-bottom: 1.25rem; color: #0F766E; font-weight: 600; text-decoration: none; }
+    .note { background: #F0FDF4; border-left: 4px solid #0F766E; padding: 0.85rem 1rem; border-radius: 8px; }
+    .meta { color: #64748B; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back" href="/">&larr; Back to AarogyaMitr</a>
+    <h1>Privacy Policy</h1>
+    <p class="meta">Last updated: December 20, 2026 &middot; Version 1.0</p>
+
+    <p class="note">
+      AarogyaMitr is a family wellness companion. It provides general wellness guidance, not medical advice. Always confirm diet, exercise, medication, or urgent symptoms with a qualified doctor.
+    </p>
+
+    <h2>1. What information we collect</h2>
+    <ul>
+      <li><strong>Account details:</strong> Name, email address, role (parent or caregiver), and hashed password (PBKDF2-SHA256).</li>
+      <li><strong>Health entries you choose to log:</strong> Meals, water intake, exercise logs, medicines confirmation, mood/pain check-ins, and manually entered vitals (such as blood pressure, blood sugar, heart rate, or SpO2).</li>
+      <li><strong>Care &amp; safety records:</strong> Parent sharing preferences, consent timestamps, caregiver approval status, plan assignment audit logs, and caregiver view logs.</li>
+    </ul>
+
+    <h2>2. Data sources &amp; honesty</h2>
+    <p>Every reading is labeled with its source: <strong>Manual</strong> (entered by you or your family), <strong>Photo AI</strong> (estimated from a meal photo or description), or <strong>Demo</strong> (clearly flagged sample profiles available only in demo mode). Standard web browsers cannot read Apple Watch or Apple Health data directly.</p>
+
+    <h2>3. How AI features work</h2>
+    <p>All AI meal and wellness assistant requests are processed server-side. Users are never asked to enter personal API keys. AI requests are rate-limited and guarded so the assistant never diagnoses conditions or changes medications or doses.</p>
+
+    <h2>4. Who can see your data</h2>
+    <ul>
+      <li>Joining a family requires a random, single-use, expiring invite code (48 hours).</li>
+      <li>Parents explicitly review and accept a consent screen before joining, choosing which categories (medicines, meals, vitals, mood) caregivers can view.</li>
+      <li>Caregivers must approve every new join request.</li>
+      <li>Parents can change sharing toggles, view an access log showing who viewed their summary and when, or revoke access at any time from their Profile &rarr; Privacy settings.</li>
+    </ul>
+
+    <h2>5. Your rights: export &amp; delete</h2>
+    <p>From your Profile &rarr; Privacy settings, you can download a copy of your data as JSON (<strong>Export my data</strong>) or permanently delete your account and logged health data (<strong>Delete my data</strong>).</p>
+
+    <h2>6. Security &amp; transport</h2>
+    <p>Traffic to and from AarogyaMitr is encrypted in transit via HTTPS. Session tokens expire automatically, and health API responses are sent with <code>Cache-Control: no-store</code> and strict security headers. Please avoid sharing passwords or invite codes outside your trusted family.</p>
+  </main>
+</body>
+</html>

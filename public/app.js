@@ -94,7 +94,7 @@ const I18N = {
     corr_title: "Habit Impact", prof_title: "Health Profile",
     p_name: "Name", p_age: "Age", p_sex: "Sex", female: "Female", male: "Male",
     p_weight: "Weight (kg)", p_height: "Height (cm)", p_sleep: "Sleep Goal (hrs)",
-    p_ailments: "Health Conditions", p_gemini: "Gemini API Key (Optional)", save_prof: "Save Profile",
+    p_ailments: "Health Conditions", save_prof: "Save Profile",
     ailments: { diabetes: "Type 2 Diabetes", joint_pain: "Joint Pain", hypertension: "High BP", cholesterol: "Cholesterol", osteoporosis: "Osteoporosis", thyroid: "Thyroid", acidity: "Acidity" },
     quality: "Quality", gi_low: "Low GI", gi_moderate: "Moderate GI", gi_high: "High GI",
     glucose_title: "Estimated 2-Hour Glucose Curve", add_diary: "Add to Diary", remove: "Remove",
@@ -170,7 +170,7 @@ const I18N = {
     corr_title: "आदतों का प्रभाव", prof_title: "स्वास्थ्य प्रोफ़ाइल",
     p_name: "नाम", p_age: "उम्र", p_sex: "लिंग", female: "महिला", male: "पुरुष",
     p_weight: "वजन (किलो)", p_height: "ऊंचाई (सेमी)", p_sleep: "नींद लक्ष्य (घंटे)",
-    p_ailments: "स्वास्थ्य स्थितियां", p_gemini: "Gemini API Key (वैकल्पिक)", save_prof: "सुरक्षित करें",
+    p_ailments: "स्वास्थ्य स्थितियां", save_prof: "सुरक्षित करें",
     ailments: { diabetes: "मधुमेह", joint_pain: "जोड़ों का दर्द", hypertension: "उच्च रक्तचाप", cholesterol: "कोलेस्ट्रॉल", osteoporosis: "कमजोर हड्डियां", thyroid: "थायराइड", acidity: "एसिडिटी" },
     quality: "गुणवत्ता", gi_low: "कम जीआई", gi_moderate: "मध्यम जीआई", gi_high: "उच्च जीआई",
     glucose_title: "अनुमानित 2-घंटे शुगर ग्राफ", add_diary: "डायरी में जोड़ें", remove: "हटाएं",
@@ -192,35 +192,133 @@ const I18N = {
   }
 };
 
+function escapeHtml(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+function sourceLabel(src) {
+  const isHi = currentLang === "hi";
+  if (src === "demo_simulated") return isHi ? "डेमो" : "Demo";
+  if (src === "photo_ai") return isHi ? "फ़ोटो AI" : "Photo AI";
+  return isHi ? "मैनुअल" : "Manual";
+}
+function isDemoUrl() {
+  return new URLSearchParams(window.location.search).get("demo") === "1";
+}
+let lastGeneratedInvite = { code: "", invite_url: "" };
+let landingInvitePreview = null;
+let modalInvitePreview = null;
+
 function setText(id, val) { const el = document.getElementById(id); if (el) el.innerText = val; }
-function showToast(msg) { const w = document.getElementById("toast-wrap"); if (!w) return; const d = document.createElement("div"); d.className = "toast-item"; d.innerText = msg; w.appendChild(d); setTimeout(() => d.remove(), 2500); }
+function showToast(msg) {
+  const w = document.getElementById("toast-wrap");
+  if (!w) return;
+  const text = String(msg || "");
+  if ([...w.querySelectorAll(".toast-item")].some(el => el.innerText === text)) return;
+  const d = document.createElement("div");
+  d.className = "toast-item";
+  d.innerText = text;
+  w.appendChild(d);
+  setTimeout(() => d.remove(), 2600);
+}
 function openConfirm(msg, onYes) { setText("confirm-msg", msg); document.getElementById("confirm-yes").onclick = () => { closeModal("confirm-modal"); onYes(); }; document.getElementById("confirm-modal").classList.add("active"); }
-function closeModal(id, e) { if (!e || e.target.id === id) document.getElementById(id).classList.remove("active"); }
+function closeModal(id, e) { if (!e || e.target.id === id) { const el = document.getElementById(id); if (el) el.classList.remove("active"); } }
 function openQuickSheet() { document.getElementById("quick-sheet").classList.add("active"); }
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    document.querySelectorAll(".modal-backdrop.active").forEach(m => m.classList.remove("active"));
+  }
+});
 
 document.addEventListener("DOMContentLoaded", () => {
   applyTheme(currentTheme);
   applyStaticLanguage(currentLang);
+  const demoFlag = isDemoUrl();
+  const ld = document.getElementById("landing-demo-section");
+  const md = document.getElementById("modal-demo-section");
+  if (ld) ld.style.display = demoFlag ? "block" : "none";
+  if (md) md.style.display = demoFlag ? "block" : "none";
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  const invParam = new URLSearchParams(window.location.search).get("invite");
+  if (invParam) {
+    const inp = document.getElementById("l-join-code");
+    if (inp) inp.value = invParam;
+    selectOnboardingRole("parent");
+  }
   bootstrapApp();
 });
 
+function showAuthLanding() {
+  document.getElementById("view-auth").style.display = "block";
+  document.getElementById("view-pending").style.display = "none";
+  document.getElementById("main-top-bar").style.display = "none";
+  document.getElementById("main-app-shell").style.display = "none";
+  document.getElementById("parent-bottom-nav").style.display = "none";
+  document.getElementById("demo-banner").style.display = "none";
+}
+
+function showPendingApproval() {
+  document.getElementById("view-auth").style.display = "none";
+  document.getElementById("view-pending").style.display = "block";
+  document.getElementById("main-top-bar").style.display = "none";
+  document.getElementById("main-app-shell").style.display = "none";
+  document.getElementById("parent-bottom-nav").style.display = "none";
+}
+
+function showAuthenticatedShell() {
+  document.getElementById("view-auth").style.display = "none";
+  document.getElementById("view-pending").style.display = "none";
+  document.getElementById("main-top-bar").style.display = "";
+  document.getElementById("main-app-shell").style.display = "";
+  const isDemo = Boolean(currentUser && currentUser.is_demo);
+  document.getElementById("demo-banner").style.display = isDemo ? "block" : "none";
+  const isParent = currentUser && currentUser.role === "parent";
+  const modeBtn = document.getElementById("btn-mode-switch");
+  if (modeBtn) modeBtn.style.display = isParent ? "none" : "";
+  const qaFam = document.getElementById("qa-family-tile");
+  if (qaFam) qaFam.style.display = isParent ? "none" : "";
+}
+
 async function bootstrapApp() {
+  if (!authToken) {
+    showAuthLanding();
+    return;
+  }
   try {
-    const [me, tpls, prs, pkg] = await Promise.all([
-      apiFetch("/api/auth/me"),
+    const me = await apiFetch("/api/auth/me");
+    currentUser = me.user;
+    if (currentUser.approval_status && currentUser.approval_status !== "approved") {
+      showPendingApproval();
+      return;
+    }
+    const [tpls, prs, pkg] = await Promise.all([
       apiFetch("/api/plan-templates"),
       apiFetch("/api/presets"),
       apiFetch("/api/packaged-foods"),
     ]);
-    currentUser = me.user;
     templates = tpls;
     presets = prs;
     packagedFoods = pkg;
     if (!activeMemberId) activeMemberId = currentUser.linked_member_id || (me.members[0] && me.members[0].id);
     viewMode = currentUser.role === "child" ? "family" : "parent";
+    showAuthenticatedShell();
     await refreshAll();
-  } catch (err) { console.error("Bootstrap error:", err); }
+  } catch (err) {
+    if (String(err.message || "").includes("401") || String(err.message || "").toLowerCase().includes("authentication")) {
+      authToken = "";
+      localStorage.removeItem("aarogya_token");
+      showAuthLanding();
+    } else if (String(err.message || "").toLowerCase().includes("approval")) {
+      showPendingApproval();
+    } else {
+      showToast(err.message || "Could not load account");
+      showAuthLanding();
+    }
+  }
 }
 
 async function refreshAll() {
@@ -232,10 +330,20 @@ async function refreshAll() {
     familyOverview = fam; dash = st;
     if (st && st.profile) activeMemberId = st.profile.id;
     journalHabits = { ...(st.journal.habits || {}) };
-    journalMood = st.journal.mood || 4;
-    journalPain = st.journal.joint_pain_level || 2;
+    journalMood = st.journal.mood != null ? st.journal.mood : 4;
+    journalPain = st.journal.joint_pain_level != null ? st.journal.joint_pain_level : 2;
     renderApp();
-  } catch (err) { console.error("Refresh failed:", err); }
+    if (currentUser && currentUser.role === "child") {
+      loadPendingApprovals().catch(() => {});
+    }
+    loadPrivacySettings().catch(() => {});
+  } catch (err) {
+    if (String(err.message || "").toLowerCase().includes("authentication")) {
+      logoutUser();
+    } else {
+      showToast(err.message || "Could not refresh data");
+    }
+  }
 }
 
 function toggleTheme() {
@@ -303,7 +411,10 @@ function applyStaticLanguage(lang) {
   setText("lbl-p-name", t.p_name); setText("lbl-p-age", t.p_age); setText("lbl-p-sex", t.p_sex);
   setText("opt-f", t.female); setText("opt-m", t.male);
   setText("lbl-p-weight", t.p_weight); setText("lbl-p-height", t.p_height); setText("lbl-p-sleep", t.p_sleep);
-  setText("lbl-p-ailments", t.p_ailments); setText("lbl-p-gemini", t.p_gemini); setText("btn-save-prof", t.save_prof);
+  setText("lbl-p-ailments", t.p_ailments); setText("btn-save-prof", t.save_prof);
+  const aEn = document.getElementById("auth-lang-en"), aHi = document.getElementById("auth-lang-hi");
+  if (aEn) aEn.classList.toggle("active", lang === "en");
+  if (aHi) aHi.classList.toggle("active", lang === "hi");
   setText("sheet-title", t.sheet_title); setText("qa-snap", t.qa_snap); setText("qa-ex", t.qa_ex);
   setText("qa-water", t.qa_water); setText("qa-vitals", t.qa_vitals); setText("qa-journal", t.qa_journal); setText("qa-family", t.qa_family);
   setText("acc-modal-title", t.acc_title); setText("lbl-demo-switcher", t.demo_lbl);
@@ -316,7 +427,11 @@ function applyStaticLanguage(lang) {
   setText("btn-timer-done", t.complete); setText("btn-timer-close", t.close);
 }
 
-function toggleRoleView() { viewMode = viewMode === "family" ? "parent" : "family"; renderApp(); }
+function toggleRoleView() {
+  if (currentUser && currentUser.role === "parent") return;
+  viewMode = viewMode === "family" ? "parent" : "family";
+  renderApp();
+}
 function switchTab(tabId) {
   viewMode = "parent";
   document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
@@ -348,8 +463,15 @@ function recColor(zone) {
 
 function renderApp() {
   if (!dash || !familyOverview) return;
-  const isHi = currentLang === "hi";
-  setText("top-battery-pill", `${(dash.regulator_meta && dash.regulator_meta.battery_pct) || 94}%`);
+  const bpEl = document.getElementById("top-battery-pill");
+  if (bpEl) {
+    if (dash.regulator_meta && dash.regulator_meta.battery_pct != null) {
+      bpEl.style.display = "";
+      bpEl.innerText = `${dash.regulator_meta.battery_pct}%`;
+    } else {
+      bpEl.style.display = "none";
+    }
+  }
   setText("top-active-sub", `${familyOverview.family_name} • ${dash.profile.name}`);
   syncShellVisibility();
   renderFamilyPortal();
@@ -364,32 +486,46 @@ function renderApp() {
 function renderFamilyPortal() {
   const t = I18N[currentLang], isHi = currentLang === "hi";
   setText("fam-heading", familyOverview.family_name);
-  setText("val-invite-code", familyOverview.invite_code);
   document.getElementById("family-parents-grid").innerHTML = (familyOverview.members || []).map(m => {
     const mp = m.assigned_meal_plan, fp = m.assigned_fitness_plan;
-    const hm = m.systems.health_monitor || { in_range_count: 7, total_vitals_count: 7 };
+    const hm = m.systems.health_monitor || { in_range_count: 0, total_vitals_count: 0 };
     const z = m.systems.recovery.zone;
     const alerts = isHi ? m.alerts_hi : m.alerts_en;
+    const urgentAlerts = m.care_alerts || [];
+    const bpTxt = m.vitals_hidden ? (isHi ? "छिपा हुआ" : "Private") : (m.vitals && m.vitals.bp_systolic != null ? `${m.vitals.bp_systolic}/${m.vitals.bp_diastolic}` : "—");
+    const fbsTxt = m.vitals_hidden ? (isHi ? "छिपा हुआ" : "Private") : (m.vitals && m.vitals.blood_sugar_fasting != null ? `${m.vitals.blood_sugar_fasting}` : "—");
+    const hrvTxt = m.vitals_hidden ? "—" : (m.systems.recovery.hrv_ms ? `${m.systems.recovery.hrv_ms}ms` : "—");
+    const srcTag = `<span class="source-tag">${escapeHtml(sourceLabel(m.is_demo ? "demo_simulated" : "manual"))}</span>`;
     return `
       <div class="w-card">
         <div class="row-between" style="margin-bottom:0.75rem;">
           <div>
-            <h2 class="section-h2">${m.profile.name}</h2>
-            <p class="muted-txt">${isHi ? m.profile.relation_hi : m.profile.relation_en} • ${m.profile.age} • ${hm.in_range_count}/${hm.total_vitals_count} ${t.in_range}</p>
+            <h2 class="section-h2">${escapeHtml(m.profile.name)} ${srcTag}</h2>
+            <p class="muted-txt">${escapeHtml(isHi ? m.profile.relation_hi : m.profile.relation_en)} • ${escapeHtml(m.profile.age)} • ${hm.hidden ? (isHi ? "निजी" : "Private") : `${hm.in_range_count}/${hm.total_vitals_count} ${t.in_range}`}</p>
           </div>
-          <span class="pill-badge ${z}">${t.recovery} ${m.systems.recovery.score}%</span>
+          <span class="pill-badge ${m.has_metrics_today ? z : 'blue'}">${m.has_metrics_today ? `${t.recovery} ${m.systems.recovery.score}%` : (isHi ? "कोई रीडिंग नहीं" : "No readings yet")}</span>
         </div>
+        ${urgentAlerts.map(ua => `
+          <div class="urgent-banner">
+            <strong>⚠ ${isHi ? "तुरंत ध्यान दें" : "Urgent alert"} (${escapeHtml(ua.metric_value)})</strong>
+            <div>${escapeHtml(isHi ? ua.message_hi : ua.message_en)}</div>
+            <div class="row-gap" style="margin-top:0.45rem;">
+              <button class="soft-btn small" onclick="resolveCareAlert(${ua.id}, 'resolve')">${isHi ? "हल करें" : "Resolve"}</button>
+              <button class="soft-btn small" onclick="resolveCareAlert(${ua.id}, 'snooze')">${isHi ? "रोकें" : "Snooze"}</button>
+            </div>
+          </div>
+        `).join("")}
         <div class="mini-rings-row">
-          <div class="mini-stat"><strong style="color:var(--whoop-blue);">${m.systems.strain.strain_21}</strong><span>${t.strain}</span></div>
-          <div class="mini-stat"><strong style="color:var(--whoop-sleep);">${m.systems.sleep.score}%</strong><span>${t.sleep}</span></div>
-          <div class="mini-stat"><strong style="color:var(--whoop-teal);">${m.systems.energy_bank.score}%</strong><span>${t.eb_title}</span></div>
+          <div class="mini-stat"><strong style="color:var(--whoop-blue);">${m.has_metrics_today ? m.systems.strain.strain_21 : "—"}</strong><span>${t.strain}</span></div>
+          <div class="mini-stat"><strong style="color:var(--whoop-sleep);">${m.has_metrics_today ? `${m.systems.sleep.score}%` : "—"}</strong><span>${t.sleep}</span></div>
+          <div class="mini-stat"><strong style="color:var(--whoop-teal);">${m.has_metrics_today ? `${m.systems.energy_bank.score}%` : "—"}</strong><span>${t.eb_title}</span></div>
         </div>
         <div class="plan-pill-row">
-          <div><strong>🍽 ${mp ? (isHi ? mp.plan_name_hi : mp.plan_name_en) : "-"}</strong> — ${mp ? `${mp.completed_count}/${mp.total_count} ${t.done_suffix}` : ""}</div>
-          <div><strong>⚡ ${fp ? (isHi ? fp.plan_name_hi : fp.plan_name_en) : "-"}</strong> — ${fp ? `${fp.completed_count}/${fp.total_count} ${t.done_suffix}` : ""}</div>
-          <div class="muted-txt">BP ${m.vitals.bp_systolic}/${m.vitals.bp_diastolic} • ${t.vit_fbs} ${m.vitals.blood_sugar_fasting} • HRV ${m.systems.recovery.hrv_ms}ms</div>
+          <div><strong>🍽 ${escapeHtml(mp ? (isHi ? mp.plan_name_hi : mp.plan_name_en) : (isHi ? "कोई योजना नहीं" : "No meal plan assigned"))}</strong> ${mp ? `— ${mp.completed_count}/${mp.total_count} ${t.done_suffix}` : ""}</div>
+          <div><strong>⚡ ${escapeHtml(fp ? (isHi ? fp.plan_name_hi : fp.plan_name_en) : (isHi ? "कोई योजना नहीं" : "No fitness plan assigned"))}</strong> ${fp ? `— ${fp.completed_count}/${fp.total_count} ${t.done_suffix}` : ""}</div>
+          <div class="muted-txt">BP ${escapeHtml(bpTxt)} • ${t.vit_fbs} ${escapeHtml(fbsTxt)} • HRV ${escapeHtml(hrvTxt)}</div>
         </div>
-        ${alerts.map(a => `<div class="alert-chip">⚠ ${a}</div>`).join("")}
+        ${alerts.map(a => `<div class="alert-chip">⚠ ${escapeHtml(a)}</div>`).join("")}
         <div class="row-gap wrap-gap" style="margin-top:0.85rem;">
           <button class="primary-btn small" onclick="openPlanModal(${m.id})">${t.manage_plans}</button>
           <button class="strain-btn small" onclick="jumpToParentInsights(${m.id})">${t.deep_assess}</button>
@@ -400,9 +536,68 @@ function renderFamilyPortal() {
   }).join("");
 }
 
+async function generateInviteLink() {
+  try {
+    const res = await apiFetch("/api/family/invites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: "parent" }) });
+    lastGeneratedInvite = res;
+    document.getElementById("generated-invite-box").style.display = "block";
+    setText("generated-invite-code", res.code);
+    setText("generated-invite-exp", `Single-use code · expires ${res.expires_at} UTC`);
+    showToast("Invite link created");
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function copyGeneratedInvite(mode) {
+  const val = mode === "link" ? `${window.location.origin}${lastGeneratedInvite.invite_url}` : lastGeneratedInvite.code;
+  if (navigator.clipboard && val) navigator.clipboard.writeText(val).catch(() => {});
+  showToast(mode === "link" ? "Invite link copied" : I18N[currentLang].toast_copied);
+}
+
+async function loadPendingApprovals() {
+  const res = await apiFetch("/api/family/invites");
+  const pending = res.pending_approvals || [];
+  const card = document.getElementById("pending-approvals-card");
+  if (!pending.length) {
+    card.style.display = "none";
+    return;
+  }
+  card.style.display = "block";
+  document.getElementById("pending-approvals-list").innerHTML = pending.map(p => `
+    <div class="access-log-row" style="align-items:center;">
+      <div><strong>${escapeHtml(p.full_name)}</strong> (${escapeHtml(p.email)}) · ${escapeHtml(p.role)}</div>
+      <div class="row-gap">
+        <button class="primary-btn small" onclick="decideApproval(${p.id}, 'approve')">Approve</button>
+        <button class="danger-btn small" onclick="decideApproval(${p.id}, 'reject')">Reject</button>
+      </div>
+    </div>
+  `).join("");
+}
+
+async function decideApproval(uid, decision) {
+  try {
+    await apiFetch(`/api/family/approvals/${uid}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }) });
+    showToast(decision === "approve" ? "Member approved" : "Request rejected");
+    await refreshAll();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function resolveCareAlert(aid, action) {
+  try {
+    await apiFetch(`/api/alerts/${aid}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+    showToast(action === "resolve" ? "Alert resolved" : "Alert snoozed");
+    await refreshAll();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
 async function switchToParentMember(mid) { activeMemberId = mid; viewMode = "parent"; await refreshAll(); switchTab("today"); }
 async function jumpToParentInsights(mid) { activeMemberId = mid; viewMode = "parent"; await refreshAll(); openInsightsSection("overview"); }
-function copyInviteCode() { if (navigator.clipboard) navigator.clipboard.writeText(familyOverview.invite_code || "").catch(() => {}); showToast(I18N[currentLang].toast_copied); }
+function copyInviteCode() { copyGeneratedInvite("code"); }
 
 // Home (WHOOP 3 Dials + Health Monitor Strip + Care Plan + AI Coach)
 function renderTodayTab() {
@@ -410,14 +605,14 @@ function renderTodayTab() {
   setText("parent-greeting", t.namaste(dash.profile.name));
   const z = sys.recovery.zone;
   const rPill = document.getElementById("today-recovery-pill");
-  rPill.className = `pill-badge ${z}`;
-  rPill.innerText = t[z];
+  rPill.className = `pill-badge ${dash.has_metrics_today ? z : 'blue'}`;
+  rPill.innerText = dash.has_metrics_today ? t[z] : (isHi ? "कोई रीडिंग नहीं" : "No readings yet");
 
   const r = 38, circ = 2 * Math.PI * r;
   const dials = [
-    { name: t.sleep, val: `${sys.sleep.score}%`, pct: sys.sleep.score, color: "var(--whoop-sleep)", meta: `${sys.sleep.hours}h / ${sys.sleep.sleep_need_hours}h` },
-    { name: t.recovery, val: `${sys.recovery.score}%`, pct: sys.recovery.score, color: recColor(z), meta: `HRV ${sys.recovery.hrv_ms} (${sys.recovery.hrv_delta_ms >= 0 ? "+" : ""}${sys.recovery.hrv_delta_ms})` },
-    { name: t.strain, val: `${sys.strain.strain_21}`, pct: (sys.strain.strain_21 / 21) * 100, color: "var(--whoop-blue)", meta: `${t.target} ${sys.strain.target_min_21}–${sys.strain.target_max_21}` },
+    { name: t.sleep, val: dash.has_metrics_today ? `${sys.sleep.score}%` : "—", pct: dash.has_metrics_today ? sys.sleep.score : 0, color: "var(--whoop-sleep)", meta: dash.has_metrics_today ? `${sys.sleep.hours}h / ${sys.sleep.sleep_need_hours}h` : sourceLabel(dash.data_source) },
+    { name: t.recovery, val: dash.has_metrics_today ? `${sys.recovery.score}%` : "—", pct: dash.has_metrics_today ? sys.recovery.score : 0, color: recColor(z), meta: sys.recovery.hrv_ms ? `HRV ${sys.recovery.hrv_ms}` : sourceLabel(dash.data_source) },
+    { name: t.strain, val: dash.has_metrics_today ? `${sys.strain.strain_21}` : "—", pct: dash.has_metrics_today ? (sys.strain.strain_21 / 21) * 100 : 0, color: "var(--whoop-blue)", meta: dash.has_metrics_today ? `${t.target} ${sys.strain.target_min_21}–${sys.strain.target_max_21}` : sourceLabel(dash.data_source) },
   ];
   document.getElementById("today-rings-row").innerHTML = dials.map((d, i) => `
     <div class="dial-tile" onclick="handleDialTap(${i})">
@@ -579,21 +774,23 @@ async function analyzeFood(extra) {
 function renderAnalysisResult(a) {
   const t = I18N[currentLang], isHi = currentLang === "hi", tot = a.totals || {};
   const giLbl = a.glycemic_impact === "low" ? t.gi_low : (a.glycemic_impact === "moderate" ? t.gi_moderate : t.gi_high);
+  const disc = isHi ? (a.disclaimer_hi || "यह सामान्य स्वास्थ्य मार्गदर्शन है, चिकित्सकीय सलाह नहीं।") : (a.disclaimer_en || "General wellness guidance, not medical advice. Check with your doctor.");
   document.getElementById("analysis-result-card").innerHTML = `
     <div class="row-between wrap-gap">
-      <div><div class="row-gap" style="margin-bottom:0.35rem;"><span class="pill-badge green">${t.quality} ${a.food_quality_score}/100</span><span class="pill-badge ${a.glycemic_impact === 'low' ? 'blue' : 'yellow'}">${giLbl}</span></div><h3 class="section-h2">${isHi ? a.dish_name_hi : a.dish_name_en}</h3></div>
+      <div><div class="row-gap" style="margin-bottom:0.35rem;"><span class="pill-badge green">${t.quality} ${escapeHtml(a.food_quality_score)}/100</span><span class="pill-badge ${a.glycemic_impact === 'low' ? 'blue' : 'yellow'}">${escapeHtml(giLbl)}</span><span class="source-tag">${escapeHtml(sourceLabel(a.data_source))}</span></div><h3 class="section-h2">${escapeHtml(isHi ? a.dish_name_hi : a.dish_name_en)}</h3></div>
       <button class="soft-btn small" onclick="speakMealResult()">🔊</button>
     </div>
     <div class="macros-row">
-      <div class="macro-tile"><strong style="color:var(--whoop-blue);">${tot.calories}</strong><span>${t.calories}</span></div>
-      <div class="macro-tile"><strong style="color:var(--whoop-green);">${tot.protein}${t.g}</strong><span>${t.protein}</span></div>
-      <div class="macro-tile"><strong style="color:var(--whoop-teal);">${tot.calcium}${t.mg}</strong><span>${t.calcium}</span></div>
-      <div class="macro-tile"><strong style="color:var(--whoop-sleep);">${tot.fiber}${t.g}</strong><span>${t.fiber}</span></div>
-      <div class="macro-tile"><strong>${tot.sodium}${t.mg}</strong><span>${t.sodium}</span></div>
+      <div class="macro-tile"><strong style="color:var(--whoop-blue);">${escapeHtml(tot.calories)}</strong><span>${t.calories}</span></div>
+      <div class="macro-tile"><strong style="color:var(--whoop-green);">${escapeHtml(tot.protein)}${t.g}</strong><span>${t.protein}</span></div>
+      <div class="macro-tile"><strong style="color:var(--whoop-teal);">${escapeHtml(tot.calcium)}${t.mg}</strong><span>${t.calcium}</span></div>
+      <div class="macro-tile"><strong style="color:var(--whoop-sleep);">${escapeHtml(tot.fiber)}${t.g}</strong><span>${t.fiber}</span></div>
+      <div class="macro-tile"><strong>${escapeHtml(tot.sodium)}${t.mg}</strong><span>${t.sodium}</span></div>
     </div>
     <div class="tiny-lbl">${t.glucose_title}</div>
     <div class="chart-box" style="height:90px;">${buildAreaSvg(a.glucose_curve || [], "var(--whoop-blue)", "gcGrad", 220)}</div>
-    <ul class="clean-list" style="margin:0.6rem 0;">${(isHi ? a.health_notes_hi : a.health_notes_en || []).map(n => `<li>${n}</li>`).join("")}</ul>
+    <ul class="clean-list" style="margin:0.6rem 0;">${(isHi ? a.health_notes_hi : a.health_notes_en || []).map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ul>
+    <p class="disclaimer-bar">${escapeHtml(disc)}</p>
     <button class="primary-btn small" onclick="logCurrentAnalysis()">✓ ${t.add_diary}</button>
   `;
 }
@@ -686,18 +883,24 @@ function renderInsightsTab() {
   document.getElementById("sleep-bank-chart").innerHTML = buildSleepBankSvg(dash.history_7d, sl.goal_hours);
   document.getElementById("rec-strain-chart").innerHTML = buildDualLineSvg(dash.history_7d);
 
-  // Health Monitor & Pace of Aging
+  // Health Monitor & Pace of Aging (honest source labels, no fake watch claim)
   const vit = sys.vitality;
-  setText("val-pace-aging", `${vit.pace_of_aging}x`);
-  setText("val-healthspan-delta", `${vit.healthspan_years_delta > 0 ? "+" : ""}${vit.healthspan_years_delta} ${t.yrs}`);
-  setText("wearable-status-line", `${dash.profile.wearable_source} • ${dash.profile.last_sync_at || ""}`);
-  document.getElementById("vitals-cards-grid").innerHTML = sys.health_monitor.vitals.map(hv => `
-    <div class="vital-tile ${hv.status}">
-      <span class="tiny-lbl">${isHi ? hv.label_hi : hv.label_en}</span>
-      <strong>${hv.value}</strong>
-      <div class="row-between"><span class="tiny-lbl">${hv.delta}</span><span class="pill-badge ${hv.status === 'in_range' ? 'green' : (hv.status === 'watch' ? 'yellow' : 'red')}">${t[hv.status]}</span></div>
+  setText("val-pace-aging", dash.has_metrics_today ? `${vit.pace_of_aging}x` : "—");
+  setText("val-healthspan-delta", dash.has_metrics_today ? `${vit.healthspan_years_delta > 0 ? "+" : ""}${vit.healthspan_years_delta} ${t.yrs}` : "—");
+  const isDemo = Boolean(dash.is_demo);
+  const syncBtn = document.getElementById("btn-sync-wearable");
+  if (syncBtn) syncBtn.style.display = isDemo ? "inline-flex" : "none";
+  setText("wearable-status-line", isDemo ? "Demo simulated data (not a live watch)" : "Manual entry — web browsers cannot read Apple Watch directly");
+  const hmVitals = (sys.health_monitor && sys.health_monitor.vitals) || [];
+  document.getElementById("vitals-cards-grid").innerHTML = sys.health_monitor && sys.health_monitor.hidden
+    ? `<p class="muted-txt">Vitals are private (hidden by parent sharing settings).</p>`
+    : (hmVitals.length ? hmVitals.map(hv => `
+    <div class="vital-tile ${escapeHtml(hv.status)}">
+      <div class="row-between"><span class="tiny-lbl">${escapeHtml(isHi ? hv.label_hi : hv.label_en)}</span><span class="source-tag">${escapeHtml(sourceLabel(hv.source))}</span></div>
+      <strong>${escapeHtml(hv.value)}</strong>
+      <div class="row-between"><span class="tiny-lbl">${escapeHtml(hv.delta)}</span><span class="pill-badge ${hv.status === 'in_range' ? 'green' : (hv.status === 'watch' ? 'yellow' : 'red')}">${t[hv.status]}</span></div>
     </div>
-  `).join("");
+  `).join("") : `<p class="muted-txt">No vitals logged yet. Enter a manual reading below.</p>`);
 
   // Journal
   document.getElementById("inp-sleep-hrs").value = sl.hours; setText("val-sleep-hrs", `${sl.hours}h`);
@@ -757,28 +960,268 @@ async function askHealthCoach(e, where) {
 }
 function adjustSleep(d) { const inp = document.getElementById("inp-sleep-hrs"); const v = Math.max(3, Math.min(12, Math.round((parseFloat(inp.value)+d)*2)/2)); inp.value = v; setText("val-sleep-hrs", `${v}h`); }
 async function saveJournal() { await apiFetch("/api/journal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, sleep_hours: +document.getElementById("inp-sleep-hrs").value, nap_minutes: +document.getElementById("inp-nap-min").value, mood: journalMood, joint_pain_level: journalPain, habits: journalHabits }) }); showToast(I18N[currentLang].toast_saved); await refreshAll(); }
-async function saveVitals(e) { e.preventDefault(); await apiFetch("/api/vitals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, bp_systolic: +document.getElementById("vit-bp-sys").value, bp_diastolic: +document.getElementById("vit-bp-dia").value, blood_sugar_fasting: +document.getElementById("vit-fbs").value, blood_sugar_pp: +document.getElementById("vit-ppbs").value, resting_hr: +document.getElementById("vit-rhr").value, spo2: +document.getElementById("vit-spo2").value }) }); showToast(I18N[currentLang].toast_saved); await refreshAll(); }
-async function syncWearable() { await apiFetch("/api/wearable-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId }) }); showToast(I18N[currentLang].toast_synced); await refreshAll(); }
+async function saveVitals(e) {
+  e.preventDefault();
+  const payload = { member_id: activeMemberId };
+  const map = [
+    ["vit-bp-sys", "bp_systolic"], ["vit-bp-dia", "bp_diastolic"],
+    ["vit-fbs", "blood_sugar_fasting"], ["vit-ppbs", "blood_sugar_pp"],
+    ["vit-rhr", "resting_hr"], ["vit-spo2", "spo2"],
+  ];
+  map.forEach(([id, key]) => {
+    const val = document.getElementById(id).value;
+    if (val !== "") payload[key] = +val;
+  });
+  try {
+    const res = await apiFetch("/api/vitals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    if (res.urgent_alert) {
+      setText("urgent-modal-title", currentLang === "hi" ? "कृपया डॉक्टर को फ़ोन करें" : "Please call your doctor");
+      setText("urgent-modal-msg", currentLang === "hi" ? res.urgent_alert.message_hi : res.urgent_alert.message_en);
+      document.getElementById("urgent-alert-modal").classList.add("active");
+    } else {
+      showToast(I18N[currentLang].toast_saved);
+    }
+    await refreshAll();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+async function syncWearable() {
+  try {
+    await apiFetch("/api/wearable-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId }) });
+    showToast("Demo simulated reading updated");
+    await refreshAll();
+  } catch (err) { showToast(err.message); }
+}
 function exportHealthCsv() { const rows = [["Date","SleepHrs","Recovery","Strain","Stress","EnergyBank"], ...dash.history_7d.map(d=>[d.date,d.sleep_hours,d.recovery_score,d.strain_score,d.stress_score,d.energy_bank])]; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.map(r=>r.join(",")).join("\n")],{type:"text/csv"})); a.download = `${dash.profile.name}-health.csv`; a.click(); }
-async function saveProfile(e) { e.preventDefault(); const ailments = [...document.querySelectorAll("#ailments-chips input:checked")].map(c=>c.value); await apiFetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, name: document.getElementById("prof-name").value, age: +document.getElementById("prof-age").value, sex: document.getElementById("prof-sex").value, weight_kg: +document.getElementById("prof-weight").value, height_cm: +document.getElementById("prof-height").value, sleep_goal_hours: +document.getElementById("prof-sleep").value, ailments, gemini_api_key: document.getElementById("prof-gemini").value }) }); showToast(I18N[currentLang].toast_saved); await refreshAll(); }
+async function saveProfile(e) {
+  e.preventDefault();
+  const ailments = [...document.querySelectorAll("#ailments-chips input:checked")].map(c=>c.value);
+  await apiFetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, name: document.getElementById("prof-name").value, age: +document.getElementById("prof-age").value, sex: document.getElementById("prof-sex").value, weight_kg: +document.getElementById("prof-weight").value, height_cm: +document.getElementById("prof-height").value, sleep_goal_hours: +document.getElementById("prof-sleep").value, ailments }) });
+  showToast(I18N[currentLang].toast_saved);
+  await refreshAll();
+}
 
-function openPlanModal(mid) { editingPlanMemberId = mid; const m = familyOverview.members.find(x => x.id === mid); selectedMealPlanId = (m && m.assigned_meal_plan && m.assigned_meal_plan.plan_id) || templates.meal_plans[0].id; selectedFitnessPlanId = (m && m.assigned_fitness_plan && m.assigned_fitness_plan.plan_id) || templates.fitness_plans[0].id; renderPlanTemplates(); document.getElementById("plan-modal").classList.add("active"); }
-function setPlanTab(tab, btn) { document.querySelectorAll("#plan-modal .seg-btn").forEach(b=>b.classList.remove("active")); btn.classList.add("active"); document.getElementById("plan-meal-panel").style.display = tab==="meal"?"block":"none"; document.getElementById("plan-fitness-panel").style.display = tab==="fitness"?"block":"none"; }
+// Privacy & Consent Controls
+async function loadPrivacySettings() {
+  if (!activeMemberId) return;
+  const res = await apiFetch(`/api/privacy/settings?member_id=${activeMemberId}`);
+  const sp = res.sharing_prefs || {};
+  const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+  setChk("priv-share-meds", sp.share_medicines);
+  setChk("priv-share-meals", sp.share_meals);
+  setChk("priv-share-vitals", sp.share_vitals);
+  setChk("priv-share-mood", sp.share_mood);
+  const cgEl = document.getElementById("privacy-caregivers-list");
+  if (cgEl) {
+    cgEl.innerHTML = (res.caregivers || []).length
+      ? (res.caregivers || []).map(c => `<div class="access-log-row"><strong>${escapeHtml(c.full_name)}</strong><span>${escapeHtml(c.email)}</span></div>`).join("")
+      : `<p class="muted-txt">No caregivers linked yet.</p>`;
+  }
+  const logEl = document.getElementById("privacy-access-log");
+  if (logEl) {
+    logEl.innerHTML = (res.access_logs || []).length
+      ? (res.access_logs || []).slice(0, 10).map(l => `<div class="access-log-row"><span>${escapeHtml(l.viewer_name)} ${escapeHtml(l.action)}</span><span class="muted-txt">${escapeHtml(l.viewed_at)}</span></div>`).join("")
+      : `<p class="muted-txt">No caregiver views logged yet.</p>`;
+  }
+}
+
+async function saveSharingPrefs() {
+  try {
+    await apiFetch("/api/privacy/sharing", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        member_id: activeMemberId,
+        share_medicines: document.getElementById("priv-share-meds").checked,
+        share_meals: document.getElementById("priv-share-meals").checked,
+        share_vitals: document.getElementById("priv-share-vitals").checked,
+        share_mood: document.getElementById("priv-share-mood").checked,
+      }),
+    });
+    showToast("Sharing preferences saved");
+    await loadPrivacySettings();
+  } catch (err) { showToast(err.message); }
+}
+
+function confirmRevokeAccess() {
+  openConfirm("Stop sharing all health categories with caregivers?", async () => {
+    await apiFetch("/api/privacy/revoke", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId }) });
+    showToast("Caregiver access revoked");
+    await loadPrivacySettings();
+  });
+}
+
+async function exportMyData() {
+  try {
+    const res = await fetch(`${API_BASE}/api/privacy/export?member_id=${activeMemberId}`, { headers: authToken ? { Authorization: `Bearer ${authToken}` } : {} });
+    if (!res.ok) throw new Error("Export failed");
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `aarogyamitr-data-${activeMemberId}.json`;
+    a.click();
+    showToast("Data exported");
+  } catch (err) { showToast(err.message); }
+}
+
+function confirmDeleteMyData() {
+  openConfirm("Permanently delete your account and all logged health data?", async () => {
+    try {
+      await apiFetch("/api/privacy/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "DELETE" }) });
+      showToast("Account deleted");
+      logoutUser();
+    } catch (err) { showToast(err.message); }
+  });
+}
+
+function openPlanModal(mid) {
+  editingPlanMemberId = mid;
+  const m = familyOverview.members.find(x => x.id === mid);
+  selectedMealPlanId = (m && m.assigned_meal_plan && m.assigned_meal_plan.plan_id) || templates.meal_plans[0].id;
+  selectedFitnessPlanId = (m && m.assigned_fitness_plan && m.assigned_fitness_plan.plan_id) || templates.fitness_plans[0].id;
+  const mc = document.getElementById("meal-clinician-confirm"); if (mc) mc.checked = false;
+  const fc = document.getElementById("fitness-clinician-confirm"); if (fc) fc.checked = false;
+  const th = (m && m.alert_thresholds) || {};
+  document.getElementById("th-bp-sys").value = th.bp_sys_urgent || 180;
+  document.getElementById("th-bp-dia").value = th.bp_dia_urgent || 120;
+  document.getElementById("th-sg-low").value = th.sugar_low_urgent || 70;
+  document.getElementById("th-sg-high").value = th.sugar_high_urgent || 300;
+  document.getElementById("th-spo2").value = th.spo2_low_urgent || 92;
+  document.getElementById("th-clinician-confirm").checked = Boolean(th.clinician_confirmed);
+  renderPlanTemplates();
+  document.getElementById("plan-modal").classList.add("active");
+}
+function setPlanTab(tab, btn) {
+  document.querySelectorAll("#plan-modal .seg-btn").forEach(b=>b.classList.remove("active"));
+  btn.classList.add("active");
+  document.getElementById("plan-meal-panel").style.display = tab==="meal"?"block":"none";
+  document.getElementById("plan-fitness-panel").style.display = tab==="fitness"?"block":"none";
+  document.getElementById("plan-thresholds-panel").style.display = tab==="thresholds"?"block":"none";
+}
 function renderPlanTemplates() {
   const isHi = currentLang === "hi";
-  document.getElementById("meal-plan-templates-list").innerHTML = templates.meal_plans.map(p => `<button type="button" class="tpl-card ${p.id===selectedMealPlanId?'selected':''}" onclick="selectedMealPlanId='${p.id}';renderPlanTemplates();"><strong>${isHi?p.name_hi:p.name_en}</strong><span>${isHi?p.focus_hi:p.focus_en}</span></button>`).join("");
-  document.getElementById("fitness-plan-templates-list").innerHTML = templates.fitness_plans.map(p => `<button type="button" class="tpl-card ${p.id===selectedFitnessPlanId?'selected':''}" onclick="selectedFitnessPlanId='${p.id}';renderPlanTemplates();"><strong>${isHi?p.name_hi:p.name_en}</strong><span>${isHi?p.focus_hi:p.focus_en}</span></button>`).join("");
+  document.getElementById("meal-plan-templates-list").innerHTML = templates.meal_plans.map(p => `<button type="button" class="tpl-card ${p.id===selectedMealPlanId?'selected':''}" onclick="selectedMealPlanId='${p.id}';renderPlanTemplates();"><strong>${escapeHtml(isHi?p.name_hi:p.name_en)}</strong><span>${escapeHtml(isHi?p.focus_hi:p.focus_en)}</span><span class="plan-meta-line">${escapeHtml(isHi?p.author_hi:p.author_en)} · Reviewed ${escapeHtml(p.last_reviewed || "")} · ${escapeHtml(isHi?p.who_for_hi:p.who_for_en)}</span></button>`).join("");
+  document.getElementById("fitness-plan-templates-list").innerHTML = templates.fitness_plans.map(p => `<button type="button" class="tpl-card ${p.id===selectedFitnessPlanId?'selected':''}" onclick="selectedFitnessPlanId='${p.id}';renderPlanTemplates();"><strong>${escapeHtml(isHi?p.name_hi:p.name_en)}</strong><span>${escapeHtml(isHi?p.focus_hi:p.focus_en)}</span><span class="plan-meta-line">${escapeHtml(isHi?p.author_hi:p.author_en)} · Reviewed ${escapeHtml(p.last_reviewed || "")} · ${escapeHtml(isHi?p.who_for_hi:p.who_for_en)}</span></button>`).join("");
 }
-async function saveAssignedMealPlan() { const n = document.getElementById("meal-caregiver-note").value.trim(); await apiFetch(`/api/member/${editingPlanMemberId}/meal-plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan_id: selectedMealPlanId, caregiver_note_en: n, caregiver_note_hi: n }) }); closeModal("plan-modal"); showToast(I18N[currentLang].toast_plan_ok); await refreshAll(); }
-async function saveAssignedFitnessPlan() { const n = document.getElementById("fitness-caregiver-note").value.trim(); await apiFetch(`/api/member/${editingPlanMemberId}/fitness-plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan_id: selectedFitnessPlanId, caregiver_note_en: n, caregiver_note_hi: n }) }); closeModal("plan-modal"); showToast(I18N[currentLang].toast_plan_ok); await refreshAll(); }
+async function saveAssignedMealPlan() {
+  const n = document.getElementById("meal-caregiver-note").value.trim();
+  const confirmed = document.getElementById("meal-clinician-confirm").checked;
+  try {
+    await apiFetch(`/api/member/${editingPlanMemberId}/meal-plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan_id: selectedMealPlanId, caregiver_note_en: n, caregiver_note_hi: n, clinician_confirmed: confirmed }) });
+    closeModal("plan-modal"); showToast(I18N[currentLang].toast_plan_ok); await refreshAll();
+  } catch (err) { showToast(err.message); }
+}
+async function saveAssignedFitnessPlan() {
+  const n = document.getElementById("fitness-caregiver-note").value.trim();
+  const confirmed = document.getElementById("fitness-clinician-confirm").checked;
+  try {
+    await apiFetch(`/api/member/${editingPlanMemberId}/fitness-plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan_id: selectedFitnessPlanId, caregiver_note_en: n, caregiver_note_hi: n, clinician_confirmed: confirmed }) });
+    closeModal("plan-modal"); showToast(I18N[currentLang].toast_plan_ok); await refreshAll();
+  } catch (err) { showToast(err.message); }
+}
+async function saveAlertThresholds() {
+  try {
+    await apiFetch(`/api/member/${editingPlanMemberId}/thresholds`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bp_sys_urgent: +document.getElementById("th-bp-sys").value,
+        bp_dia_urgent: +document.getElementById("th-bp-dia").value,
+        sugar_low_urgent: +document.getElementById("th-sg-low").value,
+        sugar_high_urgent: +document.getElementById("th-sg-high").value,
+        spo2_low_urgent: +document.getElementById("th-spo2").value,
+        clinician_confirmed: document.getElementById("th-clinician-confirm").checked,
+      }),
+    });
+    showToast("Alert limits saved");
+    await refreshAll();
+  } catch (err) { showToast(err.message); }
+}
 
 function openAccountModal() { document.getElementById("account-modal").classList.add("active"); }
 function openAddParentModal() { document.getElementById("add-parent-modal").classList.add("active"); }
-function setAuthTab(tab, btn) { document.querySelectorAll("#account-modal .seg-btn").forEach(b=>b.classList.remove("active")); btn.classList.add("active"); ["create","join","login"].forEach(k => document.getElementById(`auth-form-${k}`).style.display = k===tab?"flex":"none"); }
-async function demoLogin(role) { const res = await apiFetch("/api/auth/demo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }) }); authToken = res.token; localStorage.setItem("aarogya_token", authToken); activeMemberId = res.user.linked_member_id || null; closeModal("account-modal"); await bootstrapApp(); }
-async function submitRegister(e) { e.preventDefault(); try { const res = await apiFetch("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ full_name: document.getElementById("reg-fullname").value, family_name: document.getElementById("reg-family").value, parent_name: document.getElementById("reg-parent").value, email: document.getElementById("reg-email").value, password: document.getElementById("reg-pass").value }) }); authToken = res.token; localStorage.setItem("aarogya_token", authToken); activeMemberId = res.member_id; closeModal("account-modal"); await bootstrapApp(); } catch(err){ showToast(err.message); } }
-async function submitJoin(e) { e.preventDefault(); try { const res = await apiFetch("/api/auth/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invite_code: document.getElementById("join-code").value, full_name: document.getElementById("join-name").value, role: document.getElementById("join-role").value, email: document.getElementById("join-email").value, password: document.getElementById("join-pass").value }) }); authToken = res.token; localStorage.setItem("aarogya_token", authToken); activeMemberId = res.user.linked_member_id || null; closeModal("account-modal"); await bootstrapApp(); } catch(err){ showToast(err.message); } }
-async function submitLogin(e) { e.preventDefault(); try { const res = await apiFetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: document.getElementById("login-email").value, password: document.getElementById("login-pass").value }) }); authToken = res.token; localStorage.setItem("aarogya_token", authToken); activeMemberId = res.user.linked_member_id || null; closeModal("account-modal"); await bootstrapApp(); } catch(err){ showToast(err.message); } }
+function selectOnboardingRole(role) {
+  document.getElementById("role-btn-parent").classList.toggle("active", role === "parent");
+  document.getElementById("role-btn-caregiver").classList.toggle("active", role === "caregiver");
+  setLandingTab(role === "parent" ? "join" : "create", document.getElementById(role === "parent" ? "ltab-join" : "ltab-create"));
+}
+function setLandingTab(tab, btn) {
+  document.querySelectorAll("#auth-landing-tabs .seg-btn").forEach(b=>b.classList.remove("active"));
+  if (btn) btn.classList.add("active");
+  ["create","join","login"].forEach(k => document.getElementById(`landing-form-${k}`).style.display = k===tab?"flex":"none");
+}
+function setAuthTab(tab, btn) { document.querySelectorAll("#account-modal .seg-btn").forEach(b=>b.classList.remove("active")); if (btn) btn.classList.add("active"); ["create","join","login"].forEach(k => document.getElementById(`auth-form-${k}`).style.display = k===tab?"flex":"none"); }
+async function previewInviteCode(ctx) {
+  const codeId = ctx === "landing" ? "l-join-code" : "join-code";
+  const boxId = ctx === "landing" ? "landing-consent-box" : "modal-consent-box";
+  const metaId = ctx === "landing" ? "l-consent-meta" : "m-consent-meta";
+  const code = document.getElementById(codeId).value.trim();
+  if (!code) { showToast("Enter your 8-character invite code"); return; }
+  try {
+    const res = await apiFetch("/api/invites/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invite_code: code }) });
+    if (ctx === "landing") landingInvitePreview = res; else modalInvitePreview = res;
+    document.getElementById(boxId).style.display = "block";
+    setText(metaId, `${res.invited_by} invited you to join ${res.family_name}. Choose what they can see before sending your request.`);
+  } catch (err) {
+    document.getElementById(boxId).style.display = "none";
+    showToast(err.message);
+  }
+}
+async function demoLogin(role) {
+  if (!isDemoUrl()) { showToast("Demo mode is only available at ?demo=1"); return; }
+  try {
+    const res = await apiFetch("/api/auth/demo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role, demo_mode: true }) });
+    authToken = res.token; localStorage.setItem("aarogya_token", authToken); activeMemberId = res.user.linked_member_id || null;
+    closeModal("account-modal");
+    await bootstrapApp();
+  } catch (err) { showToast(err.message); }
+}
+async function logoutUser() {
+  try { if (authToken) await apiFetch("/api/auth/logout", { method: "POST" }); } catch (_) {}
+  authToken = ""; currentUser = null; activeMemberId = null; familyOverview = null; dash = null;
+  localStorage.removeItem("aarogya_token");
+  closeModal("account-modal");
+  showAuthLanding();
+}
+async function submitRegister(e, ctx) {
+  e.preventDefault();
+  const p = ctx === "landing" ? "l-" : "";
+  try {
+    const res = await apiFetch("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ full_name: document.getElementById(`${p}reg-fullname`).value, family_name: document.getElementById(`${p}reg-family`).value, parent_name: document.getElementById(`${p}reg-parent`).value, email: document.getElementById(`${p}reg-email`).value, password: document.getElementById(`${p}reg-pass`).value }) });
+    authToken = res.token; localStorage.setItem("aarogya_token", authToken); activeMemberId = res.member_id;
+    closeModal("account-modal"); await bootstrapApp();
+  } catch(err){ showToast(err.message); }
+}
+async function submitJoin(e, ctx) {
+  e.preventDefault();
+  const p = ctx === "landing" ? "l-" : "";
+  const consentBox = document.getElementById(ctx === "landing" ? "landing-consent-box" : "modal-consent-box");
+  if (consentBox.style.display === "none") {
+    await previewInviteCode(ctx);
+    return;
+  }
+  const accepted = document.getElementById(ctx === "landing" ? "l-consent-accept" : "m-consent-accept").checked;
+  if (!accepted) { showToast("Please review and check the consent box to continue"); return; }
+  const sharingPrefs = ctx === "landing" ? {
+    share_medicines: document.getElementById("l-share-meds").checked,
+    share_meals: document.getElementById("l-share-meals").checked,
+    share_vitals: document.getElementById("l-share-vitals").checked,
+    share_mood: document.getElementById("l-share-mood").checked,
+  } : { share_medicines: true, share_meals: true, share_vitals: true, share_mood: true };
+  try {
+    const res = await apiFetch("/api/auth/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invite_code: document.getElementById(`${p}join-code`).value, full_name: document.getElementById(`${p}join-name`).value, email: document.getElementById(`${p}join-email`).value, password: document.getElementById(`${p}join-pass`).value, consent_accepted: true, sharing_prefs: sharingPrefs }) });
+    authToken = res.token; localStorage.setItem("aarogya_token", authToken); activeMemberId = res.user.linked_member_id || null;
+    closeModal("account-modal"); await bootstrapApp();
+  } catch(err){ showToast(err.message); }
+}
+async function submitLogin(e, ctx) {
+  e.preventDefault();
+  const p = ctx === "landing" ? "l-" : "";
+  try {
+    const res = await apiFetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: document.getElementById(`${p}login-email`).value, password: document.getElementById(`${p}login-pass`).value }) });
+    authToken = res.token; localStorage.setItem("aarogya_token", authToken); activeMemberId = res.user.linked_member_id || null;
+    closeModal("account-modal"); await bootstrapApp();
+  } catch(err){ showToast(err.message); }
+}
 async function submitAddParent(e) { e.preventDefault(); await apiFetch("/api/family/members", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: document.getElementById("new-p-name").value, age: +document.getElementById("new-p-age").value, sex: document.getElementById("new-p-sex").value }) }); closeModal("add-parent-modal"); showToast(I18N[currentLang].toast_parent_added); await refreshAll(); }
 
 function speakText(txt) { if (!("speechSynthesis" in window) || !txt) return; window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = currentLang==="hi"?"hi-IN":"en-IN"; u.rate = 0.92; window.speechSynthesis.speak(u); }
