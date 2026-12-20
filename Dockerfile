@@ -1,0 +1,14 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+COPY server.py ./
+COPY public/ ./public/
+
+ENV PORT=8080
+ENV DATA_DIR=/app/data
+RUN mkdir -p /app/data
+
+EXPOSE 8080
+
+CMD ["python3", "-u", "server.py"]

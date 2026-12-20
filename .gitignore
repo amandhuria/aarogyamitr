@@ -1,0 +1,9 @@
+.DS_Store
+__pycache__/
+*.pyc
+*.pyo
+aarogya.db
+aarogya.db-*
+*.log
+AarogyaMitr.app/
+data/
