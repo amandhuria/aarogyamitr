@@ -9,10 +9,12 @@ import os
 import json
 import math
 import hmac
+import time
 import socket
 import hashlib
 import secrets
 import sqlite3
+import threading
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
@@ -24,6 +26,107 @@ PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 DATA_DIR = os.environ.get("DATA_DIR", BASE_DIR)
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, "aarogya.db")
+
+AI_LOCK = threading.Lock()
+AI_CACHE = {}
+REGULATOR_ACTIVE = False
+REGULATOR_THREAD = None
+
+
+def _has_any_gemini_key(profile=None):
+    if (os.environ.get("GEMINI_API_KEY") or "").strip():
+        return True
+    if profile and (profile.get("gemini_api_key") or "").strip():
+        return True
+    return False
+
+
+def _run_regulator_for_member(member_id):
+    """Run closed-loop WHOOP/Bevel physiological regulator + optional Gemini AI coaching synthesis."""
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        state = compute_member_state(conn, member_id)
+        profile = _fetch_member(conn.cursor(), member_id)
+        conn.close()
+        if not state or not profile:
+            return
+
+        ai_mode = "gemini_live" if _has_any_gemini_key(profile) else "clinical_engine"
+        briefing_en = dict(state["briefing_en"])
+        briefing_hi = dict(state["briefing_hi"])
+
+        gemini_key = (profile.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY") or "").strip()
+        if gemini_key:
+            try:
+                sys_s = state["systems"]
+                lv = state["vitals"]["latest"]
+                prompt = (
+                    f"You are an AI physiological health regulator for {profile['name']} ({profile['age']}yo Indian parent, ailments: {profile['ailments']}). "
+                    f"Metrics: Recovery {sys_s['recovery']['score']}% ({sys_s['recovery']['zone']}), HRV {sys_s['recovery']['hrv_ms']}ms ({sys_s['recovery']['hrv_delta_ms']:+d} vs baseline), "
+                    f"RHR {sys_s['recovery']['resting_hr']}bpm ({sys_s['recovery']['rhr_delta_bpm']:+d}), Strain {sys_s['strain']['strain_21']}/21 (target {sys_s['strain']['target_min_21']}-{sys_s['strain']['target_max_21']}), "
+                    f"Sleep Need {sys_s['sleep']['sleep_need_hours']}h, Efficiency {sys_s['sleep']['sleep_efficiency']}%, Consistency {sys_s['sleep']['sleep_consistency']}%, "
+                    f"Stress {sys_s['stress']['stress_3']}/3.0, BP {lv['bp_systolic']}/{lv['bp_diastolic']}, Fasting Sugar {lv['blood_sugar_fasting']} mg/dL, "
+                    f"Remaining protein {state['deficit']['protein']}g, calcium {state['deficit']['calcium']}mg. "
+                    "Return ONLY valid JSON with keys: headline_en, summary_en, headline_hi, summary_hi (keep English and Hindi strictly separate, max 1 sentence each)."
+                )
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={gemini_key}"
+                req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"), headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    raw_t = json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    raw_t = raw_t.replace("```json", "").replace("```", "").strip()
+                    parsed = json.loads(raw_t)
+                    if parsed.get("headline_en"):
+                        briefing_en["headline"] = parsed["headline_en"]
+                    if parsed.get("summary_en"):
+                        briefing_en["summary"] = parsed["summary_en"]
+                    if parsed.get("headline_hi"):
+                        briefing_hi["headline"] = parsed["headline_hi"]
+                    if parsed.get("summary_hi"):
+                        briefing_hi["summary"] = parsed["summary_hi"]
+            except Exception as exc:
+                print(f"Background Gemini synthesis fallback for member {member_id}: {exc}")
+                ai_mode = "clinical_engine"
+
+        with AI_LOCK:
+            AI_CACHE[member_id] = {
+                "last_run_at": _now_ts(),
+                "ai_mode": ai_mode,
+                "briefing_en": briefing_en,
+                "briefing_hi": briefing_hi,
+            }
+    except Exception as exc:
+        print(f"Regulator error for member {member_id}: {exc}")
+
+
+def trigger_regulator(member_id):
+    """Fire-and-forget asynchronous regulator recompute after any user event."""
+    if not member_id:
+        return
+    threading.Thread(target=_run_regulator_for_member, args=(int(member_id),), daemon=True).start()
+
+
+def _background_regulator_loop():
+    global REGULATOR_ACTIVE
+    REGULATOR_ACTIVE = True
+    while True:
+        try:
+            conn = sqlite3.connect(DB_PATH)
+            mids = [r[0] for r in conn.execute("SELECT id FROM family_members").fetchall()]
+            conn.close()
+            for mid in mids:
+                _run_regulator_for_member(mid)
+        except Exception as exc:
+            print(f"Background regulator loop error: {exc}")
+        time.sleep(300)
+
+
+def start_background_regulator():
+    global REGULATOR_THREAD, REGULATOR_ACTIVE
+    if REGULATOR_THREAD and REGULATOR_THREAD.is_alive():
+        return
+    REGULATOR_ACTIVE = True
+    REGULATOR_THREAD = threading.Thread(target=_background_regulator_loop, daemon=True)
+    REGULATOR_THREAD.start()
 
 
 def get_today_str():
@@ -1469,8 +1572,22 @@ def compute_member_state(conn, member_id):
     spo2 = int(lv[10] or today_m[17] or 98)
     steps = int(today_m[18] or 3200)
 
-    sleep_score = min(100, max(30, round((min(sleep_hours, sleep_goal + 0.5) / sleep_goal) * 58 + sleep_quality * 0.42)))
+    # 7-Day Rolling Baseline Regulators (HRV, RHR, Resp Rate, Sleep Variance)
+    hrv_vals = [float(r[15] or 42) for r in m_rows]
+    rhr_vals = [float(r[14] or 68) for r in m_rows]
+    rr_vals = [float(r[16] or 15.0) for r in m_rows]
+    sh_vals = [float(r[1] or 7.2) for r in m_rows]
+    hrv_baseline = round(sum(hrv_vals) / max(1, len(hrv_vals)))
+    rhr_baseline = round(sum(rhr_vals) / max(1, len(rhr_vals)))
+    resp_baseline = round(sum(rr_vals) / max(1, len(rr_vals)), 1)
+    hrv_delta_ms = int(hrv - hrv_baseline)
+    rhr_delta_bpm = int(rhr - rhr_baseline)
+    resp_delta = round(resp_rate - resp_baseline, 1)
+    skin_temp_delta_c = round((rhr_delta_bpm * 0.04) + (resp_delta * 0.08), 1)
+    if skin_temp_delta_c == 0.0:
+        skin_temp_delta_c = 0.0
 
+    # Sleep Architecture & Dynamic Sleep Need Planner (WHOOP / Bevel)
     history_7d = []
     sleep_bank_hours = 0.0
     for r in reversed(m_rows):
@@ -1489,13 +1606,7 @@ def compute_member_state(conn, member_id):
         })
     sleep_bank_hours = round(sleep_bank_hours, 1)
 
-    rhr_comp = max(15, min(100, round(100 - (rhr - 58) * 1.6)))
-    hrv_comp = max(20, min(100, round((hrv / 52.0) * 100)))
-    h_score = 70 + (8 if habits.get("medicines_on_time") else 0) + (8 if habits.get("pranayama") else 0) + (6 if habits.get("afternoon_nap") or nap_minutes >= 15 else 0) + (5 if habits.get("morning_sunlight") else 0) - (12 if habits.get("late_dinner") else 0) - (10 if habits.get("high_salt_snack") else 0) - max(0, (joint_pain - 2) * 6)
-    h_score = max(20, min(100, h_score))
-    recovery_score = min(99, max(20, round(sleep_score * 0.50 + ((rhr_comp + hrv_comp) / 2.0) * 0.25 + h_score * 0.25)))
-    recovery_zone = "green" if recovery_score >= 67 else ("amber" if recovery_score >= 34 else "red")
-
+    # Strain calculation (needed for dynamic Sleep Need & Strain Coach)
     base_ambient = 10.0 if profile["activity_level"] != "sedentary" else 6.0
     cardio_strain, muscular_strain = 0.0, 0.0
     workouts = []
@@ -1514,12 +1625,74 @@ def compute_member_state(conn, member_id):
             "workout_type": wt, "duration_minutes": w[8], "strain_added": sa, "calories_burned": w[10],
         })
     strain_score = min(100.0, round(base_ambient + cardio_strain + muscular_strain, 1))
-    target_strain = [34, 54] if (recovery_zone == "green" and joint_pain <= 3) else ([20, 36] if recovery_zone == "amber" else [10, 22])
+    # WHOOP iconic logarithmic 0.0 - 21.0 Strain scale
+    strain_21 = round(min(21.0, max(0.0, 21.0 * math.log1p(strain_score * 0.068) / math.log1p(100.0 * 0.068))), 1)
+
+    # Dynamic Sleep Need (baseline + recent strain + sleep debt payback - nap credit)
+    strain_sleep_add = round((strain_21 / 21.0) * 0.75, 2)
+    debt_payback = round(max(0.0, -sleep_bank_hours) * 0.22, 2)
+    nap_credit = round(min(0.6, nap_minutes / 60.0 * 0.85), 2)
+    sleep_need_hours = round(max(6.5, min(9.8, sleep_goal + strain_sleep_add + debt_payback - nap_credit)), 1)
+
+    asleep_min = max(120, deep_min + rem_min + core_min)
+    time_in_bed_min = asleep_min + awake_min
+    sleep_efficiency = min(99, max(65, round((asleep_min / max(1, time_in_bed_min)) * 100)))
+    sh_mean = sum(sh_vals) / max(1, len(sh_vals))
+    sh_var = sum((x - sh_mean) ** 2 for x in sh_vals) / max(1, len(sh_vals))
+    sleep_consistency = min(97, max(58, round(96 - math.sqrt(sh_var) * 24)))
+    sleep_score = min(100, max(30, round((min(sleep_hours, sleep_need_hours + 0.3) / sleep_need_hours) * 62 + sleep_efficiency * 0.22 + sleep_consistency * 0.16)))
+
+    # Sleep Planner bedtime windows (assuming 06:15 AM wake time)
+    def _bedtime_str(hours_needed):
+        wake_min = 6 * 60 + 15
+        bed_min = (wake_min - int(round(hours_needed * 60)) - 15) % (24 * 60)
+        return f"{bed_min // 60:02d}:{bed_min % 60:02d}"
+
+    peak_bedtime = _bedtime_str(sleep_need_hours)
+    perform_bedtime = _bedtime_str(max(6.5, sleep_need_hours * 0.88))
+    get_by_bedtime = _bedtime_str(max(6.0, sleep_need_hours * 0.78))
+
+    # Recovery Regulator (1-99%) using baseline deviations (WHOOP semantic green/yellow/red)
+    hrv_z_score = max(15, min(100, round(68 + hrv_delta_ms * 3.8)))
+    rhr_z_score = max(15, min(100, round(72 - rhr_delta_bpm * 4.5)))
+    h_score = 70 + (8 if habits.get("medicines_on_time") else 0) + (8 if habits.get("pranayama") else 0) + (6 if habits.get("afternoon_nap") or nap_minutes >= 15 else 0) + (5 if habits.get("morning_sunlight") else 0) - (12 if habits.get("late_dinner") else 0) - (10 if habits.get("high_salt_snack") else 0) - max(0, (joint_pain - 2) * 6)
+    h_score = max(20, min(100, h_score))
+    recovery_score = min(99, max(1, round(hrv_z_score * 0.35 + rhr_z_score * 0.20 + sleep_score * 0.30 + h_score * 0.15)))
+    recovery_zone = "green" if recovery_score >= 67 else ("yellow" if recovery_score >= 34 else "red")
+
+    # Adaptive Strain Target Band (0-100% AND WHOOP 0.0-21.0)
+    if recovery_zone == "green" and joint_pain <= 3:
+        target_strain = [34, 54]
+        target_min_21, target_max_21 = 8.0, 12.5
+    elif recovery_zone == "yellow":
+        target_strain = [20, 36]
+        target_min_21, target_max_21 = 5.0, 8.5
+    else:
+        target_strain = [10, 22]
+        target_min_21, target_max_21 = 2.0, 5.0
 
     bp_sys, bp_dia = int(lv[3] or 125), int(lv[4] or 80)
     pranayama_done = bool(habits.get("pranayama")) or any(w["exercise_id"] == "anulom_vilom_pranayama" for w in workouts)
     stress_score = int(max(12, min(92, round(34 + (rhr - 66) * 1.1 + max(0, (bp_sys - 125) * 0.7) + (joint_pain - 1) * 4 + (8 if habits.get("late_dinner") else 0) - (9 if pranayama_done else 0) - (6 if nap_minutes >= 15 else 0)))))
+    stress_3 = round(min(3.0, max(0.2, (stress_score / 100.0) * 3.0)), 1)
     stress_curve = [{"label": lbl, "value": int(max(10, min(95, round(max(14, stress_score - 8) + math.sin(i * 0.65) * 8 - (8 if pranayama_done and i in (2, 3) else 0) - (9 if nap_minutes >= 15 and i in (6, 7) else 0)))))} for i, lbl in enumerate(["6a", "7a", "8a", "9a", "11a", "1p", "2p", "4p", "5p", "7p", "8p", "9p"])]
+
+    # WHOOP 5-Vital Health Monitor + 2 Indian Senior Clinical Vitals
+    hm_vitals = [
+        {"key": "hrv", "label_en": "HRV", "label_hi": "एचआरवी", "value": f"{hrv} ms", "delta": f"{hrv_delta_ms:+d} ms", "status": "in_range" if hrv_delta_ms >= -5 else ("watch" if hrv_delta_ms >= -10 else "alert")},
+        {"key": "rhr", "label_en": "Resting HR", "label_hi": "विश्राम हृदय गति", "value": f"{rhr} bpm", "delta": f"{rhr_delta_bpm:+d} bpm", "status": "in_range" if rhr_delta_bpm <= 3 else ("watch" if rhr_delta_bpm <= 6 else "alert")},
+        {"key": "resp", "label_en": "Resp Rate", "label_hi": "श्वसन दर", "value": f"{resp_rate} /m", "delta": f"{resp_delta:+.1f}", "status": "in_range" if abs(resp_delta) <= 1.2 else "watch"},
+        {"key": "spo2", "label_en": "Blood Oxygen", "label_hi": "रक्त ऑक्सीजन", "value": f"{spo2}%", "delta": "95–100%", "status": "in_range" if spo2 >= 95 else "alert"},
+        {"key": "temp", "label_en": "Skin Temp", "label_hi": "त्वचा तापमान", "value": f"{skin_temp_delta_c:+.1f}°C", "delta": "±0.5°C", "status": "in_range" if abs(skin_temp_delta_c) <= 0.5 else "watch"},
+        {"key": "bp", "label_en": "Blood Pressure", "label_hi": "रक्तचाप", "value": f"{bp_sys}/{bp_dia}", "delta": "mmHg", "status": "in_range" if bp_sys <= 130 and bp_dia <= 85 else ("watch" if bp_sys <= 145 else "alert")},
+        {"key": "sugar", "label_en": "Fasting Sugar", "label_hi": "खाली पेट शुगर", "value": f"{lv[5]} mg/dL", "delta": f"PP {lv[6]}", "status": "in_range" if (lv[5] or 108) <= 125 else ("watch" if (lv[5] or 108) <= 150 else "alert")},
+    ]
+    in_range_count = sum(1 for hv in hm_vitals if hv["status"] == "in_range")
+
+    # Pace of Aging / Vitality Regulator (WHOOP Healthspan-style)
+    avg_rec_7d = sum(d["recovery_score"] for d in history_7d) / max(1, len(history_7d))
+    pace_of_aging = round(max(0.68, min(1.32, 1.04 - (avg_rec_7d - 65) * 0.008 - (sleep_consistency - 80) * 0.004 + (0.06 if bp_sys > 135 else 0.0))), 2)
+    healthspan_years_delta = round((pace_of_aging - 1.0) * 14.0, 1)
 
     targets = calculate_daily_targets(profile)
     consumed = {"calories": 0.0, "protein": 0.0, "carbs": 0.0, "fat": 0.0, "fiber": 0.0, "calcium": 0.0, "sodium": 0.0, "potassium": 0.0}
@@ -1600,7 +1773,7 @@ def compute_member_state(conn, member_id):
     fbs = lv[5] or 108
     if recovery_zone == "green":
         hl_en, hl_hi = f"Strong {recovery_score}% Recovery — Ready for Today's Plan", f"उत्तम {recovery_score}% रिकवरी — आज की दिनचर्या हेतु तैयार"
-    elif recovery_zone == "amber":
+    elif recovery_zone == "yellow":
         hl_en, hl_hi = f"Steady {recovery_score}% Recovery — Pace Gently Today", f"संतुलित {recovery_score}% रिकवरी — आज सहज गति से चलें"
     else:
         hl_en, hl_hi = f"Low {recovery_score}% Recovery — Focus on Rest & Breathing", f"कम {recovery_score}% रिकवरी — आज विश्राम व प्राणायाम करें"
@@ -1610,7 +1783,7 @@ def compute_member_state(conn, member_id):
         "summary": f"Energy Bank is {energy_bank}%, sleep was {sleep_hours}h ({sleep_bank_hours:+.1f}h 7-day bank), fasting sugar {fbs} mg/dL, BP {bp_sys}/{bp_dia}.",
         "actions": [
             f"Complete {p_rem}g protein and {ca_rem}mg calcium with {recommendations[0]['title_en']}.",
-            f"Today's movement: {top_ex['name_en']} ({top_ex['duration_en']}) within {target_strain[0]}–{target_strain[1]}% strain.",
+            f"Today's movement: {top_ex['name_en']} ({top_ex['duration_en']}) within {target_min_21}–{target_max_21} strain.",
             f"Drink {max(0, water_goal - water_glasses)} more glasses of water today.",
         ],
     }
@@ -1619,10 +1792,22 @@ def compute_member_state(conn, member_id):
         "summary": f"एनर्जी बैंक {energy_bank}%, नींद {sleep_hours} घंटे ({sleep_bank_hours:+.1f} घंटे बैंक), शुगर {fbs} mg/dL और बीपी {bp_sys}/{bp_dia} है।",
         "actions": [
             f"शेष {p_rem} ग्राम प्रोटीन व {ca_rem} मि.ग्रा. कैल्शियम के लिए {recommendations[0]['title_hi']} लें।",
-            f"आज का व्यायाम: {top_ex['name_hi']} ({top_ex['duration_hi']}) — लक्ष्य स्ट्रेन {target_strain[0]}–{target_strain[1]}%।",
+            f"आज का व्यायाम: {top_ex['name_hi']} ({top_ex['duration_hi']}) — लक्ष्य स्ट्रेन {target_min_21}–{target_max_21}।",
             f"आज {max(0, water_goal - water_glasses)} गिलास पानी और पिएं।",
         ],
     }
+
+    with AI_LOCK:
+        cached_ai = AI_CACHE.get(member_id)
+    if cached_ai:
+        if cached_ai.get("briefing_en"):
+            briefing_en["headline"] = cached_ai["briefing_en"].get("headline", briefing_en["headline"])
+            briefing_en["summary"] = cached_ai["briefing_en"].get("summary", briefing_en["summary"])
+        if cached_ai.get("briefing_hi"):
+            briefing_hi["headline"] = cached_ai["briefing_hi"].get("headline", briefing_hi["headline"])
+            briefing_hi["summary"] = cached_ai["briefing_hi"].get("summary", briefing_hi["summary"])
+    ai_mode = (cached_ai and cached_ai.get("ai_mode")) or ("gemini_live" if _has_any_gemini_key(profile) else "clinical_engine")
+    last_reg_run = (cached_ai and cached_ai.get("last_run_at")) or _now_ts()
 
     timeline = []
     for m in meals:
@@ -1637,13 +1822,16 @@ def compute_member_state(conn, member_id):
         "today": today_str,
         "profile": {k: v for k, v in profile.items() if k != "gemini_api_key"},
         "systems": {
-            "strain": {"score": strain_score, "target_min": target_strain[0], "target_max": target_strain[1], "cardio_load": round(base_ambient + cardio_strain, 1), "muscular_load": round(muscular_strain, 1), "steps": steps, "workouts_count": len(workouts)},
-            "recovery": {"score": recovery_score, "zone": recovery_zone, "resting_hr": rhr, "hrv_ms": hrv},
-            "sleep": {"score": sleep_score, "hours": sleep_hours, "quality": sleep_quality, "goal_hours": sleep_goal, "sleep_bank_hours": sleep_bank_hours, "nap_minutes": nap_minutes, "deep_min": deep_min, "rem_min": rem_min, "core_min": core_min, "awake_min": awake_min, "recommended_bedtime": "21:45"},
+            "strain": {"score": strain_score, "strain_21": strain_21, "target_min": target_strain[0], "target_max": target_strain[1], "target_min_21": target_min_21, "target_max_21": target_max_21, "cardio_load": round(base_ambient + cardio_strain, 1), "muscular_load": round(muscular_strain, 1), "steps": steps, "workouts_count": len(workouts)},
+            "recovery": {"score": recovery_score, "zone": recovery_zone, "resting_hr": rhr, "rhr_baseline": rhr_baseline, "rhr_delta_bpm": rhr_delta_bpm, "hrv_ms": hrv, "hrv_baseline": hrv_baseline, "hrv_delta_ms": hrv_delta_ms},
+            "sleep": {"score": sleep_score, "hours": sleep_hours, "quality": sleep_quality, "goal_hours": sleep_goal, "sleep_need_hours": sleep_need_hours, "sleep_efficiency": sleep_efficiency, "sleep_consistency": sleep_consistency, "sleep_bank_hours": sleep_bank_hours, "nap_minutes": nap_minutes, "deep_min": deep_min, "rem_min": rem_min, "core_min": core_min, "awake_min": awake_min, "recommended_bedtime": peak_bedtime, "peak_bedtime": peak_bedtime, "perform_bedtime": perform_bedtime, "get_by_bedtime": get_by_bedtime},
             "energy_bank": {"score": energy_bank, "curve": energy_curve, "recharged_by_nap": nap_minutes >= 15},
-            "stress": {"score": stress_score, "zone": "low" if stress_score < 35 else ("moderate" if stress_score < 65 else "elevated"), "curve": stress_curve},
+            "stress": {"score": stress_score, "stress_3": stress_3, "zone": "low" if stress_score < 35 else ("moderate" if stress_score < 65 else "elevated"), "curve": stress_curve},
             "nutrition_score": {"food_quality": avg_fq, "glycemic_impact": overall_gi, "meals_count": len(meals), "water_glasses": water_glasses, "water_goal": water_goal, "glucose_curve": latest_glucose_curve},
+            "health_monitor": {"in_range_count": in_range_count, "total_vitals_count": len(hm_vitals), "skin_temp_delta_c": skin_temp_delta_c, "vitals": hm_vitals},
+            "vitality": {"pace_of_aging": pace_of_aging, "healthspan_years_delta": healthspan_years_delta},
         },
+        "regulator_meta": {"ai_mode": ai_mode, "background_active": REGULATOR_ACTIVE, "last_run_at": last_reg_run, "battery_pct": 94},
         "assigned_meal_plan": assigned_meal_plan,
         "assigned_fitness_plan": assigned_fitness_plan,
         "alerts_en": alerts_en,
@@ -1775,7 +1963,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
-            self._send_json({"status": "ok", "version": "3.0.0"})
+            self._send_json({"status": "ok", "version": "3.1.0", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
             return
 
         if path == "/api/presets":
@@ -1812,7 +2000,8 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 cards.append({
                     "id": mid,
                     "profile": st["profile"],
-                    "systems": {k: st["systems"][k] for k in ("strain", "recovery", "sleep", "energy_bank", "stress", "nutrition_score")},
+                    "systems": {k: st["systems"][k] for k in ("strain", "recovery", "sleep", "energy_bank", "stress", "nutrition_score", "health_monitor", "vitality")},
+                    "regulator_meta": st["regulator_meta"],
                     "vitals": st["vitals"]["latest"],
                     "assigned_meal_plan": st["assigned_meal_plan"],
                     "assigned_fitness_plan": st["assigned_fitness_plan"],
@@ -2046,6 +2235,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             """, (mid, tpl["id"], data.get("plan_name_en") or tpl["name_en"], data.get("plan_name_hi") or tpl["name_hi"], user["full_name"].split()[0], json.dumps(slots), note_en, note_hi))
             conn.commit()
             conn.close()
+            trigger_regulator(mid)
             self._send_json({"success": True})
             return
 
@@ -2064,6 +2254,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             """, (mid, tpl["id"], data.get("plan_name_en") or tpl["name_en"], data.get("plan_name_hi") or tpl["name_hi"], user["full_name"].split()[0], json.dumps(ex_ids), note_en, note_hi))
             conn.commit()
             conn.close()
+            trigger_regulator(mid)
             self._send_json({"success": True})
             return
 
@@ -2099,6 +2290,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                   json.dumps(notes_en), json.dumps(notes_hi), fq, gi, json.dumps(gc), slot.get("image", "/sample_foods/thali.jpg")))
             conn.commit()
             conn.close()
+            trigger_regulator(mid)
             self._send_json({"success": True})
             return
 
@@ -2130,6 +2322,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                   json.dumps(gc), data.get("image", "/sample_foods/thali.jpg")))
             conn.commit()
             conn.close()
+            trigger_regulator(mid)
             self._send_json({"success": True})
             return
 
@@ -2158,6 +2351,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                   float(data.get("calories_burned") or (ex["calories_burned"] if ex else 35))))
             conn.commit()
             conn.close()
+            trigger_regulator(mid)
             self._send_json({"success": True})
             return
 
@@ -2176,6 +2370,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                         (mid, today_str, json.dumps(hm), mid, today_str, mid, today_str))
             conn.commit()
             conn.close()
+            trigger_regulator(mid)
             self._send_json({"success": True, "water_glasses": nw})
             return
 
@@ -2194,6 +2389,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                         (mid, today_str, json.dumps(merged_h), int(data.get("mood", jr[1] if jr else 4)), int(data.get("joint_pain_level", jr[2] if jr else 2)), data.get("notes", "")))
             conn.commit()
             conn.close()
+            trigger_regulator(mid)
             self._send_json({"success": True, "habits": merged_h})
             return
 
@@ -2213,6 +2409,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             cur.execute("UPDATE family_members SET weight_kg = ?, last_sync_at = ? WHERE id = ?", (wt, _now_ts(), mid))
             conn.commit()
             conn.close()
+            trigger_regulator(mid)
             self._send_json({"success": True})
             return
 
@@ -2227,6 +2424,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             cur.execute("UPDATE family_members SET wearable_source = ?, last_sync_at = ? WHERE id = ?", (src, _now_ts(), mid))
             conn.commit()
             conn.close()
+            trigger_regulator(mid)
             self._send_json({"success": True, "source": src, "steps": new_steps, "hrv_ms": new_hrv, "resting_hr": new_rhr})
             return
 
@@ -2249,6 +2447,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             ))
             conn.commit()
             conn.close()
+            trigger_regulator(mid)
             self._send_json({"success": True})
             return
 
@@ -2265,8 +2464,9 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
 
 def run_server():
     init_db()
+    start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.0 live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.1 (WHOOP/Bevel Engine + Background Regulator) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 
