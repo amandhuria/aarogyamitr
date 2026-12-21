@@ -4,6 +4,7 @@ WORKDIR /app
 
 COPY server.py ./
 COPY phase_b.py ./
+COPY phase_c.py ./
 COPY public/ ./public/
 COPY config/ ./config/
 

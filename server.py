@@ -21,6 +21,7 @@ import urllib.request
 from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import phase_b
+import phase_c
 
 PORT = int(os.environ.get("PORT", "8080"))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1348,6 +1349,7 @@ def init_db():
         """, (demo_fam[0], hash_password("demo123")))
         conn.commit()
     phase_b.init_phase_b_db(conn, hash_password)
+    phase_c.init_phase_c_db(conn)
     conn.close()
 
 
@@ -2856,7 +2858,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
-            self._send_json({"status": "ok", "version": "3.6.0-phaseB", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
+            self._send_json({"status": "ok", "version": "3.7.0-phaseC", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
             return
 
         if path == "/robots.txt":
@@ -3239,6 +3241,9 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "redact_state": _redact_state_for_caregiver,
                 "business_config": BUSINESS_CONFIG,
             }
+            if phase_c.handle_get(self, conn, user, path, qs, pb_ctx):
+                conn.close()
+                return
             if phase_b.handle_get(self, conn, user, path, qs, pb_ctx):
                 conn.close()
                 return
@@ -3307,7 +3312,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         raw_bytes = raw.encode("utf-8")
         if path == "/api/billing/webhook":
             conn_wh = sqlite3.connect(DB_PATH)
-            phase_b.handle_webhook_post(self, conn_wh, path, raw_bytes, data, _write_audit, _record_event)
+            phase_b.handle_webhook_post(self, conn_wh, path, raw_bytes, data, _write_audit, _record_event, BUSINESS_CONFIG)
             conn_wh.close()
             return
 
@@ -3633,6 +3638,9 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             "redact_state": _redact_state_for_caregiver,
             "business_config": BUSINESS_CONFIG,
         }
+        if phase_c.handle_post(self, conn, user, path, data, pb_ctx):
+            conn.close()
+            return
         if phase_b.handle_post(self, conn, user, path, data, pb_ctx):
             conn.close()
             return
@@ -3642,6 +3650,12 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json({"error": "Caregiver role required"}, 403)
                 return
+            if _is_flag_enabled(conn, "billing"):
+                ok_lim, cur_cnt, max_p = phase_c.check_parent_limit(conn, user["family_id"])
+                if not ok_lim:
+                    conn.close()
+                    self._send_json({"error": f"Parent limit ({max_p}) reached for your current plan. Upgrade to Family or Care Circle to add another parent.", "entitlement_required": "max_parents"}, 403)
+                    return
             name = (data.get("name") or "Parent").strip()
             sex = "male" if data.get("sex") == "male" else "female"
             rel_en = data.get("relation_en") or ("Father" if sex == "male" else "Mother")
@@ -4085,6 +4099,30 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json({"error": "Rate limit reached. Please wait a few minutes.", "retry_after_seconds": max(u_retry, f_retry)}, 429)
                 return
+            if _is_flag_enabled(conn, "billing") and data.get("image_base64"):
+                quota = has_entitlement(conn, user["family_id"], "food_ai_per_month")
+                q_lim = int(quota) if quota is not None else 20
+                used = phase_c.get_food_ai_usage_month(conn, user["family_id"])
+                if used >= q_lim:
+                    conn.close()
+                    self._send_json({
+                        "quota_reached": True,
+                        "used": used,
+                        "quota": q_lim,
+                        "dish_name_en": "Monthly photo AI allowance reached",
+                        "dish_name_hi": "इस महीने की फ़ोटो AI सीमा पूरी हो गई",
+                        "glycemic_impact": "moderate",
+                        "food_quality_score": 0,
+                        "totals": {"calories": 0, "protein": 0, "carbs": 0, "fat": 0, "fiber": 0, "calcium": 0, "sodium": 0},
+                        "health_notes_en": [f"You have used {used} of {q_lim} photo AI checks this month. You can still type meals or tap Popular plates for free, or upgrade to Family for 300/month."],
+                        "health_notes_hi": [f"आपने इस महीने {q_lim} में से {used} फ़ोटो AI जांच उपयोग कर ली हैं। आप भोजन लिखकर या लोकप्रिय थाली से निःशुल्क दर्ज कर सकते हैं।"],
+                        "glucose_curve": [],
+                        "data_source": "manual",
+                        "disclaimer_en": DISCLAIMER_EN,
+                        "disclaimer_hi": DISCLAIMER_HI,
+                    })
+                    return
+                phase_c.record_food_ai_usage(conn, user["family_id"], mid, user["id"])
             res = analyze_food_input(data, profile)
             conn.close()
             self._send_json(res)
@@ -4306,7 +4344,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.6.0-phaseB (Spec 2 Phase B Pilot Delivery Core) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.7.0-phaseC (Spec 2 Phase C Subscriptions & Entitlements) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 

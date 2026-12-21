@@ -1011,7 +1011,7 @@ def handle_public_get(handler, conn, path):
     return False
 
 
-def handle_webhook_post(handler, conn, path, raw_bytes, data, write_audit_fn, record_event_fn):
+def handle_webhook_post(handler, conn, path, raw_bytes, data, write_audit_fn, record_event_fn, business_config=None):
     if path != "/api/billing/webhook":
         return False
     sig = handler.headers.get("X-Aarogya-Signature") or handler.headers.get("Stripe-Signature") or ""
@@ -1032,19 +1032,8 @@ def handle_webhook_post(handler, conn, path, raw_bytes, data, write_audit_fn, re
         "INSERT INTO billing_webhook_events (provider, event_id, event_type, raw_payload_json, processed_at) VALUES (?, ?, ?, ?, ?)",
         (data.get("provider") or "hosted_test", event_id, event_type, raw_bytes.decode("utf-8", errors="replace"), _utc_now_str()),
     )
-    if event_type in ("checkout.session.completed", "payment_intent.succeeded"):
-        obj = data.get("data", {}).get("object", {}) if isinstance(data.get("data"), dict) else data
-        oid = _safe_int(obj.get("order_id") or (obj.get("metadata") or {}).get("order_id"))
-        if oid:
-            ord_row = cur.execute("SELECT id, family_id, plan_key, status FROM billing_orders WHERE id = ?", (oid,)).fetchone()
-            if ord_row and ord_row[3] != "paid":
-                cur.execute("UPDATE billing_orders SET status = 'paid', paid_at = ?, provider_payment_intent = ? WHERE id = ?",
-                            (_utc_now_str(), str(obj.get("payment_intent") or event_id), oid))
-                if ord_row[2] == "program_90d":
-                    grant_program_entitlements(conn, ord_row[1], f"order:{oid}", days=90)
-                cur.execute("UPDATE families SET plan_key = ? WHERE id = ?", (ord_row[2], ord_row[1]))
-                write_audit_fn(conn, None, "billing_order_paid", "billing_order", oid, metadata={"plan_key": ord_row[2]})
-                record_event_fn(conn, "checkout_completed", {"plan_key": ord_row[2]}, None, "")
+    import phase_c
+    phase_c.handle_webhook_event(conn, event_type, event_id, data, business_config or {}, write_audit_fn, record_event_fn)
     conn.commit()
     handler._send_json({"success": True, "duplicate": False, "event_id": event_id})
     return True
@@ -1734,6 +1723,8 @@ def handle_post(handler, conn, user, path, data, ctx):
         if st == "completed":
             if pid:
                 cur.execute("UPDATE programs SET current_week = MIN(12, current_week + 1) WHERE id = ?", (pid,))
+            import phase_c
+            phase_c.on_first_call_completed(conn, fid, user, write_audit, record_event)
             record_event(conn, "weekly_call_completed", {"escalated": bool(data.get("escalate_to_clinician"))}, user, "")
         write_audit(conn, user, f"care_call_{st}", "care_call", cid, metadata={"escalate": bool(data.get("escalate_to_clinician"))})
         conn.commit()
