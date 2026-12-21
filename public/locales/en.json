@@ -407,5 +407,10 @@
   "pc.redeem": "Apply code",
   "pc.invoices_title": "Invoices and receipts",
   "pc.no_invoices": "No invoices yet.",
-  "pc.receipt": "Receipt"
+  "pc.receipt": "Receipt",
+  "pd.wa_title": "WhatsApp care channel",
+  "pd.wa_sub": "Parents can confirm medicines, log meals by photo, and reply to check-ins on WhatsApp. They must reply YES to opt in and can send STOP anytime.",
+  "pd.wa_phone": "Parent WhatsApp number (with country code)",
+  "pd.wa_send_optin": "Record opt-in and send welcome",
+  "pd.not_set": "Not connected"
 }
