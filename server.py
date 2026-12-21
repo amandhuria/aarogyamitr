@@ -248,14 +248,14 @@ def make_invite_code(family_name=None):
 # ==============================================================================
 
 HABIT_CATALOG = [
-    {"id": "morning_sunlight", "name_en": "Morning Sunlight (15m)", "name_hi": "सुबह की धूप (15 मिनट)", "icon": "☀️", "good": True},
-    {"id": "medicines_on_time", "name_en": "Medicines on Time", "name_hi": "समय पर दवाइयां", "icon": "💊", "good": True},
-    {"id": "hydration_goal", "name_en": "8+ Glasses Water", "name_hi": "8+ गिलास पानी", "icon": "💧", "good": True},
-    {"id": "pranayama", "name_en": "Pranayama / Breathing", "name_hi": "प्राणायाम / श्वास अभ्यास", "icon": "🌬️", "good": True},
-    {"id": "afternoon_nap", "name_en": "Afternoon Rest / Nap", "name_hi": "दोपहर का आराम / झपकी", "icon": "🛋️", "good": True},
-    {"id": "warm_haldi_milk", "name_en": "Warm Haldi Milk", "name_hi": "गर्म हल्दी दूध", "icon": "🥛", "good": True},
-    {"id": "late_dinner", "name_en": "Late Dinner (After 8:30 PM)", "name_hi": "देर से रात्रिभोज (8:30 बाद)", "icon": "🌙", "good": False},
-    {"id": "high_salt_snack", "name_en": "High-Salt / Fried Snack", "name_hi": "नमकीन / तला हुआ नाश्ता", "icon": "🥨", "good": False},
+    {"id": "morning_sunlight", "name_en": "Morning Sunlight (15m)", "name_hi": "सुबह की धूप (15 मिनट)", "icon": "sun", "good": True},
+    {"id": "medicines_on_time", "name_en": "Medicines on Time", "name_hi": "समय पर दवाइयाँ", "icon": "pill", "good": True},
+    {"id": "hydration_goal", "name_en": "8+ Glasses Water", "name_hi": "8+ गिलास पानी", "icon": "droplet", "good": True},
+    {"id": "pranayama", "name_en": "Pranayama / Breathing", "name_hi": "प्राणायाम / श्वास अभ्यास", "icon": "wind", "good": True},
+    {"id": "afternoon_nap", "name_en": "Afternoon Rest / Nap", "name_hi": "दोपहर का आराम / झपकी", "icon": "moon", "good": True},
+    {"id": "warm_haldi_milk", "name_en": "Warm Haldi Milk", "name_hi": "गर्म हल्दी दूध", "icon": "cup", "good": True},
+    {"id": "late_dinner", "name_en": "Late Dinner (After 8:30 PM)", "name_hi": "देर से रात्रिभोज (8:30 बाद)", "icon": "clock", "good": False},
+    {"id": "high_salt_snack", "name_en": "High-Salt / Fried Snack", "name_hi": "नमकीन / तला हुआ नाश्ता", "icon": "alert-triangle", "good": False},
 ]
 
 INDIAN_FOOD_PRESETS = [
@@ -2419,8 +2419,10 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("Permissions-Policy", "geolocation=(), payment=()")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-            "script-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'",
+            "default-src 'self'; img-src 'self' data: blob:; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "script-src 'self' 'unsafe-inline'; connect-src 'self'; "
+            "font-src 'self' data: https://fonts.gstatic.com; frame-ancestors 'none'",
         )
         if clean_path == "/sw.js":
             self.send_header("Service-Worker-Allowed", "/")
@@ -2468,7 +2470,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
-            self._send_json({"status": "ok", "version": "3.2.0-phase1", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
+            self._send_json({"status": "ok", "version": "3.3.0-phase2", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
             return
 
         if path == "/privacy":
