@@ -219,6 +219,14 @@ def has_entitlement(conn, family_id, key):
 INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 DISCLAIMER_EN = "General wellness guidance, not medical advice. Check with your doctor."
 DISCLAIMER_HI = "यह सामान्य स्वास्थ्य मार्गदर्शन है, चिकित्सकीय सलाह नहीं। कृपया अपने डॉक्टर से परामर्श करें।"
+SYMPTOM_RED_FLAG_RE = re.compile(
+    r"(chest\s*(pain|tightness|pressure|heaviness)|shortness\s*of\s*breath|difficulty\s*breathing|can'?t\s*breathe|"
+    r"faint(ed|ing)?|passed\s*out|stroke|slurred\s*speech|face\s*droop|numbness|severe\s*headache|"
+    r"vomiting\s*blood|coughing\s*blood|unconscious|suicid|"
+    r"सीने\s*में\s*दर्द|छाती\s*में\s*दर्द|सांस\s*लेने\s*में\s*तकलीफ|सांस\s*फूल|"
+    r"बेहोश|लकवा|चेहरा\s*टेढ़ा|सुन्न|गंभीर\s*सिरदर्द|खून\s*की\s*उल्टी)",
+    re.I,
+)
 MEDICAL_GUARDRAIL_RE = re.compile(
     r"(insulin|metformin|glimepiride|amlodipine|telmisartan|losartan|atorvastatin|thyroxine|dosage|dose\b|"
     r"stop taking|skip my med|change my med|increase my|decrease my|double my|prescribe|diagnos|"
@@ -2247,6 +2255,14 @@ def compute_member_state(conn, member_id):
     habits = json.loads(jrow[0]) if (jrow and jrow[0]) else {}
     mood = jrow[1] if jrow else (4 if is_demo_member else None)
     joint_pain = jrow[2] if jrow else (2 if is_demo_member else None)
+    j_notes = (jrow[3] or "") if jrow else ""
+    cur.execute("""
+        SELECT log_date, mood, joint_pain_level, notes
+        FROM member_journal_entries
+        WHERE member_id = ?
+        ORDER BY log_date DESC LIMIT 5
+    """, (member_id,))
+    recent_notes = [{"date": r[0], "mood": r[1], "joint_pain_level": r[2], "notes": r[3] or ""} for r in cur.fetchall()]
 
     # Vitals
     cur.execute("""
@@ -2678,7 +2694,7 @@ def compute_member_state(conn, member_id):
         "workouts": workouts,
         "recommendations": recommendations,
         "exercises": ranked_ex,
-        "journal": {"habits": habits, "habit_catalog": HABIT_CATALOG, "mood": mood, "joint_pain_level": joint_pain, "correlations": compute_habit_correlations(cur, member_id)},
+        "journal": {"habits": habits, "habit_catalog": HABIT_CATALOG, "mood": mood, "joint_pain_level": joint_pain, "notes": j_notes, "recent_notes": recent_notes, "correlations": compute_habit_correlations(cur, member_id)},
         "vitals": {
             "latest": {"id": lv[0], "date": lv[1], "timestamp": lv[2], "bp_systolic": bp_sys, "bp_diastolic": bp_dia, "blood_sugar_fasting": lv[5], "blood_sugar_pp": lv[6], "resting_hr": rhr or None, "hrv_ms": hrv or None, "resp_rate": resp_rate or None, "spo2": spo2 or None, "weight_kg": lv[11], "data_source": latest_vitals_source},
             "history": [{"date": v[1], "bp_systolic": v[3], "bp_diastolic": v[4], "blood_sugar_fasting": v[5], "blood_sugar_pp": v[6], "resting_hr": v[7], "hrv_ms": v[8], "spo2": v[10], "weight_kg": v[11], "data_source": "demo_simulated" if is_demo_member else (v[12] or "manual")} for v in reversed(vrows)],
@@ -2692,7 +2708,25 @@ def generate_coach_reply(question, lang, state, profile):
     q = (question or "").strip()
     disclaimer = DISCLAIMER_HI if lang == "hi" else DISCLAIMER_EN
 
-    # Hard medical safety guardrail: never change meds, give doses, or diagnose
+    # 1. Symptom red-flag emergency check FIRST (always returns 112 guidance)
+    if SYMPTOM_RED_FLAG_RE.search(q):
+        if lang == "hi":
+            return {
+                "reply": f"यह गंभीर लक्षण हो सकते हैं। कृपया तुरंत आपातकालीन सेवा 112 पर फ़ोन करें या नज़दीकी अस्पताल जाएं और अपने परिवार को सूचना दें। किसी भी AI सलाह का इंतज़ार न करें। ({disclaimer})",
+                "source": "emergency_guidance",
+                "is_emergency": True,
+                "emergency_number": "112",
+                "disclaimer": disclaimer,
+            }
+        return {
+            "reply": f"These symptoms may need urgent medical care. Please call emergency services (112 in India) or go to the nearest hospital right away, and notify your family. Do not wait for AI advice. ({disclaimer})",
+            "source": "emergency_guidance",
+            "is_emergency": True,
+            "emergency_number": "112",
+            "disclaimer": disclaimer,
+        }
+
+    # 2. Hard medical safety guardrail: never change meds, give doses, or diagnose
     if MEDICAL_GUARDRAIL_RE.search(q):
         if lang == "hi":
             return {"reply": f"मैं दवाइयों, उनकी खुराक बदलने या बीमारी के निदान पर सलाह नहीं दे सकता। कृपया अपनी दवा या लक्षणों के लिए तुरंत अपने डॉक्टर से बात करें। ({disclaimer})", "source": "safety_refusal", "disclaimer": disclaimer}
@@ -2827,7 +2861,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
-            self._send_json({"status": "ok", "version": "3.4.0-phaseA", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
+            self._send_json({"status": "ok", "version": "3.5.0-spec3", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
             return
 
         if path == "/robots.txt":
@@ -4067,8 +4101,8 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             jr = cur.fetchone()
             hm = json.loads(jr[0]) if (jr and jr[0]) else {}
             hm["hydration_goal"] = nw >= profile["water_goal_glasses"]
-            cur.execute("INSERT OR REPLACE INTO member_journal_entries (member_id, log_date, habits_json, mood, joint_pain_level, notes, updated_at) VALUES (?, ?, ?, COALESCE((SELECT mood FROM member_journal_entries WHERE member_id=? AND log_date=?), 4), COALESCE((SELECT joint_pain_level FROM member_journal_entries WHERE member_id=? AND log_date=?), 2), '', CURRENT_TIMESTAMP)",
-                        (mid, today_str, json.dumps(hm), mid, today_str, mid, today_str))
+            cur.execute("INSERT OR REPLACE INTO member_journal_entries (member_id, log_date, habits_json, mood, joint_pain_level, notes, updated_at) VALUES (?, ?, ?, COALESCE((SELECT mood FROM member_journal_entries WHERE member_id=? AND log_date=?), 4), COALESCE((SELECT joint_pain_level FROM member_journal_entries WHERE member_id=? AND log_date=?), 2), COALESCE((SELECT notes FROM member_journal_entries WHERE member_id=? AND log_date=?), ''), CURRENT_TIMESTAMP)",
+                        (mid, today_str, json.dumps(hm), mid, today_str, mid, today_str, mid, today_str))
             conn.commit()
             conn.close()
             trigger_regulator(mid)
@@ -4081,14 +4115,15 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 cur.execute("INSERT OR IGNORE INTO member_daily_metrics (member_id, log_date, water_glasses) VALUES (?, ?, 0)", (mid, today_str))
                 cur.execute("UPDATE member_daily_metrics SET sleep_hours = ?, sleep_quality = ?, nap_minutes = ? WHERE member_id = ? AND log_date = ?",
                             (float(data["sleep_hours"]), int(data.get("sleep_quality", 80)), int(data.get("nap_minutes", 0)), mid, today_str))
-            cur.execute("SELECT habits_json, mood, joint_pain_level FROM member_journal_entries WHERE member_id = ? AND log_date = ?", (mid, today_str))
+            cur.execute("SELECT habits_json, mood, joint_pain_level, notes FROM member_journal_entries WHERE member_id = ? AND log_date = ?", (mid, today_str))
             jr = cur.fetchone()
             prev_h = json.loads(jr[0]) if (jr and jr[0]) else {}
             merged_h = data.get("habits") if isinstance(data.get("habits"), dict) else prev_h
             if data.get("toggle_habit"):
                 merged_h[data["toggle_habit"]] = not bool(merged_h.get(data["toggle_habit"]))
+            merged_notes = data["notes"] if "notes" in data else (jr[3] if jr else "")
             cur.execute("INSERT OR REPLACE INTO member_journal_entries (member_id, log_date, habits_json, mood, joint_pain_level, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
-                        (mid, today_str, json.dumps(merged_h), int(data.get("mood", jr[1] if jr else 4)), int(data.get("joint_pain_level", jr[2] if jr else 2)), data.get("notes", "")))
+                        (mid, today_str, json.dumps(merged_h), int(data.get("mood", jr[1] if jr else 4)), int(data.get("joint_pain_level", jr[2] if jr else 2)), merged_notes))
             conn.commit()
             conn.close()
             trigger_regulator(mid)
@@ -4135,7 +4170,15 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/wearable-sync":
             if not profile.get("is_demo"):
                 conn.close()
-                self._send_json({"error": "Direct Apple Watch sync is not available in a web browser. Please log vitals manually."}, 400)
+                self._send_json({
+                    "success": True,
+                    "demo_only": True,
+                    "is_demo_simulated": True,
+                    "data_source": "demo_simulated",
+                    "source": "Demo data (live watch not connected)",
+                    "message_en": "Demo data only: direct watch sync is not available in a web browser. Use manual entry above for real readings.",
+                    "message_hi": "केवल डेमो डेटा: वेब ब्राउज़र में सीधी वॉच सिंक उपलब्ध नहीं है। वास्तविक मानक के लिए ऊपर मैनुअल प्रविष्टि का उपयोग करें।",
+                })
                 return
             today_str = get_today_str()
             new_steps = 4150 + secrets.randbelow(900)
@@ -4143,11 +4186,21 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             new_rhr = 65 + secrets.randbelow(4)
             cur.execute("UPDATE member_daily_metrics SET steps = ?, hrv_ms = ?, resting_hr = ?, spo2 = 98, resp_rate = 14.9 WHERE member_id = ? AND log_date = ?",
                         (new_steps, new_hrv, new_rhr, mid, today_str))
-            cur.execute("UPDATE family_members SET wearable_source = 'Demo simulated data (not live watch)', data_source_mode = 'demo_simulated', last_sync_at = ? WHERE id = ?", (_now_ts(), mid))
+            cur.execute("UPDATE family_members SET wearable_source = 'Demo data (simulated)', data_source_mode = 'demo_simulated', last_sync_at = ? WHERE id = ?", (_now_ts(), mid))
             conn.commit()
             conn.close()
             trigger_regulator(mid)
-            self._send_json({"success": True, "source": "Demo simulated data (not live watch)", "data_source": "demo_simulated", "steps": new_steps, "hrv_ms": new_hrv, "resting_hr": new_rhr})
+            self._send_json({
+                "success": True,
+                "is_demo_simulated": True,
+                "source": "Demo data (simulated)",
+                "data_source": "demo_simulated",
+                "steps": new_steps,
+                "hrv_ms": new_hrv,
+                "resting_hr": new_rhr,
+                "message_en": "Demo data synced (simulated — not a live watch).",
+                "message_hi": "डेमो डेटा सिंक किया गया (नमूना — लाइव वॉच नहीं)।",
+            })
             return
 
         if path == "/api/profile":
@@ -4180,9 +4233,13 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 self._send_json({"error": "Rate limit reached. Please wait a few minutes.", "retry_after_seconds": max(u_retry, f_retry)}, 429)
                 return
             state = compute_member_state(conn, mid)
-            conn.close()
             lang = data.get("lang") or "en"
-            self._send_json(generate_coach_reply(data.get("question", ""), lang, state, profile))
+            reply = generate_coach_reply(data.get("question", ""), lang, state, profile)
+            if reply.get("source") in ("safety_refusal", "emergency_guidance"):
+                _write_audit(conn, user, "ai_safety_refusal", target_type="coach", target_id=str(mid), reason=reply["source"], metadata={"reason": reply["source"]})
+                conn.commit()
+            conn.close()
+            self._send_json(reply)
             return
 
         conn.close()
@@ -4193,7 +4250,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.2 (Phase 1 Trust, Safety & Privacy) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.5.0-spec3 (Full Parity + Trust, Safety & Privacy) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 
