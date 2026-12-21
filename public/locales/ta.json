@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "status": "needs_review",
+    "label": "தமிழ்",
+    "font": "Mukta Malar",
+    "note": "Machine-translated placeholder — do not expose until reviewed by a native speaker."
+  },
+  "greeting": "வணக்கம், {name}",
+  "ring.progress": "{total} இல் {n} முடிந்தது",
+  "task.medicines": "மருந்துகள்",
+  "task.meals": "உணவு",
+  "task.exercise": "உடற்பயிற்சி",
+  "task.checkin": "இன்று நான் எப்படி உள்ளேன்?",
+  "action.taken": "எடுத்துக்கொண்டேன்",
+  "action.photo": "உணவு புகைப்படம் எடுக்கவும்",
+  "action.help": "எனக்கு உதவி வேண்டும்",
+  "status.good": "நல்ல நாள்",
+  "status.watch": "இன்று ஓய்வெடுங்கள்",
+  "status.urgent": "தயவுசெய்து மருத்துவரை அழைக்கவும்"
+}

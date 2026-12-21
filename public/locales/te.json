@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "status": "needs_review",
+    "label": "తెలుగు",
+    "font": "Noto Sans Telugu",
+    "note": "Machine-translated placeholder — do not expose until reviewed by a native speaker."
+  },
+  "greeting": "నమస్కారం, {name} గారు",
+  "ring.progress": "{total} లో {n} పూర్తయింది",
+  "task.medicines": "మందులు",
+  "task.meals": "భోజనం",
+  "task.exercise": "వ్యాయామం",
+  "task.checkin": "ఈరోజు నేను ఎలా ఉన్నాను?",
+  "action.taken": "తీసుకున్నాను",
+  "action.photo": "ప్లేట్ ఫోటో తీయండి",
+  "action.help": "నాకు సహాయం కావాలి",
+  "status.good": "మంచి రోజు",
+  "status.watch": "ఈరోజు విశ్రాంతి తీసుకోండి",
+  "status.urgent": "దయచేసి డాక్టర్‌కు కాల్ చేయండి"
+}

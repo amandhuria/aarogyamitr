@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "status": "needs_review",
+    "label": "ಕನ್ನಡ",
+    "font": "Noto Sans Kannada",
+    "note": "Machine-translated placeholder — do not expose until reviewed by a native speaker."
+  },
+  "greeting": "ನಮಸ್ಕಾರ, {name} ಅವರೆ",
+  "ring.progress": "{total} ರಲ್ಲಿ {n} ಪೂರ್ಣ",
+  "task.medicines": "ಔಷಧಿಗಳು",
+  "task.meals": "ಆಹಾರ",
+  "task.exercise": "ವ್ಯಾಯಾಮ",
+  "task.checkin": "ಇಂದು ನಾನು ಹೇಗಿದ್ದೇನೆ?",
+  "action.taken": "ತೆಗೆದುಕೊಂಡೆ",
+  "action.photo": "ಊಟದ ಫೋಟೋ ತೆಗೆಯಿರಿ",
+  "action.help": "ನನಗೆ ಸಹಾಯ ಬೇಕು",
+  "status.good": "ಒಳ್ಳೆಯ ದಿನ",
+  "status.watch": "ಇಂದು ವಿಶ್ರಾಂತಿ ಪಡೆಯಿರಿ",
+  "status.urgent": "ದಯವಿಟ್ಟು ವೈದ್ಯರಿಗೆ ಕರೆ ಮಾಡಿ"
+}

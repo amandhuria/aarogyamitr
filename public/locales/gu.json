@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "status": "needs_review",
+    "label": "ગુજરાતી",
+    "font": "Mukta Vaani",
+    "note": "Machine-translated placeholder — do not expose until reviewed by a native speaker."
+  },
+  "greeting": "નમસ્તે, {name} જી",
+  "ring.progress": "{total} માંથી {n} પૂર્ણ",
+  "task.medicines": "દવાઓ",
+  "task.meals": "જમવાનું",
+  "task.exercise": "કસરત",
+  "task.checkin": "આજે હું કેવો છું?",
+  "action.taken": "દવા લઈ લીધી",
+  "action.photo": "થાળીનો ફોટો લો",
+  "action.help": "મને મદદ જોઈએ છે",
+  "status.good": "સારો દિવસ",
+  "status.watch": "આજે આરામ કરો",
+  "status.urgent": "કૃપા કરીને ડૉક્ટરને ફોન કરો"
+}

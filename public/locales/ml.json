@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "status": "needs_review",
+    "label": "മലയാളം",
+    "font": "Noto Sans Malayalam",
+    "note": "Machine-translated placeholder — do not expose until reviewed by a native speaker."
+  },
+  "greeting": "നമസ്കാരം, {name}",
+  "ring.progress": "{total}-ൽ {n} കഴിഞ്ഞു",
+  "task.medicines": "മരുന്നുകൾ",
+  "task.meals": "ഭക്ഷണം",
+  "task.exercise": "വ്യായാമം",
+  "task.checkin": "ഇന്ന് ഞാൻ എങ്ങനെയാണ്?",
+  "action.taken": "ഞാൻ കഴിച്ചു",
+  "action.photo": "ഭക്ഷണത്തിന്റെ ഫോട്ടോ എടുക്കുക",
+  "action.help": "എനിക്ക് സഹായം വേണം",
+  "status.good": "നല്ല ദിവസം",
+  "status.watch": "ഇന്ന് വിശ്രമിക്കുക",
+  "status.urgent": "ദയവായി ഡോക്ടറെ വിളിക്കുക"
+}

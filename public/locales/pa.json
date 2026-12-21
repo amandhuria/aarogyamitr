@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "status": "needs_review",
+    "label": "ਪੰਜਾਬੀ",
+    "font": "Mukta Mahee",
+    "note": "Machine-translated placeholder — do not expose until reviewed by a native speaker."
+  },
+  "greeting": "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ, {name} ਜੀ",
+  "ring.progress": "{total} ਵਿੱਚੋਂ {n} ਹੋ ਗਏ",
+  "task.medicines": "ਦਵਾਈਆਂ",
+  "task.meals": "ਖਾਣਾ",
+  "task.exercise": "ਕਸਰਤ",
+  "task.checkin": "ਅੱਜ ਮੈਂ ਕਿਵੇਂ ਹਾਂ?",
+  "action.taken": "ਦਵਾਈ ਲੈ ਲਈ",
+  "action.photo": "ਥਾਲੀ ਦੀ ਫੋਟੋ ਖਿੱਚੋ",
+  "action.help": "ਮੈਨੂੰ ਮਦਦ ਚਾਹੀਦੀ ਹੈ",
+  "status.good": "ਵਧੀਆ ਦਿਨ",
+  "status.watch": "ਅੱਜ ਆਰਾਮ ਕਰੋ",
+  "status.urgent": "ਕਿਰਪਾ ਕਰਕੇ ਡਾਕਟਰ ਨੂੰ ਫੋਨ ਕਰੋ"
+}

@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "status": "needs_review",
+    "label": "मराठी",
+    "font": "Mukta",
+    "note": "Machine-translated placeholder — do not expose until reviewed by a native speaker."
+  },
+  "greeting": "नमस्कार, {name} जी",
+  "ring.progress": "{total} पैकी {n} पूर्ण",
+  "task.medicines": "औषधे",
+  "task.meals": "जेवण",
+  "task.exercise": "व्यायाम",
+  "task.checkin": "आज मला कसे वाटत आहे?",
+  "action.taken": "मी घेतले",
+  "action.photo": "ताटाचा फोटो काढा",
+  "action.help": "मला मदत हवी आहे",
+  "status.good": "चांगला दिवस",
+  "status.watch": "आज आराम करा",
+  "status.urgent": "कृपया डॉक्टरांना फोन करा"
+}

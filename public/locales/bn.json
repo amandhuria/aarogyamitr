@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "status": "needs_review",
+    "label": "বাংলা",
+    "font": "Noto Sans Bengali",
+    "note": "Machine-translated placeholder — do not expose until reviewed by a native speaker."
+  },
+  "greeting": "নমস্কার, {name}",
+  "ring.progress": "{total} টির মধ্যে {n} টি সম্পন্ন",
+  "task.medicines": "ওষুধ",
+  "task.meals": "খাবার",
+  "task.exercise": "ব্যায়াম",
+  "task.checkin": "আজ আমি কেমন আছি?",
+  "action.taken": "ওষুধ খেয়েছি",
+  "action.photo": "খাবারের ছবি তুলুন",
+  "action.help": "আমার সাহায্য দরকার",
+  "status.good": "ভালো দিন",
+  "status.watch": "আজ বিশ্রাম নিন",
+  "status.urgent": "দয়া করে ডাক্তারকে ফোন করুন"
+}
