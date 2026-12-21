@@ -59,6 +59,7 @@
         <button class="cg-rail-btn" data-cp-nav="family" onclick="switchCpTab('family')" type="button"><span data-icon="heart" data-icon-size="20"></span><span>Family view</span></button>
         <button class="cg-rail-btn" data-cp-nav="calls" onclick="switchCpTab('calls')" type="button"><span data-icon="phone" data-icon-size="20"></span><span>Call workflow</span></button>
         <button class="cg-rail-btn" data-cp-nav="labs" onclick="switchCpTab('labs')" type="button"><span data-icon="file-text" data-icon-size="20"></span><span>Lab verify</span></button>
+        <button class="cg-rail-btn" data-cp-nav="whatsapp" onclick="switchCpTab('whatsapp');loadCpWa()" type="button"><span data-icon="message-circle" data-icon-size="20"></span><span>WhatsApp</span></button>
         <button class="cg-rail-btn" data-cp-nav="tasks" onclick="switchCpTab('tasks')" type="button"><span data-icon="clipboard" data-icon-size="20"></span><span>Tasks &amp; handover</span></button>
         <div class="cg-rail-footer">
           <a class="btn-link" href="/admin">Admin console</a>
@@ -124,6 +125,47 @@
           <div id="cp-labs-list" class="stack"></div>
         </section>
 
+        <!-- Tab 4b: WhatsApp Messaging & Sandbox -->
+        <section id="cp-tab-whatsapp" class="cg-pane">
+          <div class="row-between wrap">
+            <h1 class="page-title">WhatsApp messaging</h1>
+            <button class="btn btn-secondary" onclick="loadCpWa()" type="button"><span data-icon="refresh" data-icon-size="18"></span><span>Refresh</span></button>
+          </div>
+          <div id="cp-wa-status-bar" class="card stack-sm"></div>
+          <div class="card stack-sm">
+            <h2 class="card-title">Send utility template</h2>
+            <form class="stack-sm" onsubmit="cpSendWaTemplate(event)">
+              <div class="grid-2">
+                <div class="field"><label for="cp-wa-tpl">Template</label><select id="cp-wa-tpl" class="input"></select></div>
+                <div class="field"><label for="cp-wa-lang">Language</label><select id="cp-wa-lang" class="input"><option value="en">English</option><option value="hi">Hindi</option></select></div>
+              </div>
+              <label class="check-row" for="cp-wa-outage"><input id="cp-wa-outage" type="checkbox"><span>Simulate WhatsApp outage (test SMS fallback on urgent templates)</span></label>
+              <button class="btn btn-primary" type="submit">Send template</button>
+            </form>
+          </div>
+          <div class="card stack-sm">
+            <div class="row-between wrap"><h2 class="card-title">Conversation thread</h2><button class="btn btn-secondary" id="cp-wa-resume-btn" onclick="cpResumeAi()" type="button" style="display:none;">Resume AI</button></div>
+            <div id="cp-wa-msgs" class="list-group"></div>
+            <form class="inline-form" onsubmit="cpSendWaReply(event)">
+              <label for="cp-wa-reply" class="sr-only">Care Partner reply</label>
+              <input id="cp-wa-reply" class="input" placeholder="Reply as Care Partner (pauses AI on this thread)" required>
+              <button class="btn btn-primary" type="submit">Send reply</button>
+            </form>
+          </div>
+          <div class="card stack-sm">
+            <h2 class="card-title">Sandbox event simulator</h2>
+            <div class="row-gap wrap">
+              <button class="btn btn-secondary" onclick="cpWaSim('text','YES')" type="button">Parent: YES</button>
+              <button class="btn btn-secondary" onclick="cpWaSim('button','Good')" type="button">Check-in: Good</button>
+              <button class="btn btn-secondary" onclick="cpWaSim('button','Taken')" type="button">Dose: Taken</button>
+              <button class="btn btn-secondary" onclick="cpWaSim('image','Home Style Thali')" type="button">Meal photo</button>
+              <button class="btn btn-secondary" onclick="cpWaSim('audio','I ate 2 rotis for lunch')" type="button">Voice note</button>
+              <button class="btn btn-danger" onclick="cpWaSim('text','I have severe chest pain')" type="button">Emergency keyword</button>
+              <button class="btn btn-secondary" onclick="cpWaSim('text','STOP')" type="button">Parent: STOP</button>
+            </div>
+          </div>
+        </section>
+
         <!-- Tab 5: Tasks & Handover -->
         <section id="cp-tab-tasks" class="cg-pane">
           <h1 class="page-title">Tasks and handover</h1>
@@ -148,12 +190,13 @@
       </main>
     </div>
 
-    <nav class="bottom-nav five cg-bottom-nav" aria-label="Care Partner navigation">
-      <button class="nav-btn active" data-cp-nav="queue" onclick="switchCpTab('queue')" type="button"><span data-icon="users" data-icon-size="22"></span><span>Queue</span></button>
-      <button class="nav-btn" data-cp-nav="family" onclick="switchCpTab('family')" type="button"><span data-icon="heart" data-icon-size="22"></span><span>Family</span></button>
-      <button class="nav-btn" data-cp-nav="calls" onclick="switchCpTab('calls')" type="button"><span data-icon="phone" data-icon-size="22"></span><span>Calls</span></button>
-      <button class="nav-btn" data-cp-nav="labs" onclick="switchCpTab('labs')" type="button"><span data-icon="file-text" data-icon-size="22"></span><span>Labs</span></button>
-      <button class="nav-btn" data-cp-nav="tasks" onclick="switchCpTab('tasks')" type="button"><span data-icon="clipboard" data-icon-size="22"></span><span>Tasks</span></button>
+    <nav class="bottom-nav cg-bottom-nav" aria-label="Care Partner navigation" style="grid-template-columns:repeat(6,1fr);">
+      <button class="nav-btn active" data-cp-nav="queue" onclick="switchCpTab('queue')" type="button"><span data-icon="users" data-icon-size="20"></span><span>Queue</span></button>
+      <button class="nav-btn" data-cp-nav="family" onclick="switchCpTab('family')" type="button"><span data-icon="heart" data-icon-size="20"></span><span>Family</span></button>
+      <button class="nav-btn" data-cp-nav="calls" onclick="switchCpTab('calls')" type="button"><span data-icon="phone" data-icon-size="20"></span><span>Calls</span></button>
+      <button class="nav-btn" data-cp-nav="labs" onclick="switchCpTab('labs')" type="button"><span data-icon="file-text" data-icon-size="20"></span><span>Labs</span></button>
+      <button class="nav-btn" data-cp-nav="whatsapp" onclick="switchCpTab('whatsapp');loadCpWa()" type="button"><span data-icon="message-circle" data-icon-size="20"></span><span>WA</span></button>
+      <button class="nav-btn" data-cp-nav="tasks" onclick="switchCpTab('tasks')" type="button"><span data-icon="clipboard" data-icon-size="20"></span><span>Tasks</span></button>
     </nav>
   </div>
 

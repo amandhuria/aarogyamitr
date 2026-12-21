@@ -261,3 +261,92 @@ document.addEventListener("DOMContentLoaded", () => {
   if (cpToken) loadCpQueue();
   else showCpShell(false, false);
 });
+
+// ---------- WhatsApp Tab (Spec 2 Phase D) ----------
+let cpWaThreadId = null;
+
+async function loadCpWa() {
+  const bar = document.getElementById("cp-wa-status-bar");
+  const sel = document.getElementById("cp-wa-tpl");
+  const msgsEl = document.getElementById("cp-wa-msgs");
+  try {
+    const [tRes, thRes] = await Promise.all([
+      cpFetch("/api/whatsapp/templates"),
+      cpFetch("/api/whatsapp/threads"),
+    ]);
+    sel.innerHTML = (tRes.templates || []).map((t) => `<option value="${cpEsc(t.key)}">${cpEsc(t.key)}${t.urgent ? " (urgent)" : ""}</option>`).join("");
+    const ths = thRes.threads || [];
+    const curFamId = cpActiveFamily ? cpActiveFamily.family_id : null;
+    const th = ths.find((x) => x.family_id === curFamId) || ths[0];
+    if (!th) {
+      cpWaThreadId = null;
+      bar.innerHTML = `<p class="muted-txt">No WhatsApp thread yet. Click "Parent: YES" in the simulator below or record opt-in in Caregiver Settings.</p>`;
+      msgsEl.innerHTML = "";
+      return;
+    }
+    cpWaThreadId = th.id;
+    bar.innerHTML = `<div class="row-between wrap"><strong>${cpEsc(th.member_name)} (${cpEsc(th.phone_e164)})</strong><span class="badge ${th.ai_paused ? "badge-watch" : "badge-good"}">${th.ai_paused ? "Human takeover (AI paused)" : "AI active"}</span></div>`;
+    document.getElementById("cp-wa-resume-btn").style.display = th.ai_paused ? "inline-flex" : "none";
+    const mRes = await cpFetch(`/api/whatsapp/threads/${th.id}/messages`);
+    msgsEl.innerHTML = (mRes.messages || []).map((m) => `
+      <div class="list-row" style="flex-direction:column;align-items:flex-start;gap:0.2rem;">
+        <div class="row-gap wrap"><span class="badge ${m.direction === "inbound" ? "badge-neutral" : (m.status === "fallback_sms" ? "badge-watch" : (m.status === "failed" ? "badge-urgent" : "badge-neem"))}">${cpEsc(m.direction)} · ${cpEsc(m.channel)} · ${cpEsc(m.status)}</span><span class="meta-txt">${m.estimated_cost_inr > 0 ? `₹${m.estimated_cost_inr}` : "₹0"}</span></div>
+        <div>${cpEsc(m.body_text)}</div>
+      </div>`).join("") || `<p class="muted-txt">No messages yet.</p>`;
+  } catch (err) {
+    bar.innerHTML = `<p class="muted-txt">${cpEsc(err.message)}</p>`;
+  }
+}
+
+async function cpSendWaTemplate(e) {
+  e.preventDefault();
+  const mid = cpActiveFamily && cpActiveFamily.members && cpActiveFamily.members[0] ? cpActiveFamily.members[0].id : null;
+  if (!mid) return;
+  try {
+    const res = await cpFetch("/api/whatsapp/send-template", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        member_id: mid,
+        template_key: document.getElementById("cp-wa-tpl").value,
+        lang: document.getElementById("cp-wa-lang").value,
+        simulate_outage: document.getElementById("cp-wa-outage").checked,
+        variables: { name: "Rohan", time: "5:00 PM" },
+      }),
+    });
+    cpToast(res.status === "fallback_sms" ? "WhatsApp failed — sent via SMS fallback" : `Sent (${res.status})`);
+    await loadCpWa();
+  } catch (err) { cpToast(err.message); }
+}
+
+async function cpSendWaReply(e) {
+  e.preventDefault();
+  if (!cpWaThreadId) { cpToast("Start a thread first"); return; }
+  const txt = document.getElementById("cp-wa-reply").value.trim();
+  await cpFetch(`/api/whatsapp/threads/${cpWaThreadId}/reply`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: txt }),
+  });
+  document.getElementById("cp-wa-reply").value = "";
+  cpToast("Human takeover reply sent (AI paused)");
+  await loadCpWa();
+}
+
+async function cpResumeAi() {
+  if (!cpWaThreadId) return;
+  await cpFetch(`/api/whatsapp/threads/${cpWaThreadId}/resume-ai`, { method: "POST" });
+  cpToast("AI auto-replies resumed");
+  await loadCpWa();
+}
+
+async function cpWaSim(type, val) {
+  const mid = cpActiveFamily && cpActiveFamily.members && cpActiveFamily.members[0] ? cpActiveFamily.members[0].id : null;
+  if (!mid) return;
+  const payload = { member_id: mid, phone: "+919876543210", type, lang: "en" };
+  if (type === "button") payload.button = val;
+  else if (type === "audio") payload.transcript = val;
+  else payload.text = val;
+  const res = await cpFetch("/api/whatsapp/sandbox-simulate", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+  cpToast(`Simulated: ${res.action || "ok"}`);
+  await loadCpWa();
+}

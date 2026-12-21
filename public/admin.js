@@ -197,6 +197,21 @@ async function loadAdminOverview() {
       document.getElementById("adm-pc-coupons").innerHTML = (bl.coupons || []).map((c) => `
         <div class="list-row"><div><strong>${esc(c.code)}</strong><div class="meta-txt">Grants ${esc(c.grants_plan_key)} · ${c.duration_months}mo · ${c.redeemed_count}/${c.max_redemptions} used</div></div><span class="badge ${c.active ? "badge-good" : "badge-neutral"}">${c.active ? "Active" : "Off"}</span></div>`).join("");
     } catch (_) {}
+
+    // Spec 2 Phase D Messaging & Cost overview
+    try {
+      const ms = await admFetch("/api/admin/messaging");
+      const st = ms.stats || {};
+      document.getElementById("adm-pd-stats").innerHTML = `
+        <span class="badge badge-good">Delivered: ${st.delivered || 0}</span>
+        <span class="badge badge-watch">SMS fallbacks: ${st.fallback_sms || 0}</span>
+        <span class="badge badge-urgent">Failed: ${st.failed || 0}</span>
+        <span class="badge badge-neutral">Dead-letter: ${st.dead_letter || 0}</span>`;
+      document.getElementById("adm-pd-cost-tbody").innerHTML = (ms.per_family || []).length ? ms.per_family.map((f) => `
+        <tr><td>${esc(f.family_name)} (#${f.family_id})</td><td>${f.utility_templates}</td><td>${f.sms_fallbacks}</td><td>${f.inbound}</td><td><strong>₹${Number(f.estimated_cost_inr || 0).toFixed(3)}</strong></td></tr>`).join("") : `<tr><td colspan="5" class="muted-txt">No messaging activity yet.</td></tr>`;
+      document.getElementById("adm-pd-fails-tbody").innerHTML = (ms.failures || []).length ? ms.failures.map((x) => `
+        <tr><td>${esc(x.created_at)}</td><td>#${x.family_id}</td><td>${esc(x.channel)}</td><td>${esc(x.template_key || "—")}</td><td><span class="badge ${x.status === "failed" ? "badge-urgent" : "badge-watch"}">${esc(x.status)}</span></td><td>${esc(x.error_detail || "—")}</td></tr>`).join("") : `<tr><td colspan="6" class="muted-txt">No delivery failures recorded.</td></tr>`;
+    } catch (_) {}
   } catch (err) {
     showAdmShell(false, false);
     const errEl = document.getElementById("adm-auth-err");

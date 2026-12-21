@@ -60,6 +60,7 @@
         <button class="cg-rail-btn" data-adm-nav="families" onclick="switchAdmTab('families')" type="button"><span data-icon="users" data-icon-size="20"></span><span>Families</span></button>
         <button class="cg-rail-btn" data-adm-nav="clinical" onclick="switchAdmTab('clinical')" type="button"><span data-icon="heart" data-icon-size="20"></span><span>Clinical &amp; programs</span></button>
         <button class="cg-rail-btn" data-adm-nav="billing" onclick="switchAdmTab('billing')" type="button"><span data-icon="bar-chart" data-icon-size="20"></span><span>Billing &amp; refunds</span></button>
+        <button class="cg-rail-btn" data-adm-nav="messaging" onclick="switchAdmTab('messaging')" type="button"><span data-icon="message-circle" data-icon-size="20"></span><span>Messaging &amp; cost</span></button>
         <button class="cg-rail-btn" data-adm-nav="logs" onclick="switchAdmTab('logs')" type="button"><span data-icon="lock" data-icon-size="20"></span><span>Audit and consent</span></button>
         <div class="cg-rail-footer">
           <a class="btn-link" href="/care-partner">Care Partner console</a>
@@ -154,6 +155,25 @@
               <select id="adm-cp-plan" class="input" style="max-width:170px;"><option value="family">family</option><option value="care_circle">care_circle</option></select>
               <button class="btn btn-primary" type="submit">Create coupon</button>
             </form>
+          </div>
+        </section>
+
+        <section id="adm-tab-messaging" class="cg-pane">
+          <h1 class="page-title">Messaging delivery and cost per family</h1>
+          <div id="adm-pd-stats" class="row-gap wrap"></div>
+          <div class="card stack-sm admin-table-wrap">
+            <h2 class="card-title">Estimated monthly cost per family (INR)</h2>
+            <table class="admin-table">
+              <thead><tr><th>Family</th><th>Utility templates</th><th>SMS fallbacks</th><th>Inbound</th><th>Est. cost</th></tr></thead>
+              <tbody id="adm-pd-cost-tbody"></tbody>
+            </table>
+          </div>
+          <div class="card stack-sm admin-table-wrap">
+            <h2 class="card-title">Delivery failures and SMS fallbacks</h2>
+            <table class="admin-table">
+              <thead><tr><th>Time</th><th>Family</th><th>Channel</th><th>Template</th><th>Status</th><th>Detail</th></tr></thead>
+              <tbody id="adm-pd-fails-tbody"></tbody>
+            </table>
           </div>
         </section>
 
