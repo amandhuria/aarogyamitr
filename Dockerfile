@@ -3,6 +3,7 @@ FROM python:3.12-slim
 WORKDIR /app
 
 COPY server.py ./
+COPY phase_b.py ./
 COPY public/ ./public/
 COPY config/ ./config/
 

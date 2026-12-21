@@ -20,6 +20,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+import phase_b
 
 PORT = int(os.environ.get("PORT", "8080"))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -207,14 +208,7 @@ def _get_all_plans(conn):
 
 
 def has_entitlement(conn, family_id, key):
-    try:
-        fr = conn.execute("SELECT COALESCE(plan_key, 'free') FROM families WHERE id = ?", (family_id,)).fetchone()
-        pk = fr[0] if fr else "free"
-        pr = conn.execute("SELECT entitlements_json FROM plan_configs WHERE plan_key = ?", (pk,)).fetchone()
-        ents = json.loads(pr[0]) if (pr and pr[0]) else {}
-        return ents.get(key)
-    except Exception:
-        return None
+    return phase_b.check_entitlement(conn, family_id, key)
 
 INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 DISCLAIMER_EN = "General wellness guidance, not medical advice. Check with your doctor."
@@ -1353,6 +1347,7 @@ def init_db():
             VALUES (?, 'ops@aarogyamitr.demo', ?, 'Demo Ops Admin', 'platform_admin', NULL, 'approved', 1)
         """, (demo_fam[0], hash_password("demo123")))
         conn.commit()
+    phase_b.init_phase_b_db(conn, hash_password)
     conn.close()
 
 
@@ -2861,7 +2856,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
-            self._send_json({"status": "ok", "version": "3.5.0-spec3", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
+            self._send_json({"status": "ok", "version": "3.6.0-phaseB", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
             return
 
         if path == "/robots.txt":
@@ -2900,6 +2895,18 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             self.path = "/admin.html"
             super().do_GET()
             return
+
+        if path == "/care-partner":
+            self.path = "/care_partner.html"
+            super().do_GET()
+            return
+
+        if path.startswith("/checkout/hosted/"):
+            conn_tmp = sqlite3.connect(DB_PATH)
+            handled = phase_b.handle_public_get(self, conn_tmp, path)
+            conn_tmp.close()
+            if handled:
+                return
 
         if path in ("/app", "/login"):
             self.path = "/index.html"
@@ -3218,6 +3225,24 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(body)
                 return
 
+            pb_ctx = {
+                "is_flag": _is_flag_enabled,
+                "canonical_role": _canonical_role,
+                "verify_member": _verify_member_access,
+                "is_admin": _is_platform_admin,
+                "write_audit": _write_audit,
+                "write_consent": _write_consent,
+                "record_event": _record_event,
+                "get_sharing": _get_sharing_prefs,
+                "resolve_member_id": self._resolve_member_id,
+                "compute_member_state": compute_member_state,
+                "redact_state": _redact_state_for_caregiver,
+                "business_config": BUSINESS_CONFIG,
+            }
+            if phase_b.handle_get(self, conn, user, path, qs, pb_ctx):
+                conn.close()
+                return
+
             conn.close()
             self._send_json({"error": "Not found"}, 404)
             return
@@ -3264,7 +3289,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         path = url.path
         ip = self._client_ip()
-        max_len = 6_000_000 if path == "/api/analyze-food" else 131_072
+        max_len = 6_000_000 if path in ("/api/analyze-food", "/api/labs/upload") else 131_072
         try:
             length = int(self.headers.get("Content-Length", 0))
         except ValueError:
@@ -3278,6 +3303,13 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             data = json.loads(raw)
         except Exception:
             data = {}
+
+        raw_bytes = raw.encode("utf-8")
+        if path == "/api/billing/webhook":
+            conn_wh = sqlite3.connect(DB_PATH)
+            phase_b.handle_webhook_post(self, conn_wh, path, raw_bytes, data, _write_audit, _record_event)
+            conn_wh.close()
+            return
 
         # -------- PUBLIC AUTH & INVITE PREVIEW ROUTES --------
         if path == "/api/auth/register":
@@ -3530,6 +3562,10 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             role = data.get("role", "child")
             if role == "admin":
                 target_email = "ops@aarogyamitr.demo"
+            elif role == "care_partner":
+                target_email = "meera.partner@aarogyamitr.demo"
+            elif role == "clinical_reviewer":
+                target_email = "dr.kavita@aarogyamitr.demo"
             elif role == "child":
                 target_email = "rohan@sharma.family"
             elif role == "father":
@@ -3582,6 +3618,24 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             self._send_json({"error": "Awaiting caregiver approval", "approval_status": user.get("approval_status")}, 403)
             return
         cur = conn.cursor()
+
+        pb_ctx = {
+            "is_flag": _is_flag_enabled,
+            "canonical_role": _canonical_role,
+            "verify_member": _verify_member_access,
+            "is_admin": _is_platform_admin,
+            "write_audit": _write_audit,
+            "write_consent": _write_consent,
+            "record_event": _record_event,
+            "get_sharing": _get_sharing_prefs,
+            "resolve_member_id": self._resolve_member_id,
+            "compute_member_state": compute_member_state,
+            "redact_state": _redact_state_for_caregiver,
+            "business_config": BUSINESS_CONFIG,
+        }
+        if phase_b.handle_post(self, conn, user, path, data, pb_ctx):
+            conn.close()
+            return
 
         if path == "/api/family/members":
             if user.get("role") != "child":
@@ -4161,6 +4215,8 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                     INSERT INTO care_alerts (member_id, severity, code, message_en, message_hi, metric_value, status, created_at)
                     VALUES (?, 'urgent', ?, ?, ?, ?, 'open', ?)
                 """, (mid, u["code"], u["message_en"], u["message_hi"], u["metric_value"], _utc_now_str()))
+            if _is_flag_enabled(conn, "alerts_v2"):
+                phase_b.evaluate_member_alerts(conn, mid, user, _write_audit)
             conn.commit()
             conn.close()
             trigger_regulator(mid)
@@ -4250,7 +4306,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.5.0-spec3 (Full Parity + Trust, Safety & Privacy) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.6.0-phaseB (Spec 2 Phase B Pilot Delivery Core) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 
