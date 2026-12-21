@@ -1,10 +1,11 @@
-// AarogyaMitr Phase 2 — Foundations (Warm Tokens, SVG Icons, Externalized i18n, Separate Role Shells)
-// Preserves all Phase 1 trust, auth, consent, privacy & medical-safety guarantees.
+// AarogyaMitr v3.5.0 (Spec 3 Full Parity + Warm Spec 1 Tokens + Phase 1 Safety/Privacy)
+// Every pre-redesign health, meal, fitness, sleep, journal, coach & caregiver feature is present.
 
 const API_BASE = (window.APP_CONFIG && window.APP_CONFIG.API_BASE) || "";
 let authToken = localStorage.getItem("aarogya_token") || "";
 let currentTheme = localStorage.getItem("aarogya_theme") || "light";
 let currentTextSize = localStorage.getItem("aarogya_text_size") || "normal";
+let showAdvOnHome = localStorage.getItem("aarogya_show_adv_home") === "true";
 let activeMemberId = null;
 let currentUser = null;
 let familyOverview = null;
@@ -17,14 +18,21 @@ let currentMealType = "lunch";
 let cameraStream = null;
 let timerInterval = null;
 let timerLeft = 60;
+let timerTotal = 60;
+let timerHalfSpoken = false;
 let timerRunning = false;
 let timerEx = null;
 let checkinMood = 4;
 let checkinPain = 2;
+let journalHabits = {};
 let selectedMealPlanId = "diabetic_low_gi";
 let selectedFitnessPlanId = "joint_knee_care";
 let lastGeneratedInvite = { code: "", invite_url: "" };
 let lastFocusedEl = null;
+let lastParentTab = "today";
+let currentParentTab = "today";
+let currentHealthSub = "hub";
+let lastCoachReply = null;
 
 const t = (k, v) => window.AM_I18N.t(k, v);
 
@@ -127,6 +135,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   hydrateStaticIcons();
   setTheme(currentTheme);
   setTextSize(currentTextSize);
+  const advChk = document.getElementById("pref-show-adv-home");
+  if (advChk) advChk.checked = showAdvOnHome;
   const savedLang = localStorage.getItem("aarogya_lang") || "en";
   await window.AM_I18N.init(savedLang);
   const demoFlag = isDemoUrl();
@@ -177,6 +187,12 @@ function setTextSize(sz) {
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-pressed", active ? "true" : "false");
   });
+}
+
+function setShowAdvOnHome(on) {
+  showAdvOnHome = Boolean(on);
+  localStorage.setItem("aarogya_show_adv_home", showAdvOnHome ? "true" : "false");
+  if (dash && currentUser && currentUser.role === "parent") renderParentTodayAdv();
 }
 
 async function setLanguage(lang) {
@@ -232,6 +248,7 @@ async function refreshAll() {
     if (st && st.profile) activeMemberId = st.profile.id;
     checkinMood = st.journal && st.journal.mood != null ? st.journal.mood : 4;
     checkinPain = st.journal && st.journal.joint_pain_level != null ? st.journal.joint_pain_level : 2;
+    journalHabits = { ...((st.journal && st.journal.habits) || {}) };
     renderApp();
     if (currentUser && currentUser.role === "child") {
       loadPendingApprovals().catch(() => {});
@@ -249,18 +266,48 @@ function renderApp() {
   if (currentUser.role === "parent") renderParentShell();
   else renderCaregiverShell();
   if (currentAnalysis) renderAnalysisResult(currentAnalysis);
+  if (lastCoachReply) renderCoachReply(lastCoachReply);
 }
 
 // ---------- Navigation ----------
 function switchParentTab(tab) {
+  if (tab !== "settings") lastParentTab = tab;
+  currentParentTab = tab;
   document.querySelectorAll("#shell-parent .tab-pane").forEach((p) => p.classList.remove("active"));
   document.querySelectorAll("#parent-bottom-nav .nav-btn").forEach((b) => b.classList.remove("active"));
   const pane = document.getElementById(`p-tab-${tab}`);
-  const btn = document.getElementById(`pnav-${tab}`);
   if (pane) pane.classList.add("active");
+  const btn = document.getElementById(`pnav-${tab}`);
   if (btn) btn.classList.add("active");
+  const gear = document.getElementById("p-btn-settings");
+  if (gear) gear.classList.toggle("active", tab === "settings");
   if (tab !== "meals" && cameraStream) stopCamera();
   window.scrollTo({ top: 0 });
+}
+
+function openParentSettings() {
+  if (currentParentTab !== "settings") lastParentTab = currentParentTab;
+  switchParentTab("settings");
+  loadPrivacySettings().catch(() => {});
+}
+
+function closeParentSettings() {
+  switchParentTab(lastParentTab || "today");
+}
+
+function openHealthSub(sub) {
+  currentHealthSub = sub || "hub";
+  switchParentTab("health");
+  document.querySelectorAll("#p-tab-health .health-subpane").forEach((el) => el.classList.remove("active"));
+  const target = document.getElementById(`p-health-${currentHealthSub}`);
+  if (target) target.classList.add("active");
+  window.scrollTo({ top: 0 });
+}
+
+function jumpToSnapFood() {
+  switchParentTab("meals");
+  const card = document.getElementById("p-meal-logger-card");
+  if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function switchCaregiverTab(tab) {
@@ -381,6 +428,8 @@ async function demoLogin(role) {
     authToken = res.token;
     localStorage.setItem("aarogya_token", authToken);
     activeMemberId = res.user.linked_member_id || null;
+    lastCoachReply = null;
+    currentAnalysis = null;
     await bootstrapApp();
   } catch (err) { showToast(err.message); }
 }
@@ -388,15 +437,249 @@ async function demoLogin(role) {
 async function logoutUser() {
   try { if (authToken) await apiFetch("/api/auth/logout", { method: "POST" }); } catch (_) {}
   authToken = ""; currentUser = null; activeMemberId = null; familyOverview = null; dash = null;
+  lastCoachReply = null; currentAnalysis = null;
   localStorage.removeItem("aarogya_token");
   showView("auth");
 }
 
-// ---------- Parent Shell Rendering ----------
+// ---------- SVG Chart Helpers (warm Spec 1 tokens) ----------
 function statusBadgeHtml(kind, label) {
-  const icon = kind === "good" ? "check-circle" : (kind === "watch" ? "alert-triangle" : "shield-alert");
-  const cls = kind === "good" ? "badge-good" : (kind === "watch" ? "badge-watch" : "badge-urgent");
+  const icon = kind === "good" ? "check-circle" : (kind === "watch" ? "alert-triangle" : (kind === "urgent" ? "shield-alert" : "alert-circle"));
+  const cls = kind === "good" ? "badge-good" : (kind === "watch" ? "badge-watch" : (kind === "urgent" ? "badge-urgent" : "badge-neutral"));
   return `<span class="badge ${cls}">${window.iconSvg(icon, 16)} ${escapeHtml(label)}</span>`;
+}
+
+function buildAreaSvg(pts, colorVar, gradId, maxY = 100) {
+  if (!pts || !pts.length) return `<p class="meta-txt">—</p>`;
+  const w = 320, h = 112, px = 8, py = 12;
+  const sx = (w - px * 2) / Math.max(1, pts.length - 1);
+  const cs = pts.map((p, i) => [px + i * sx, h - py - (Math.min(maxY, Math.max(0, Number(p.value) || 0)) / maxY) * (h - py * 2)]);
+  const lp = cs.map((c, i) => `${i ? "L" : "M"}${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Trend area chart">
+    <defs><linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" style="stop-color:${colorVar};stop-opacity:0.28"/><stop offset="100%" style="stop-color:${colorVar};stop-opacity:0.02"/></linearGradient></defs>
+    <path d="${lp} L${cs[cs.length - 1][0].toFixed(1)},${h - 4} L${cs[0][0].toFixed(1)},${h - 4} Z" fill="url(#${gradId})"/>
+    <path d="${lp}" fill="none" style="stroke:${colorVar};" stroke-width="2.6" stroke-linecap="round"/>
+  </svg>`;
+}
+
+function buildBarSvg(pts, colorVar) {
+  if (!pts || !pts.length) return `<p class="meta-txt">—</p>`;
+  const w = 320, h = 112, px = 8, cw = (w - px * 2) / pts.length;
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Stress bar chart">
+    ${pts.map((p, i) => {
+      const bh = Math.max(8, (Math.min(100, Math.max(0, Number(p.value) || 0)) / 100) * (h - 22));
+      return `<rect x="${(px + i * cw + 2).toFixed(1)}" y="${(h - 10 - bh).toFixed(1)}" width="${Math.max(4, cw - 5).toFixed(1)}" height="${bh.toFixed(1)}" rx="3" style="fill:${colorVar};" opacity="0.86"/>`;
+    }).join("")}
+  </svg>`;
+}
+
+function buildSleepBankSvg(hist, goal) {
+  if (!hist || !hist.length) return `<p class="meta-txt">${escapeHtml(t("health.no_history"))}</p>`;
+  const w = 340, h = 160, px = 14, cw = (w - px * 2) / hist.length, maxH = 10;
+  const g = Math.min(maxH, Math.max(4, Number(goal) || 7.5));
+  const gy = h - 24 - (g / maxH) * (h - 38);
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="7-day sleep bank">
+    <line x1="${px}" y1="${gy}" x2="${w - px}" y2="${gy}" style="stroke:var(--good);" stroke-dasharray="4 4" stroke-width="1.5"/>
+    ${hist.map((d, i) => {
+      const hrs = Number(d.sleep_hours) || 0;
+      const bh = Math.max(6, (Math.min(maxH, hrs) / maxH) * (h - 38));
+      const x = px + i * cw + 5;
+      const fill = hrs >= g ? "var(--neem)" : "var(--turmeric)";
+      return `<rect x="${x.toFixed(1)}" y="${(h - 24 - bh).toFixed(1)}" width="${Math.max(8, cw - 10).toFixed(1)}" height="${bh.toFixed(1)}" rx="5" style="fill:${fill};"/>
+        <text x="${(x + Math.max(8, cw - 10) / 2).toFixed(1)}" y="${h - 7}" text-anchor="middle" font-size="11" style="fill:var(--ink-muted);">${escapeHtml(d.day || (d.date || "").slice(5))}</text>`;
+    }).join("")}
+  </svg>`;
+}
+
+function buildDualLineSvg(hist) {
+  if (!hist || !hist.length) return `<p class="meta-txt">${escapeHtml(t("health.no_history"))}</p>`;
+  const w = 340, h = 160, px = 16, sx = (w - px * 2) / Math.max(1, hist.length - 1);
+  const pf = (k) => hist.map((d, i) => `${i ? "L" : "M"}${(px + i * sx).toFixed(1)},${(h - 24 - (Math.min(100, Math.max(0, Number(d[k]) || 0)) / 100) * (h - 38)).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Recovery vs Strain">
+    <path d="${pf("recovery_score")}" fill="none" style="stroke:var(--good);" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="${pf("strain_score")}" fill="none" style="stroke:var(--neem);" stroke-width="2.8" stroke-linecap="round"/>
+    ${hist.map((d, i) => `<text x="${(px + i * sx).toFixed(1)}" y="${h - 7}" text-anchor="middle" font-size="11" style="fill:var(--ink-muted);">${escapeHtml(d.day || (d.date || "").slice(5))}</text>`).join("")}
+  </svg>`;
+}
+
+function buildNutrientsBarsHtml(consumed, targets) {
+  const c = consumed || {}, tg = targets || {};
+  const rows = [
+    { lbl: t("meals.calories"), val: Math.round(c.calories || 0), max: Math.max(1, Math.round(tg.calories || 1600)), unit: t("meals.cal"), cls: "turmeric" },
+    { lbl: t("meals.protein"), val: Number((c.protein || 0).toFixed(1)), max: Math.max(1, Math.round(tg.protein || 60)), unit: t("meals.g"), cls: "good" },
+    { lbl: t("meals.calcium"), val: Math.round(c.calcium || 0), max: Math.max(1, Math.round(tg.calcium || 1000)), unit: t("meals.mg"), cls: "" },
+    { lbl: t("meals.fiber"), val: Number((c.fiber || 0).toFixed(1)), max: Math.max(1, Math.round(tg.fiber || 28)), unit: t("meals.g"), cls: "good" },
+  ];
+  return rows.map((r) => {
+    const pct = Math.min(100, Math.round((r.val / r.max) * 100));
+    return `<div class="progress-row">
+      <div class="row-between"><strong>${escapeHtml(r.lbl)}</strong><span class="meta-txt">${r.val} / ${r.max} ${escapeHtml(r.unit)}</span></div>
+      <div class="progress-track"><div class="progress-fill ${r.cls}" style="width:${pct}%"></div></div>
+    </div>`;
+  }).join("");
+}
+
+function buildSleepStagesHtml(sl) {
+  const deep = Number(sl.deep_min) || 0, rem = Number(sl.rem_min) || 0, core = Number(sl.core_min) || 0, awake = Number(sl.awake_min) || 0;
+  const tot = Math.max(1, deep + rem + core + awake);
+  return `
+    <div class="stages-bar" role="img" aria-label="${escapeHtml(t("health.sleep_stages"))}">
+      <div class="stage-seg stage-deep" style="width:${(deep / tot) * 100}%"></div>
+      <div class="stage-seg stage-rem" style="width:${(rem / tot) * 100}%"></div>
+      <div class="stage-seg stage-core" style="width:${(core / tot) * 100}%"></div>
+      <div class="stage-seg stage-awake" style="width:${(awake / tot) * 100}%"></div>
+    </div>
+    <div class="stages-legend">
+      <span><i class="legend-dot stage-deep"></i>${escapeHtml(t("health.sleep_deep"))}: ${deep}m</span>
+      <span><i class="legend-dot stage-rem"></i>${escapeHtml(t("health.sleep_rem"))}: ${rem}m</span>
+      <span><i class="legend-dot stage-core"></i>${escapeHtml(t("health.sleep_core"))}: ${core}m</span>
+      <span><i class="legend-dot stage-awake"></i>${escapeHtml(t("health.sleep_awake"))}: ${awake}m</span>
+    </div>`;
+}
+
+function buildTimelineHtml(items, isHi) {
+  if (!items || !items.length) return `<p class="muted-txt">${escapeHtml(t("health.no_timeline"))}</p>`;
+  return items.map((it) => {
+    const ic = it.kind === "meal" ? "utensils" : (it.kind === "workout" ? "footprints" : "activity");
+    return `<div class="list-row">
+      <div class="row-gap" style="flex:1;min-width:0;">
+        <span class="task-icon" style="width:36px;height:36px;">${window.iconSvg(ic, 18)}</span>
+        <div style="min-width:0;">
+          <strong>${escapeHtml(isHi ? it.title_hi : it.title_en)}</strong>
+          <div class="meta-txt">${escapeHtml(isHi ? it.meta_hi : it.meta_en)}</div>
+        </div>
+      </div>
+      <span class="meta-txt" style="flex-shrink:0;">${escapeHtml(it.time || "")}</span>
+    </div>`;
+  }).join("");
+}
+
+function buildVitalsHistoryHtml(hist) {
+  if (!hist || !hist.length) return `<p class="muted-txt">${escapeHtml(t("health.no_history"))}</p>`;
+  return hist.map((v) => {
+    const bp = v.bp_systolic != null ? `${v.bp_systolic}/${v.bp_diastolic || "—"} mmHg` : "—";
+    const fbs = v.blood_sugar_fasting != null ? `${v.blood_sugar_fasting} mg/dL` : "—";
+    const pp = v.blood_sugar_pp != null ? ` / PP ${v.blood_sugar_pp}` : "";
+    const extra = [v.resting_hr != null ? `HR ${v.resting_hr}` : "", v.spo2 != null ? `SpO2 ${v.spo2}%` : ""].filter(Boolean).join(" · ");
+    return `<div class="list-row">
+      <div style="min-width:0;flex:1;">
+        <strong>${escapeHtml(v.date || "")} · BP ${escapeHtml(bp)}</strong>
+        <div class="meta-txt">${escapeHtml(t("vitals.fbs"))}: ${escapeHtml(fbs)}${escapeHtml(pp)}${extra ? ` · ${escapeHtml(extra)}` : ""}</div>
+      </div>
+      <span class="badge badge-neutral">${escapeHtml(sourceLabel(v.data_source))}</span>
+    </div>`;
+  }).join("");
+}
+
+function buildAdvancedCardsHtml(prefix) {
+  const isHi = window.AM_I18N.getLang() === "hi";
+  const sys = dash.systems || {};
+  const eb = sys.energy_bank || {}, st = sys.stress || {}, vit = sys.vitality || {};
+  const sl = sys.sleep || {}, ns = sys.nutrition_score || {};
+  const hist = dash.history_7d || [];
+  const corrs = (dash.journal && dash.journal.correlations) || [];
+  return `
+    <div class="card stack-sm">
+      <div class="row-between wrap">
+        <div>
+          <h3 class="card-title">${escapeHtml(t("health.energy_bank"))}</h3>
+          <p class="meta-txt">${escapeHtml(t("health.energy_bank_sub"))}</p>
+        </div>
+        <span class="badge badge-neem">${Math.round(eb.score || 0)}%</span>
+      </div>
+      <div class="chart-box">${buildAreaSvg(eb.curve || [], "var(--neem)", `${prefix}-eb`, 100)}</div>
+    </div>
+
+    <div class="card stack-sm">
+      <div class="row-between wrap">
+        <div>
+          <h3 class="card-title">${escapeHtml(t("health.stress_monitor"))}</h3>
+          <p class="meta-txt">${escapeHtml(t("health.stress_monitor_sub"))}</p>
+        </div>
+        <span class="badge ${st.zone === 'elevated' ? 'badge-urgent' : (st.zone === 'moderate' ? 'badge-watch' : 'badge-good')}">${escapeHtml(String(st.stress_3 != null ? st.stress_3 : "0.0"))} / 3.0</span>
+      </div>
+      <div class="chart-box">${buildBarSvg(st.curve || [], st.zone === "elevated" ? "var(--urgent)" : "var(--turmeric)")}</div>
+    </div>
+
+    <div class="card stack-sm">
+      <h3 class="card-title">${escapeHtml(t("health.recovery_vs_strain"))}</h3>
+      <p class="meta-txt">${escapeHtml(t("health.recovery_vs_strain_sub"))}</p>
+      <div class="chart-box tall">${buildDualLineSvg(hist)}</div>
+    </div>
+
+    <div class="card stack-sm">
+      <h3 class="card-title">${escapeHtml(t("meals.glucose_curve"))}</h3>
+      <div class="chart-box">${buildAreaSvg(ns.glucose_curve || [], "var(--watch)", `${prefix}-gc`, 220)}</div>
+    </div>
+
+    <div class="card stack-sm">
+      <h3 class="card-title">${escapeHtml(t("health.sleep_stages"))} &amp; ${escapeHtml(t("health.sleep_bank_7d"))}</h3>
+      ${buildSleepStagesHtml(sl)}
+      <div class="chart-box tall">${buildSleepBankSvg(hist, sl.goal_hours || 7.5)}</div>
+    </div>
+
+    <div class="card stack-sm">
+      <h3 class="card-title">${escapeHtml(t("health.habit_impact"))}</h3>
+      <p class="meta-txt">${escapeHtml(t("health.habit_impact_sub"))}</p>
+      <div class="list-group">
+        ${corrs.length ? corrs.map((c) => `
+          <div class="list-row">
+            <span class="row-gap">${window.iconSvg(c.icon || "check-circle", 18)}<strong>${escapeHtml(isHi ? c.name_hi : c.name_en)}</strong></span>
+            <span class="badge ${c.delta_recovery >= 0 ? 'badge-good' : 'badge-watch'}">${c.delta_recovery > 0 ? "+" : ""}${c.delta_recovery}%</span>
+          </div>`).join("") : `<p class="muted-txt">${escapeHtml(t("health.no_corr"))}</p>`}
+      </div>
+    </div>
+
+    <div class="card stack-sm">
+      <h3 class="card-title">${escapeHtml(t("health.vitality_title"))}</h3>
+      <p class="meta-txt">${escapeHtml(t("health.vitality_sub"))}</p>
+      <div class="grid-2">
+        <div class="vital-tile"><span class="meta-txt">${escapeHtml(t("health.pace_aging"))}</span><strong>${escapeHtml(String(vit.pace_of_aging != null ? vit.pace_of_aging : "1.0"))}x</strong></div>
+        <div class="vital-tile"><span class="meta-txt">${escapeHtml(t("health.healthspan_delta"))}</span><strong>${escapeHtml(String(vit.healthspan_years_delta != null ? vit.healthspan_years_delta : "0"))} yr</strong></div>
+      </div>
+    </div>
+
+    <div class="card stack-sm">
+      <h3 class="card-title">${escapeHtml(t("health.timeline_today"))}</h3>
+      <div class="list-group">${buildTimelineHtml(dash.timeline || [], isHi)}</div>
+    </div>`;
+}
+
+// ---------- Parent Shell Rendering ----------
+function renderParentTodayAdv() {
+  const slot = document.getElementById("p-today-adv-slot");
+  if (!slot) return;
+  if (!showAdvOnHome || !dash) { slot.style.display = "none"; slot.innerHTML = ""; return; }
+  const eb = (dash.systems && dash.systems.energy_bank) || {};
+  const rec = (dash.systems && dash.systems.recovery) || {};
+  const st = (dash.systems && dash.systems.strain) || {};
+  slot.style.display = "flex";
+  slot.innerHTML = `
+    <div class="card stack-sm">
+      <div class="row-between wrap">
+        <strong>${window.iconSvg("sparkles", 18)} ${escapeHtml(t("today.adv_preview"))}</strong>
+        <button class="btn-link" onclick="openHealthSub('advanced')" type="button">${escapeHtml(t("today.open_insights"))}</button>
+      </div>
+      <div class="triad-grid">
+        <div class="triad-tile"><strong>${Math.round(eb.score || 0)}%</strong><span>${escapeHtml(t("health.energy_bank"))}</span></div>
+        <div class="triad-tile"><strong>${Math.round(rec.score || 0)}%</strong><span>Recovery</span></div>
+        <div class="triad-tile"><strong>${escapeHtml(String(st.strain_21 || 0))}</strong><span>Strain</span></div>
+      </div>
+    </div>`;
+}
+
+function renderHabitsGrid(targetId) {
+  const el = document.getElementById(targetId);
+  if (!el || !dash || !dash.journal) return;
+  const isHi = window.AM_I18N.getLang() === "hi";
+  el.innerHTML = (dash.journal.habit_catalog || []).map((h) => {
+    const on = Boolean(journalHabits[h.id]);
+    const cls = on ? (h.good ? "good-on" : "bad-on") : "";
+    return `<button type="button" class="habit-btn ${cls}" onclick="toggleLocalHabit('${escapeHtml(h.id)}')">
+      <span class="row-gap">${window.iconSvg(h.icon || "check-circle", 18)}<span>${escapeHtml(isHi ? h.name_hi : h.name_en)}</span></span>
+      <span>${on ? window.iconSvg("check", 18) : ""}</span>
+    </button>`;
+  }).join("");
 }
 
 function renderParentShell() {
@@ -404,6 +687,8 @@ function renderParentShell() {
   const p = dash.profile;
   const mp = dash.assigned_meal_plan;
   const fp = dash.assigned_fitness_plan;
+  const ns = (dash.systems && dash.systems.nutrition_score) || {};
+  const sl = (dash.systems && dash.systems.sleep) || {};
   const medsDone = Boolean(dash.journal && dash.journal.habits && dash.journal.habits.medicines_on_time);
   const mealsDone = mp ? mp.completed_count > 0 : (dash.meals && dash.meals.length > 0);
   const exDone = fp ? fp.completed_count > 0 : (dash.workouts && dash.workouts.length > 0);
@@ -431,14 +716,16 @@ function renderParentShell() {
     <div class="day-ring-center">
       <div class="day-ring-num">${doneCount} / ${totalCount}</div>
       <div class="day-ring-sub">${escapeHtml(t("ring.progress", { n: doneCount, total: totalCount }))}</div>
-    </div>
-  `;
+    </div>`;
 
   // Plain explainable status (never a percentage)
   const hasUrgent = (dash.urgent_alerts || []).length > 0;
   const statusKind = hasUrgent ? "urgent" : (dash.has_metrics_today && dash.systems.recovery.zone === "yellow" ? "watch" : "good");
   const statusTxt = hasUrgent ? t("status.urgent") : (statusKind === "watch" ? t("status.watch") : t("status.good"));
-  document.getElementById("p-status-badge").innerHTML = statusBadgeHtml(statusKind, statusTxt);
+  const badgeHtml = statusBadgeHtml(statusKind, statusTxt);
+  document.getElementById("p-status-badge").innerHTML = badgeHtml;
+  const hBadge = document.getElementById("p-health-status-badge");
+  if (hBadge) hBadge.innerHTML = badgeHtml;
   const ringMsg = doneCount === 0 ? t("ring.msg.0") : (doneCount === totalCount ? t("ring.msg.done") : t("ring.msg.partial", { left: totalCount - doneCount }));
   setText("p-ring-message", ringMsg);
 
@@ -448,17 +735,16 @@ function renderParentShell() {
       <strong>${window.iconSvg("shield-alert", 18)} ${escapeHtml(t("status.urgent"))}</strong>
       <p>${escapeHtml(isHi ? u.message_hi : u.message_en)}</p>
       <a class="btn btn-emergency btn-full" href="tel:112">${window.iconSvg("phone", 20)} ${escapeHtml(t("help.call_112"))}</a>
-    </div>
-  `).join("");
+    </div>`).join("");
 
-  // 4 Simple Task Rows (72px tall)
+  // 4 Simple Task Rows
   const mealMeta = mp ? `${mp.completed_count}/${mp.total_count} ${t("task.done")}` : (dash.meals.length ? `${dash.meals.length} ${t("task.done")}` : t("task.todo"));
   const exMeta = fp ? `${fp.completed_count}/${fp.total_count} ${t("task.done")}` : (dash.workouts.length ? `${dash.workouts.length} ${t("task.done")}` : t("task.todo"));
   const rows = [
     { icon: "pill", title: t("task.medicines"), meta: medsDone ? t("action.taken_done") : t("action.taken"), done: medsDone, action: "toggleMedicine()" },
     { icon: "utensils", title: t("task.meals"), meta: mealMeta, done: mealsDone, action: "switchParentTab('meals')" },
     { icon: "footprints", title: t("task.exercise"), meta: exMeta, done: exDone, action: "switchParentTab('move')" },
-    { icon: "smile", title: t("task.checkin"), meta: checkinDone ? t("task.done") : t("task.todo"), done: checkinDone, action: "openCheckinModal()" },
+    { icon: "smile", title: t("task.checkin"), meta: checkinDone ? t("task.done") : t("task.todo"), done: checkinDone, action: "openHealthSub('checkin')" },
   ];
   document.getElementById("p-task-rows").innerHTML = rows.map((row) => `
     <button class="task-row ${row.done ? 'done' : ''}" type="button" onclick="${row.action}">
@@ -468,96 +754,190 @@ function renderParentShell() {
         <span class="task-meta">${escapeHtml(row.meta)}</span>
       </span>
       <span aria-hidden="true">${window.iconSvg("chevron-right", 22)}</span>
-    </button>
-  `).join("");
+    </button>`).join("");
 
-  // Call Family button
+  setText("p-water-label", t("today.water_label", { n: ns.water_glasses || 0, goal: ns.water_goal || 8 }));
+  renderParentTodayAdv();
+
   const famName = (mp && mp.assigned_by_name) || (fp && fp.assigned_by_name) || familyOverview.family_name || "family";
   setText("p-call-family-lbl", t("action.call", { name: famName }));
   document.getElementById("p-call-family-btn").setAttribute("href", "tel:");
 
-  // Meals tab
-  const topRec = (dash.recommendations || [])[0];
-  document.getElementById("p-next-meal-suggestion").innerHTML = topRec ? `
-    <div class="card stack-sm" style="border-color:var(--neem);">
-      <span class="badge badge-neem" style="align-self:flex-start;">${window.iconSvg("utensils", 15)} ${escapeHtml(t("meals.next_suggestion"))}</span>
-      <strong class="card-title">${escapeHtml(isHi ? topRec.title_hi : topRec.title_en)}</strong>
-      <p class="muted-txt">${escapeHtml(isHi ? topRec.portion_hi : topRec.portion_en)} · ${escapeHtml(isHi ? topRec.why_for_you_hi : topRec.why_for_you_en)}</p>
-      <button class="btn btn-soft" onclick="logRecMeal('${encodeURIComponent(JSON.stringify(topRec))}')" type="button">${window.iconSvg("check", 18)} ${escapeHtml(t("action.add_diary"))}</button>
-    </div>
-  ` : "";
+  // ---------- Meals tab (full parity) ----------
+  setText("p-meals-plan-name", mp ? (isHi ? mp.plan_name_hi : mp.plan_name_en) : t("meals.assigned_plan"));
+  setText("p-meals-plan-note", mp ? (isHi ? (mp.caregiver_note_hi || "") : (mp.caregiver_note_en || "")) : "");
+  setText("p-meals-progress-badge", mp ? t("meals.plan_progress", { done: mp.completed_count, total: mp.total_count }) : `${dash.meals.length}`);
 
   document.getElementById("p-meals-plan-list").innerHTML = mp ? Object.values(mp.slots).map((s) => `
     <div class="list-row">
+      <img class="slot-thumb" src="${escapeHtml(s.image || '/sample_foods/thali.jpg')}" alt="">
       <div style="flex:1;min-width:0;">
         <strong>${escapeHtml(isHi ? s.name_hi : s.name_en)}</strong>
-        <div class="meta-txt">${escapeHtml(t(`meals.${s.slot_key}`))} · ${escapeHtml(s.time)}</div>
+        <div class="meta-txt">${escapeHtml(t(`meals.${s.slot_key}`))} · ${escapeHtml(s.time || "")} · ${escapeHtml(String(s.cal || ""))} ${escapeHtml(t("meals.cal"))}</div>
       </div>
       ${s.completed ? statusBadgeHtml("good", t("task.done")) : `<button class="btn btn-primary" onclick="completePlanMeal('${escapeHtml(s.slot_key)}')" type="button">${escapeHtml(t("meals.i_ate_this"))}</button>`}
-    </div>
-  `).join("") : `<p class="muted-txt">${escapeHtml(t("meals.none_logged"))}</p>`;
+    </div>`).join("") : `<p class="muted-txt">${escapeHtml(t("meals.none_logged"))}</p>`;
+
+  const topRec = (dash.recommendations || [])[0];
+  document.getElementById("p-next-meal-suggestion").innerHTML = topRec ? `
+    <div class="card stack-sm" style="border-color:var(--neem);">
+      <div class="row-between wrap">
+        <span class="badge badge-neem">${window.iconSvg("utensils", 15)} ${escapeHtml(t("meals.what_to_eat_next"))}</span>
+        <button class="btn btn-secondary" onclick="speakRecommendations()" type="button">${window.iconSvg("volume", 18)} ${escapeHtml(t("action.listen"))}</button>
+      </div>
+      <strong class="card-title">${escapeHtml(isHi ? topRec.title_hi : topRec.title_en)}</strong>
+      <p class="muted-txt">${escapeHtml(isHi ? topRec.portion_hi : topRec.portion_en)} · ${escapeHtml(isHi ? topRec.why_for_you_hi : topRec.why_for_you_en)}</p>
+      <button class="btn btn-soft" onclick="logRecMeal('${encodeURIComponent(JSON.stringify(topRec))}')" type="button">${window.iconSvg("check", 18)} ${escapeHtml(t("action.add_diary"))}</button>
+    </div>` : "";
 
   document.getElementById("p-presets-grid").innerHTML = presets.map((pr) => `
     <button class="preset-card" type="button" onclick="analyzeFood({food_id:'${escapeHtml(pr.id)}'})">
       <img src="${escapeHtml(pr.image)}" alt="${escapeHtml(isHi ? pr.name_hi : pr.name_en)}" loading="lazy">
       <div class="preset-card-body"><strong>${escapeHtml(isHi ? pr.name_hi : pr.name_en)}</strong></div>
-    </button>
-  `).join("");
+    </button>`).join("");
 
   document.getElementById("p-packaged-wrap").innerHTML = packagedFoods.map((pf) => `
     <button class="btn btn-secondary btn-full" style="justify-content:space-between;" type="button" onclick="analyzeFood({barcode:'${escapeHtml(pf.barcode)}'})">
       <span>${escapeHtml(isHi ? pf.name_hi : pf.name_en)}</span>
-      <span class="meta-txt">${escapeHtml(pf.brand)}</span>
-    </button>
-  `).join("");
+      <span class="meta-txt">${escapeHtml(pf.brand)} · ${escapeHtml(String(pf.cal || ""))} ${escapeHtml(t("meals.cal"))}</span>
+    </button>`).join("");
+
+  document.getElementById("p-nutrients-bars").innerHTML = buildNutrientsBarsHtml(dash.consumed, dash.targets);
 
   document.getElementById("p-meals-logged-list").innerHTML = dash.meals.length ? dash.meals.map((m) => `
     <div class="list-row">
-      <div><strong>${escapeHtml(isHi ? m.dish_name_hi : m.dish_name_en)}</strong><div class="meta-txt">${escapeHtml(sourceLabel(m.data_source))}</div></div>
+      <div><strong>${escapeHtml(isHi ? m.dish_name_hi : m.dish_name_en)}</strong><div class="meta-txt">${Math.round(m.calories)} ${escapeHtml(t("meals.cal"))} · ${escapeHtml(sourceLabel(m.data_source))}</div></div>
       <button class="btn btn-secondary" onclick="deleteMeal(${m.id})" type="button">${escapeHtml(t("action.remove"))}</button>
-    </div>
-  `).join("") : `<p class="muted-txt">${escapeHtml(t("meals.none_logged"))}</p>`;
+    </div>`).join("") : `<p class="muted-txt">${escapeHtml(t("meals.none_logged"))}</p>`;
 
-  // Move tab (gentle intensity labels — zero athlete strain %)
-  const exList = (fp && fp.exercises && fp.exercises.length) ? fp.exercises : (dash.exercises || []).slice(0, 3);
-  document.getElementById("p-exercise-list").innerHTML = exList.map((ex) => `
-    <article class="ex-card">
-      <img src="${escapeHtml(ex.image_file)}" alt="${escapeHtml(isHi ? ex.name_hi : ex.name_en)}">
-      <div class="ex-card-body">
-        <div class="row-between wrap">
-          <h2 class="card-title">${escapeHtml(isHi ? ex.name_hi : ex.name_en)}</h2>
-          <span class="badge ${ex.workout_type === 'cardio' ? 'badge-watch' : 'badge-good'}">${escapeHtml(ex.workout_type === "cardio" ? t("move.intensity_moderate") : t("move.intensity_gentle"))}</span>
+  // ---------- Move tab (full routine + ALL exercises) ----------
+  setText("p-move-plan-name", fp ? (isHi ? fp.plan_name_hi : fp.plan_name_en) : t("move.subtitle"));
+  setText("p-move-plan-note", fp ? (isHi ? (fp.caregiver_note_hi || "") : (fp.caregiver_note_en || "")) : "");
+  setText("p-move-progress-badge", fp ? t("move.plan_progress", { done: fp.completed_count, total: fp.total_count }) : `${(dash.workouts || []).length}`);
+
+  const planExMap = {};
+  ((fp && fp.exercises) || []).forEach((e) => { planExMap[e.id] = e; });
+  const doneIds = new Set((dash.workouts || []).map((w) => w.exercise_id));
+  const allEx = (dash.exercises || []).slice().sort((a, b) => (planExMap[a.id] ? -1 : 1) - (planExMap[b.id] ? -1 : 1));
+  document.getElementById("p-exercise-list").innerHTML = allEx.map((ex) => {
+    const inPlan = Boolean(planExMap[ex.id]);
+    const isDone = doneIds.has(ex.id) || (planExMap[ex.id] && planExMap[ex.id].completed);
+    return `
+      <article class="ex-card">
+        <img src="${escapeHtml(ex.image_file)}" alt="${escapeHtml(isHi ? ex.name_hi : ex.name_en)}">
+        <div class="ex-card-body">
+          <div class="row-between wrap">
+            <h2 class="card-title">${escapeHtml(isHi ? ex.name_hi : ex.name_en)}</h2>
+            <div class="ex-meta-row">
+              ${inPlan ? `<span class="badge badge-neem">${escapeHtml(t("move.in_plan"))}</span>` : `<span class="badge badge-neutral">${escapeHtml(t("move.wellness"))}</span>`}
+              <span class="badge ${ex.workout_type === 'cardio' ? 'badge-watch' : 'badge-good'}">${escapeHtml(ex.workout_type === "cardio" ? t("move.intensity_moderate") : t("move.intensity_gentle"))}</span>
+              ${isDone ? statusBadgeHtml("good", t("task.done")) : ""}
+            </div>
+          </div>
+          <p class="muted-txt">${escapeHtml(isHi ? ex.duration_hi : ex.duration_en)}</p>
+          <ol class="ex-steps">${(isHi ? ex.steps_hi : ex.steps_en).map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
+          <div class="watch-box"><strong>${escapeHtml(t("move.precaution"))}:</strong> ${escapeHtml(isHi ? ex.precautions_hi : ex.precautions_en)}</div>
+          <div class="row-gap wrap">
+            <button class="btn btn-primary btn-lg" style="flex:1;" onclick="openTimer('${escapeHtml(ex.id)}')" type="button">${window.iconSvg("play", 20)} ${escapeHtml(t("action.start"))}</button>
+            <button class="btn btn-soft btn-lg" onclick="logWorkout('${escapeHtml(ex.id)}')" type="button">${window.iconSvg("check", 20)} ${escapeHtml(t("action.complete"))}</button>
+            <button class="btn btn-secondary" onclick="speakExercise('${escapeHtml(ex.id)}')" type="button" aria-label="${escapeHtml(t("action.listen"))}">${window.iconSvg("volume", 20)}</button>
+          </div>
         </div>
-        <p class="muted-txt">${escapeHtml(isHi ? ex.duration_hi : ex.duration_en)}</p>
-        <ol class="ex-steps">${(isHi ? ex.steps_hi : ex.steps_en).map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
-        <div class="watch-box"><strong>${escapeHtml(t("move.precaution"))}:</strong> ${escapeHtml(isHi ? ex.precautions_hi : ex.precautions_en)}</div>
-        <div class="row-gap wrap">
-          <button class="btn btn-primary btn-lg" style="flex:1;" onclick="openTimer('${escapeHtml(ex.id)}')" type="button">${window.iconSvg("play", 20)} ${escapeHtml(t("action.start"))}</button>
-          <button class="btn btn-soft btn-lg" onclick="logWorkout('${escapeHtml(ex.id)}')" type="button">${window.iconSvg("check", 20)} ${escapeHtml(t("action.complete"))}</button>
-          <button class="btn btn-secondary" onclick="speakExercise('${escapeHtml(ex.id)}')" type="button" aria-label="${escapeHtml(t("action.listen"))}">${window.iconSvg("volume", 20)}</button>
-        </div>
+      </article>`;
+  }).join("");
+
+  // ---------- Health sub-screens ----------
+  const vHist = (dash.vitals && dash.vitals.history) || [];
+  document.getElementById("p-vitals-history-list").innerHTML = buildVitalsHistoryHtml(vHist);
+
+  document.getElementById("p-sleep-content").innerHTML = `
+    <div class="card stack-sm">
+      <div class="row-between wrap">
+        <h2 class="page-title">${escapeHtml(t("health.row_sleep"))}</h2>
+        <span class="badge badge-neem">${escapeHtml(String(sl.hours || 0))}h / ${escapeHtml(String(sl.goal_hours || 7.5))}h</span>
       </div>
-    </article>
-  `).join("");
+      <div class="triad-grid">
+        <div class="triad-tile"><strong>${escapeHtml(String(sl.sleep_need_hours || sl.goal_hours || 7.5))}h</strong><span>${escapeHtml(t("health.sleep_need"))}</span></div>
+        <div class="triad-tile"><strong>${Math.round(sl.sleep_efficiency || 0)}%</strong><span>${escapeHtml(t("health.sleep_eff"))}</span></div>
+        <div class="triad-tile"><strong>${Math.round(sl.sleep_consistency || 0)}%</strong><span>${escapeHtml(t("health.sleep_cons"))}</span></div>
+      </div>
+      <h3 class="section-title" style="margin-top:0.4rem;">${escapeHtml(t("health.sleep_planner"))}</h3>
+      <div class="triad-grid">
+        <div class="triad-tile"><strong>${escapeHtml(sl.peak_bedtime || "—")}</strong><span>${escapeHtml(t("health.bed_peak"))}</span></div>
+        <div class="triad-tile"><strong>${escapeHtml(sl.perform_bedtime || "—")}</strong><span>${escapeHtml(t("health.bed_perform"))}</span></div>
+        <div class="triad-tile"><strong>${escapeHtml(sl.get_by_bedtime || "—")}</strong><span>${escapeHtml(t("health.bed_getby"))}</span></div>
+      </div>
+      <h3 class="section-title" style="margin-top:0.4rem;">${escapeHtml(t("health.sleep_stages"))}</h3>
+      ${buildSleepStagesHtml(sl)}
+    </div>
+    <div class="card stack-sm">
+      <h3 class="card-title">${escapeHtml(t("health.sleep_bank_7d"))}</h3>
+      <div class="chart-box tall">${buildSleepBankSvg(dash.history_7d || [], sl.goal_hours || 7.5)}</div>
+    </div>
+    <div class="card stack-sm">
+      <h3 class="card-title">${escapeHtml(t("health.timeline_today"))}</h3>
+      <div class="list-group">${buildTimelineHtml(dash.timeline || [], isHi)}</div>
+    </div>`;
 
-  // Me tab profile form
+  // Check-in sub-screen
+  document.getElementById("hc-sleep").value = sl.hours || 7;
+  const napVal = Number(sl.nap_minutes || 0);
+  document.getElementById("hc-nap").value = napVal;
+  setText("hc-nap-val", `${napVal}m`);
+  setText("hc-water-val", ns.water_glasses || 0);
+  renderCheckinChips();
+  renderHabitsGrid("hc-habits-grid");
+
+  // Journal sub-screen
+  const jNotesEl = document.getElementById("journal-notes-input");
+  if (jNotesEl && document.activeElement !== jNotesEl) jNotesEl.value = (dash.journal && dash.journal.notes) || "";
+  renderHabitsGrid("hj-habits-grid");
+  const rNotes = (dash.journal && dash.journal.recent_notes) || [];
+  document.getElementById("hj-recent-notes").innerHTML = rNotes.length
+    ? rNotes.map((rn) => `
+      <div class="list-row" style="align-items:flex-start;flex-direction:column;gap:0.25rem;">
+        <strong>${escapeHtml(rn.date)} · ${escapeHtml(t("care.mood_label"))} ${rn.mood != null ? rn.mood : "—"}/5 · ${escapeHtml(t("care.pain_label"))} ${rn.joint_pain_level != null ? rn.joint_pain_level : "—"}/5</strong>
+        <p class="body-txt">${escapeHtml(rn.notes || "—")}</p>
+      </div>`).join("")
+    : `<p class="muted-txt">${escapeHtml(t("health.no_notes"))}</p>`;
+
+  // Progress sub-screen
+  document.getElementById("p-progress-content").innerHTML = `
+    <div class="card stack-sm">
+      <h3 class="card-title">${escapeHtml(t("health.recovery_vs_strain"))}</h3>
+      <div class="chart-box tall">${buildDualLineSvg(dash.history_7d || [])}</div>
+    </div>
+    <div class="card stack-sm">
+      <h3 class="card-title">${escapeHtml(t("health.sleep_bank_7d"))}</h3>
+      <div class="chart-box tall">${buildSleepBankSvg(dash.history_7d || [], sl.goal_hours || 7.5)}</div>
+    </div>
+    <div class="card stack-sm">
+      <h3 class="card-title">${escapeHtml(t("health.vitals_history"))}</h3>
+      <div class="list-group">${buildVitalsHistoryHtml(vHist)}</div>
+    </div>`;
+
+  // Advanced Insights sub-screen
+  document.getElementById("p-advanced-content").innerHTML = buildAdvancedCardsHtml("p-adv");
+
+  // Settings tab profile form (NO Gemini API Key field)
   document.getElementById("prof-name").value = p.name;
   document.getElementById("prof-age").value = p.age;
   document.getElementById("prof-sex").value = p.sex;
   document.getElementById("prof-weight").value = p.weight_kg;
   document.getElementById("prof-height").value = p.height_cm;
   document.getElementById("prof-sleep").value = p.sleep_goal_hours;
+  const advChk = document.getElementById("pref-show-adv-home");
+  if (advChk) advChk.checked = showAdvOnHome;
   const aSet = new Set(p.ailments || []);
   const keys = ["diabetes", "joint_pain", "hypertension", "cholesterol", "osteoporosis", "thyroid", "acidity"];
   document.getElementById("ailments-chips").innerHTML = keys.map((k) => `
     <label class="chip-toggle ${aSet.has(k) ? 'active' : ''}" for="ail-${k}">
       <input type="checkbox" id="ail-${k}" value="${k}" ${aSet.has(k) ? "checked" : ""} class="sr-only" onchange="this.parentElement.classList.toggle('active', this.checked)">
       <span>${escapeHtml(t(`ailment.${k}`))}</span>
-    </label>
-  `).join("");
+    </label>`).join("");
 }
 
-// ---------- Caregiver Shell Rendering ----------
+// ---------- Caregiver Shell Rendering (Full Parity) ----------
 function renderCaregiverShell() {
   const isHi = window.AM_I18N.getLang() === "hi";
   setText("cg-family-heading", familyOverview.family_name);
@@ -607,14 +987,12 @@ function renderCaregiverShell() {
               <button class="btn btn-secondary" onclick="resolveCareAlert(${ua.id}, 'resolve')" type="button">${escapeHtml(t("care.resolve"))}</button>
               <button class="btn btn-secondary" onclick="resolveCareAlert(${ua.id}, 'snooze')" type="button">${escapeHtml(t("care.snooze"))}</button>
             </div>
-          </div>
-        `).join("")}
+          </div>`).join("")}
         <div class="row-gap wrap">
           <button class="btn btn-primary" onclick="openParentPlans(${m.id})" type="button">${escapeHtml(t("care.edit_plans"))}</button>
           <button class="btn btn-secondary" onclick="openParentTrends(${m.id})" type="button">${escapeHtml(t("care.view_trends"))}</button>
         </div>
-      </div>
-    `;
+      </div>`;
   }).join("");
 
   // Plans tab
@@ -632,9 +1010,7 @@ function renderCaregiverShell() {
   }
   renderPlanTemplates();
 
-  // Trends tab
-  const simBtn = document.getElementById("btn-sim-demo");
-  if (simBtn) simBtn.style.display = dash.is_demo ? "inline-flex" : "none";
+  // Trends tab (FULL parity: vitals + history, sleep + 7d bank, mood/pain/habits, meals + nutrients, exercises + target strain, advanced insights)
   setText("cg-trends-source-line", dash.is_demo ? t("care.source_demo") : t("care.source_manual"));
   const hm = dash.systems && dash.systems.health_monitor;
   document.getElementById("cg-trends-vitals").innerHTML = hm && hm.hidden
@@ -644,16 +1020,65 @@ function renderCaregiverShell() {
         <div class="row-between"><span class="meta-txt">${escapeHtml(isHi ? hv.label_hi : hv.label_en)}</span><span class="badge badge-neutral">${escapeHtml(sourceLabel(hv.source))}</span></div>
         <strong>${escapeHtml(hv.value)}</strong>
         ${statusBadgeHtml(hv.status === "in_range" ? "good" : (hv.status === "watch" ? "watch" : "urgent"), t(hv.status === "in_range" ? "status.in_range" : (hv.status === "watch" ? "status.watch_short" : "status.alert")))}
-      </div>
-    `).join("") : `<p class="muted-txt">${escapeHtml(t("care.no_vitals"))}</p>`);
+      </div>`).join("") : `<p class="muted-txt">${escapeHtml(t("care.no_vitals"))}</p>`);
+
+  document.getElementById("cg-trends-vitals-history").innerHTML = hm && hm.hidden
+    ? `<p class="muted-txt">${escapeHtml(t("care.vitals_hidden"))}</p>`
+    : buildVitalsHistoryHtml((dash.vitals && dash.vitals.history) || []);
+
+  const sl = (dash.systems && dash.systems.sleep) || {};
+  document.getElementById("cg-trends-sleep-card").innerHTML = `
+    <div class="row-between wrap">
+      <h2 class="card-title">${escapeHtml(t("care.sleep_summary"))}</h2>
+      <span class="badge badge-neem">${escapeHtml(String(sl.hours || 0))}h / ${escapeHtml(String(sl.goal_hours || 7.5))}h</span>
+    </div>
+    ${buildSleepStagesHtml(sl)}
+    <div class="chart-box tall">${buildSleepBankSvg(dash.history_7d || [], sl.goal_hours || 7.5)}</div>`;
+
+  const j = dash.journal || {};
+  const activeHabits = (j.habit_catalog || []).filter((h) => j.habits && j.habits[h.id]);
+  document.getElementById("cg-trends-mood-card").innerHTML = j.hidden
+    ? `<p class="muted-txt">${escapeHtml(t("care.vitals_hidden"))}</p>`
+    : `<h2 class="card-title">${escapeHtml(t("care.mood_habits"))}</h2>
+      ${(j.mood != null || j.joint_pain_level != null) ? `
+        <div class="triad-grid">
+          <div class="triad-tile"><strong>${j.mood != null ? j.mood : "—"}/5</strong><span>${escapeHtml(t("care.mood_label"))}</span></div>
+          <div class="triad-tile"><strong>${j.joint_pain_level != null ? j.joint_pain_level : "—"}/5</strong><span>${escapeHtml(t("care.pain_label"))}</span></div>
+          <div class="triad-tile"><strong>${Number(sl.nap_minutes || 0)}m</strong><span>${escapeHtml(t("care.nap_short"))}</span></div>
+        </div>` : `<p class="muted-txt">${escapeHtml(t("care.no_mood"))}</p>`}
+      ${activeHabits.length ? `<div class="chips-wrap">${activeHabits.map((h) => `<span class="badge badge-good">${window.iconSvg(h.icon || "check", 14)} ${escapeHtml(isHi ? h.name_hi : h.name_en)}</span>`).join("")}</div>` : ""}`;
+
+  document.getElementById("cg-trends-nutrients").innerHTML = dash.meals_hidden
+    ? `<p class="muted-txt">${escapeHtml(t("care.meals_hidden"))}</p>`
+    : buildNutrientsBarsHtml(dash.consumed, dash.targets);
 
   document.getElementById("cg-trends-meals").innerHTML = dash.meals_hidden
     ? `<p class="muted-txt">${escapeHtml(t("care.meals_hidden"))}</p>`
     : (dash.meals && dash.meals.length ? dash.meals.map((m) => `
       <div class="list-row">
         <div><strong>${escapeHtml(isHi ? m.dish_name_hi : m.dish_name_en)}</strong><div class="meta-txt">${Math.round(m.calories)} ${escapeHtml(t("meals.cal"))} · ${escapeHtml(sourceLabel(m.data_source))}</div></div>
-      </div>
-    `).join("") : `<p class="muted-txt">${escapeHtml(t("meals.none_logged"))}</p>`);
+      </div>`).join("") : `<p class="muted-txt">${escapeHtml(t("meals.none_logged"))}</p>`);
+
+  const fp = dash.assigned_fitness_plan;
+  const stSys = (dash.systems && dash.systems.strain) || {};
+  const wList = dash.workouts || [];
+  document.getElementById("cg-trends-exercise-card").innerHTML = `
+    <div class="row-between wrap">
+      <h2 class="card-title">${escapeHtml(t("care.exercise_history"))}</h2>
+      <span class="badge badge-neem">${fp ? `${fp.completed_count}/${fp.total_count} ${escapeHtml(t("task.done"))}` : `${wList.length}`}</span>
+    </div>
+    <p class="meta-txt">${escapeHtml(t("care.target_strain_line", { min: stSys.target_min_21 != null ? stSys.target_min_21 : "—", max: stSys.target_max_21 != null ? stSys.target_max_21 : "—", cur: stSys.strain_21 != null ? stSys.strain_21 : "—" }))}</p>
+    <div class="list-group">
+      ${wList.length ? wList.map((w) => `
+        <div class="list-row">
+          <div><strong>${escapeHtml(isHi ? w.name_hi : w.name_en)}</strong><div class="meta-txt">${escapeHtml(String(w.duration_minutes || ""))} min · +${escapeHtml(String(w.strain_added || 0))} strain</div></div>
+          <span class="badge badge-good">${window.iconSvg("check", 14)} ${escapeHtml(t("task.done"))}</span>
+        </div>`).join("") : `<p class="muted-txt">${escapeHtml(t("care.no_exercises"))}</p>`}
+    </div>`;
+
+  document.getElementById("cg-trends-advanced").innerHTML = `
+    <h2 class="card-title">${escapeHtml(t("care.advanced_section"))}</h2>
+    ${buildAdvancedCardsHtml("cg-adv")}`;
 
   // Alerts tab
   const allUrgent = [];
@@ -666,14 +1091,10 @@ function renderCaregiverShell() {
         <button class="btn btn-secondary" onclick="resolveCareAlert(${ua.id}, 'resolve')" type="button">${escapeHtml(t("care.resolve"))}</button>
         <button class="btn btn-secondary" onclick="resolveCareAlert(${ua.id}, 'snooze')" type="button">${escapeHtml(t("care.snooze"))}</button>
       </div>
-    </div>
-  `).join("") : `<div class="card"><p class="body-txt">${window.iconSvg("check-circle", 18)} ${escapeHtml(t("care.no_alerts"))}</p></div>`;
+    </div>`).join("") : `<div class="card"><p class="body-txt">${window.iconSvg("check-circle", 18)} ${escapeHtml(t("care.no_alerts"))}</p></div>`;
 }
 
-async function onCaregiverParentChange(midStr) {
-  activeMemberId = parseInt(midStr, 10);
-  await refreshAll();
-}
+async function onCaregiverParentChange(midStr) { activeMemberId = parseInt(midStr, 10); await refreshAll(); }
 async function openParentPlans(mid) { activeMemberId = mid; await refreshAll(); switchCaregiverTab("plans"); }
 async function openParentTrends(mid) { activeMemberId = mid; await refreshAll(); switchCaregiverTab("trends"); }
 
@@ -692,15 +1113,13 @@ function renderPlanTemplates() {
       <strong>${escapeHtml(isHi ? p.name_hi : p.name_en)}</strong>
       <span>${escapeHtml(isHi ? p.focus_hi : p.focus_en)}</span>
       <span>${escapeHtml(isHi ? p.author_hi : p.author_en)} · ${escapeHtml(t("care.reviewed", { date: p.last_reviewed || "" }))} · ${escapeHtml(isHi ? p.who_for_hi : p.who_for_en)}</span>
-    </button>
-  `).join("");
+    </button>`).join("");
   document.getElementById("fitness-plan-templates-list").innerHTML = templates.fitness_plans.map((p) => `
     <button type="button" class="tpl-card ${p.id === selectedFitnessPlanId ? 'selected' : ''}" onclick="selectedFitnessPlanId='${p.id}';renderPlanTemplates();">
       <strong>${escapeHtml(isHi ? p.name_hi : p.name_en)}</strong>
       <span>${escapeHtml(isHi ? p.focus_hi : p.focus_en)}</span>
       <span>${escapeHtml(isHi ? p.author_hi : p.author_en)} · ${escapeHtml(t("care.reviewed", { date: p.last_reviewed || "" }))} · ${escapeHtml(isHi ? p.who_for_hi : p.who_for_en)}</span>
-    </button>
-  `).join("");
+    </button>`).join("");
 }
 
 // ---------- Actions ----------
@@ -709,6 +1128,11 @@ async function toggleMedicine() {
   showToast(res.habits && res.habits.medicines_on_time ? t("toast.med_ok") : t("toast.med_undo"));
   await refreshAll();
 }
+function toggleLocalHabit(hid) {
+  journalHabits[hid] = !journalHabits[hid];
+  renderHabitsGrid("hc-habits-grid");
+  renderHabitsGrid("hj-habits-grid");
+}
 async function completePlanMeal(slotKey) {
   await apiFetch(`/api/member/${activeMemberId}/complete-plan-meal`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slot_key: slotKey }) });
   showToast(t("toast.meal_ok"));
@@ -716,40 +1140,52 @@ async function completePlanMeal(slotKey) {
 }
 async function logWater(delta) {
   const res = await apiFetch("/api/log-water", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, delta }) });
-  setText("chk-water-val", res.water_glasses);
+  setText("hc-water-val", res.water_glasses);
   showToast(t("toast.water_ok"));
   await refreshAll();
 }
-function openCheckinModal() {
-  document.getElementById("chk-sleep").value = (dash.systems && dash.systems.sleep && dash.systems.sleep.hours) || 7;
-  setText("chk-water-val", (dash.systems && dash.systems.nutrition_score && dash.systems.nutrition_score.water_glasses) || 0);
-  renderCheckinChips();
-  openModal("checkin-modal");
-}
 function renderCheckinChips() {
-  document.getElementById("mood-chips").innerHTML = [1, 2, 3, 4, 5].map((n) => `<button type="button" class="chip-toggle ${n === checkinMood ? 'active' : ''}" onclick="checkinMood=${n};renderCheckinChips();">${n}</button>`).join("");
-  document.getElementById("pain-chips").innerHTML = [1, 2, 3, 4, 5].map((n) => `<button type="button" class="chip-toggle ${n === checkinPain ? 'active' : ''}" onclick="checkinPain=${n};renderCheckinChips();">${n}</button>`).join("");
+  const m = document.getElementById("hc-mood-chips");
+  const p = document.getElementById("hc-pain-chips");
+  if (m) m.innerHTML = [1, 2, 3, 4, 5].map((n) => `<button type="button" class="chip-toggle ${n === checkinMood ? 'active' : ''}" onclick="checkinMood=${n};renderCheckinChips();">${n}</button>`).join("");
+  if (p) p.innerHTML = [1, 2, 3, 4, 5].map((n) => `<button type="button" class="chip-toggle ${n === checkinPain ? 'active' : ''}" onclick="checkinPain=${n};renderCheckinChips();">${n}</button>`).join("");
 }
-async function saveCheckin() {
-  await apiFetch("/api/journal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, sleep_hours: +document.getElementById("chk-sleep").value, mood: checkinMood, joint_pain_level: checkinPain }) });
-  closeModal("checkin-modal");
+async function saveHealthCheckin() {
+  await apiFetch("/api/journal", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      member_id: activeMemberId,
+      sleep_hours: +document.getElementById("hc-sleep").value,
+      nap_minutes: +document.getElementById("hc-nap").value,
+      mood: checkinMood,
+      joint_pain_level: checkinPain,
+      habits: journalHabits,
+    }),
+  });
   showToast(t("toast.saved"));
   await refreshAll();
 }
-function openVitalsModal() { openModal("vitals-modal"); }
+async function saveJournalNotes() {
+  const notes = document.getElementById("journal-notes-input").value;
+  await apiFetch("/api/journal", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ member_id: activeMemberId, notes, habits: journalHabits, mood: checkinMood, joint_pain_level: checkinPain }),
+  });
+  showToast(t("toast.saved"));
+  await refreshAll();
+}
 function openHelpModal() { openModal("help-modal"); }
 function openAddParentModal() { openModal("add-parent-modal"); }
 
-async function saveVitals(e) {
+async function saveInlineVitals(e) {
   e.preventDefault();
   const payload = { member_id: activeMemberId };
-  [["vit-bp-sys", "bp_systolic"], ["vit-bp-dia", "bp_diastolic"], ["vit-fbs", "blood_sugar_fasting"], ["vit-ppbs", "blood_sugar_pp"], ["vit-rhr", "resting_hr"], ["vit-spo2", "spo2"]].forEach(([id, k]) => {
+  [["hv-bp-sys", "bp_systolic"], ["hv-bp-dia", "bp_diastolic"], ["hv-fbs", "blood_sugar_fasting"], ["hv-ppbs", "blood_sugar_pp"], ["hv-rhr", "resting_hr"], ["hv-spo2", "spo2"]].forEach(([id, k]) => {
     const v = document.getElementById(id).value;
     if (v !== "") payload[k] = +v;
   });
   try {
     const res = await apiFetch("/api/vitals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    closeModal("vitals-modal");
     if (res.urgent_alert) {
       setText("urgent-modal-title", t("status.urgent"));
       setText("urgent-modal-msg", window.AM_I18N.getLang() === "hi" ? res.urgent_alert.message_hi : res.urgent_alert.message_en);
@@ -761,14 +1197,69 @@ async function saveVitals(e) {
   } catch (err) { showToast(err.message); }
 }
 
-function togglePackagedSection() {
-  const el = document.getElementById("p-packaged-wrap");
-  const open = el.style.display === "none";
-  el.style.display = open ? "flex" : "none";
-  document.getElementById("btn-packaged-more").setAttribute("aria-expanded", open ? "true" : "false");
+// Health Coach (with symptom red-flag emergency 112 + refusal notice)
+function askCoachPreset(key) {
+  const q = t(`health.coach_${key}`);
+  document.getElementById("coach-q-input").value = q;
+  runCoachQuery(q);
+}
+function submitCoachQuestion(e) {
+  e.preventDefault();
+  const q = document.getElementById("coach-q-input").value.trim();
+  if (q) runCoachQuery(q);
+}
+async function runCoachQuery(q) {
+  const box = document.getElementById("coach-reply-box");
+  box.style.display = "block";
+  box.innerHTML = `<p class="muted-txt">${escapeHtml(t("health.coach_thinking"))}</p>`;
+  try {
+    const res = await apiFetch("/api/coach", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ member_id: activeMemberId, question: q, lang: window.AM_I18N.getLang() }),
+    });
+    lastCoachReply = res;
+    renderCoachReply(res);
+  } catch (err) {
+    box.innerHTML = `<div class="urgent-box"><p>${escapeHtml(err.message)}</p></div>`;
+  }
+}
+function renderCoachReply(res) {
+  const box = document.getElementById("coach-reply-box");
+  if (!box || !res) return;
+  box.style.display = "block";
+  const isEm = Boolean(res.is_emergency || res.source === "emergency_guidance");
+  const isRef = res.source === "safety_refusal";
+  const cls = isEm ? "coach-reply emergency stack-sm" : (isRef ? "coach-reply refusal stack-sm" : "coach-reply stack-sm");
+  box.innerHTML = `
+    <div class="${cls}" role="${isEm ? "alert" : "status"}">
+      ${isEm ? `<strong>${window.iconSvg("shield-alert", 18)} ${escapeHtml(t("health.coach_emergency_title"))}</strong>` : (isRef ? `<strong>${window.iconSvg("alert-triangle", 18)} ${escapeHtml(t("health.coach_refusal_tag"))}</strong>` : "")}
+      <p class="body-txt" style="color:inherit;">${escapeHtml(res.reply || "")}</p>
+      <div class="row-gap wrap">
+        ${isEm ? `<a class="btn btn-emergency" href="tel:112">${window.iconSvg("phone", 20)} ${escapeHtml(t("help.call_112"))}</a>` : ""}
+        <button class="btn btn-secondary" onclick="speakCoachReply()" type="button">${window.iconSvg("volume", 18)} ${escapeHtml(t("action.listen"))}</button>
+      </div>
+    </div>`;
 }
 
-// Camera, voice & food analysis
+// Meals, meal types, barcode, camera, voice, reset
+function setMealType(mt) {
+  currentMealType = mt;
+  document.querySelectorAll("#p-meal-type-chips .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-meal-type") === mt);
+  });
+}
+function analyzeBarcode(e) {
+  e.preventDefault();
+  const code = document.getElementById("barcode-input").value.trim();
+  if (code) analyzeFood({ barcode: code });
+}
+function confirmResetMeals() {
+  openConfirm(t("meals.reset_confirm"), async () => {
+    await apiFetch("/api/clear-today", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId }) });
+    showToast(t("toast.saved"));
+    await refreshAll();
+  }, t("action.reset"));
+}
 function startVoiceMealInput() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { showToast(t("toast.voice_err")); return; }
@@ -827,6 +1318,7 @@ async function analyzeFood(extra) {
 function renderAnalysisResult(a) {
   const isHi = window.AM_I18N.getLang() === "hi";
   const mp = dash && dash.assigned_meal_plan;
+  const tot = a.totals || {};
   const giKind = a.glycemic_impact === "low" ? "good" : (a.glycemic_impact === "moderate" ? "watch" : "urgent");
   const giLbl = a.glycemic_impact === "low" ? t("meals.gi_low") : (a.glycemic_impact === "moderate" ? t("meals.gi_moderate") : t("meals.gi_high"));
   const notes = (isHi ? a.health_notes_hi : a.health_notes_en) || [];
@@ -834,13 +1326,27 @@ function renderAnalysisResult(a) {
     ${mp ? `<span class="meta-txt">${escapeHtml(isHi ? mp.plan_name_hi : mp.plan_name_en)}</span>` : ""}
     <div class="row-between wrap">
       <h3 class="card-title">${escapeHtml(isHi ? a.dish_name_hi : a.dish_name_en)}</h3>
-      <button class="btn btn-secondary" onclick="speakText('${escapeHtml(isHi ? a.dish_name_hi : a.dish_name_en)}')" type="button">${window.iconSvg("volume", 18)} ${escapeHtml(t("action.listen"))}</button>
+      <button class="btn btn-secondary" onclick="speakMealResult()" type="button">${window.iconSvg("volume", 18)} ${escapeHtml(t("action.listen"))}</button>
     </div>
-    <div class="row-gap wrap">${statusBadgeHtml(giKind, giLbl)} <span class="badge badge-neutral">${escapeHtml(sourceLabel(a.data_source))}</span></div>
+    <div class="row-gap wrap">
+      ${statusBadgeHtml(giKind, giLbl)}
+      <span class="badge badge-neem">${escapeHtml(t("meals.quality_score", { score: a.food_quality_score || 0 }))}</span>
+      <span class="badge badge-neutral">${escapeHtml(sourceLabel(a.data_source))}</span>
+    </div>
+    <div class="macro-grid">
+      <div class="macro-tile"><strong>${Math.round(tot.calories || 0)}</strong><span>${escapeHtml(t("meals.calories"))}</span></div>
+      <div class="macro-tile"><strong>${tot.protein || 0}${escapeHtml(t("meals.g"))}</strong><span>${escapeHtml(t("meals.protein"))}</span></div>
+      <div class="macro-tile"><strong>${tot.calcium || 0}${escapeHtml(t("meals.mg"))}</strong><span>${escapeHtml(t("meals.calcium"))}</span></div>
+      <div class="macro-tile"><strong>${tot.fiber || 0}${escapeHtml(t("meals.g"))}</strong><span>${escapeHtml(t("meals.fiber"))}</span></div>
+      <div class="macro-tile"><strong>${tot.sodium || 0}${escapeHtml(t("meals.mg"))}</strong><span>${escapeHtml(t("meals.sodium"))}</span></div>
+    </div>
+    <div class="stack-sm">
+      <span class="meta-txt">${escapeHtml(t("meals.glucose_curve"))}</span>
+      <div class="chart-box compact">${buildAreaSvg(a.glucose_curve || [], "var(--neem)", "res-gc", 220)}</div>
+    </div>
     ${notes.length ? `<p class="body-txt">${escapeHtml(notes[0])}</p>` : ""}
     <div class="disclaimer-bar">${window.iconSvg("alert-circle", 18)}<span>${escapeHtml(isHi ? (a.disclaimer_hi || t("disclaimer")) : (a.disclaimer_en || t("disclaimer")))}</span></div>
-    <button class="btn btn-primary btn-lg btn-full" onclick="logCurrentAnalysis()" type="button">${window.iconSvg("check", 20)} ${escapeHtml(t("action.add_diary"))}</button>
-  `;
+    <button class="btn btn-primary btn-lg btn-full" onclick="logCurrentAnalysis()" type="button">${window.iconSvg("check", 20)} ${escapeHtml(t("action.add_diary"))}</button>`;
 }
 async function logCurrentAnalysis() {
   if (!currentAnalysis) return;
@@ -850,13 +1356,13 @@ async function logCurrentAnalysis() {
 }
 async function logRecMeal(enc) {
   const r = JSON.parse(decodeURIComponent(enc));
-  await apiFetch("/api/log-meal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, meal_type: "dinner", dish_name_en: r.title_en, dish_name_hi: r.title_hi, totals: { calories: r.calories, protein: 16.5, carbs: 28, fat: 6, fiber: 6.5, calcium: 260, sodium: 180, potassium: 300 }, health_notes_en: [r.why_for_you_en], health_notes_hi: [r.why_for_you_hi], food_quality_score: 91, glycemic_impact: "low", data_source: "manual" }) });
+  await apiFetch("/api/log-meal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, meal_type: currentMealType || "dinner", dish_name_en: r.title_en, dish_name_hi: r.title_hi, totals: { calories: r.calories, protein: 16.5, carbs: 28, fat: 6, fiber: 6.5, calcium: 260, sodium: 180, potassium: 300 }, health_notes_en: [r.why_for_you_en], health_notes_hi: [r.why_for_you_hi], food_quality_score: 91, glycemic_impact: "low", data_source: "manual" }) });
   showToast(t("toast.meal_ok"));
   await refreshAll();
 }
 async function deleteMeal(id) { await apiFetch(`/api/meal/${id}`, { method: "DELETE" }); await refreshAll(); }
 
-// Exercise & Timer
+// Exercise & Timer (with Halfway + Last 10s spoken cues)
 async function logWorkout(exId) {
   await apiFetch("/api/log-workout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, exercise_id: exId }) });
   showToast(t("toast.ex_ok"));
@@ -868,7 +1374,9 @@ function openTimer(exId) {
   const isHi = window.AM_I18N.getLang() === "hi";
   setText("timer-title", isHi ? ex.name_hi : ex.name_en);
   setText("timer-sub", isHi ? ex.duration_hi : ex.duration_en);
-  timerLeft = ex.timer_seconds || 60;
+  timerTotal = ex.timer_seconds || 60;
+  timerLeft = timerTotal;
+  timerHalfSpoken = false;
   timerRunning = true;
   updateTimerDisplay();
   setText("btn-timer-toggle", t("action.pause"));
@@ -878,7 +1386,11 @@ function openTimer(exId) {
     if (!timerRunning) return;
     timerLeft -= 1;
     updateTimerDisplay();
-    if (timerLeft === 10) speakText(isHi ? "आखिरी 10 सेकंड" : "Last 10 seconds");
+    if (!timerHalfSpoken && timerTotal >= 20 && timerLeft === Math.floor(timerTotal / 2)) {
+      timerHalfSpoken = true;
+      speakText(t("move.halfway"));
+    }
+    if (timerLeft === 10) speakText(t("move.last_10"));
     if (timerLeft <= 0) finishTimedExercise();
   }, 1000);
 }
@@ -887,7 +1399,7 @@ function toggleTimer() { timerRunning = !timerRunning; setText("btn-timer-toggle
 async function finishTimedExercise() { const ex = timerEx; closeTimer(); if (ex) await logWorkout(ex.id); }
 function closeTimer() { clearInterval(timerInterval); timerRunning = false; closeModal("timer-modal"); }
 
-// Invites, Approvals, Alerts, Plans, Privacy
+// Invites, Approvals, Alerts, Plans, Privacy, Wearable, CSV
 async function generateInviteLink() {
   try {
     const res = await apiFetch("/api/family/invites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: "parent" }) });
@@ -916,8 +1428,7 @@ async function loadPendingApprovals() {
         <button class="btn btn-primary" onclick="decideApproval(${p.id}, 'approve')" type="button">${escapeHtml(t("care.approve"))}</button>
         <button class="btn btn-danger" onclick="decideApproval(${p.id}, 'reject')" type="button">${escapeHtml(t("care.reject"))}</button>
       </div>
-    </div>
-  `).join("");
+    </div>`).join("");
 }
 async function decideApproval(uid, decision) {
   await apiFetch(`/api/family/approvals/${uid}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }) });
@@ -960,7 +1471,13 @@ async function submitAddParent(e) {
   await refreshAll();
 }
 async function syncWearable() {
-  try { await apiFetch("/api/wearable-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId }) }); showToast(t("toast.saved")); await refreshAll(); } catch (err) { showToast(err.message); }
+  try {
+    const res = await apiFetch("/api/wearable-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId }) });
+    const msg = window.AM_I18N.getLang() === "hi" ? (res.message_hi || res.source) : (res.message_en || res.source);
+    setText("p-wearable-status", msg || "");
+    showToast(msg || t("toast.saved"));
+    await refreshAll();
+  } catch (err) { showToast(err.message); }
 }
 function exportHealthCsv() {
   const rows = [["Date", "SleepHrs", "Recovery", "Strain", "Stress", "EnergyBank"], ...(dash.history_7d || []).map((d) => [d.date, d.sleep_hours, d.recovery_score, d.strain_score, d.stress_score, d.energy_bank])];
@@ -968,6 +1485,7 @@ function exportHealthCsv() {
   a.href = URL.createObjectURL(new Blob([rows.map((r) => r.join(",")).join("\n")], { type: "text/csv" }));
   a.download = `${dash.profile.name}-health.csv`;
   a.click();
+  showToast(t("toast.saved"));
 }
 async function saveProfile(e) {
   e.preventDefault();
@@ -1031,6 +1549,20 @@ function speakTodaySummary() {
   const greeting = document.getElementById("p-greeting").textContent;
   const msg = document.getElementById("p-ring-message").textContent;
   speakText(`${greeting}. ${msg}`);
+}
+function speakRecommendations() {
+  if (!dash || !(dash.recommendations || []).length) return;
+  const isHi = window.AM_I18N.getLang() === "hi";
+  speakText(dash.recommendations.map((r) => isHi ? r.title_hi : r.title_en).join(", "));
+}
+function speakMealResult() {
+  if (!currentAnalysis) return;
+  const isHi = window.AM_I18N.getLang() === "hi";
+  const notes = (isHi ? currentAnalysis.health_notes_hi : currentAnalysis.health_notes_en) || [];
+  speakText(`${isHi ? currentAnalysis.dish_name_hi : currentAnalysis.dish_name_en}. ${notes[0] || ""}`);
+}
+function speakCoachReply() {
+  if (lastCoachReply && lastCoachReply.reply) speakText(lastCoachReply.reply);
 }
 function speakExercise(exId) {
   const ex = (dash.exercises || []).find((e) => e.id === exId); if (!ex) return;

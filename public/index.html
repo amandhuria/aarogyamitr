@@ -136,7 +136,8 @@
   </section>
 
   <!-- ===================================================== -->
-  <!-- VIEW 2: PARENT SHELL (4 tabs only, zero athlete view) -->
+  <!-- VIEW 2: PARENT SHELL (Today / Meals / Move / Health)  -->
+  <!-- Settings opens from the header gear button.           -->
   <!-- ===================================================== -->
   <div id="shell-parent" data-shell="parent" style="display:none;">
     <header class="shell-topbar">
@@ -145,15 +146,20 @@
           <div class="brand-mark" aria-hidden="true">A</div>
           <span class="brand-name" data-i18n="brand">AarogyaMitr</span>
         </div>
-        <div class="lang-switch" role="group" aria-label="Language">
-          <button class="lang-btn active" data-lang-btn="en" onclick="setLanguage('en')" type="button">EN</button>
-          <button class="lang-btn" data-lang-btn="hi" onclick="setLanguage('hi')" type="button">हिं</button>
+        <div class="topbar-controls">
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button class="lang-btn active" data-lang-btn="en" onclick="setLanguage('en')" type="button">EN</button>
+            <button class="lang-btn" data-lang-btn="hi" onclick="setLanguage('hi')" type="button">हिं</button>
+          </div>
+          <button class="icon-btn" id="p-btn-settings" onclick="openParentSettings()" type="button" data-i18n-aria="nav.settings" aria-label="Settings">
+            <span data-icon="settings" data-icon-size="22"></span>
+          </button>
         </div>
       </div>
     </header>
 
     <main class="parent-main">
-      <!-- Parent Tab 1: Today -->
+      <!-- Parent Tab 1: Today (simple, calm, Day Ring + 4 rows + Care Plan quick row) -->
       <section id="p-tab-today" class="tab-pane active">
         <div class="hero-card stack-sm center-text">
           <h1 class="hero-greeting" id="p-greeting">Namaste</h1>
@@ -173,10 +179,26 @@
 
         <div class="stack-sm" id="p-task-rows"></div>
 
-        <button class="btn btn-secondary btn-full" onclick="openVitalsModal()" type="button">
+        <div class="quick-strip">
+          <div class="water-pill">
+            <span class="row-gap"><span data-icon="droplet" data-icon-size="20"></span><strong id="p-water-label">0 / 8 glasses</strong></span>
+            <span class="row-gap">
+              <button class="btn btn-secondary" onclick="logWater(-1)" type="button" aria-label="Remove glass" style="padding:0 0.7rem;">-</button>
+              <button class="btn btn-soft" onclick="logWater(1)" type="button" style="padding:0 0.85rem;" data-i18n="today.plus_glass">+1 glass</button>
+            </span>
+          </div>
+          <button class="btn btn-secondary btn-lg" onclick="jumpToSnapFood()" type="button">
+            <span data-icon="camera" data-icon-size="20"></span>
+            <span data-i18n="today.snap_food">Snap food</span>
+          </button>
+        </div>
+
+        <button class="btn btn-secondary btn-full" onclick="openHealthSub('vitals')" type="button">
           <span data-icon="activity" data-icon-size="20"></span>
           <span data-i18n="task.vitals">Check BP and sugar</span>
         </button>
+
+        <div id="p-today-adv-slot" class="stack-sm" style="display:none;"></div>
 
         <div class="persistent-actions">
           <a class="btn btn-primary btn-lg" id="p-call-family-btn" href="tel:">
@@ -190,13 +212,31 @@
         </div>
       </section>
 
-      <!-- Parent Tab 2: Meals -->
+      <!-- Parent Tab 2: Meals (Full Spec 3 parity) -->
       <section id="p-tab-meals" class="tab-pane">
         <h1 class="page-title" data-i18n="meals.title">Meals</h1>
-        <div id="p-next-meal-suggestion"></div>
 
         <div class="card stack-sm">
+          <div class="row-between wrap">
+            <div>
+              <h2 class="card-title" id="p-meals-plan-name" data-i18n="meals.assigned_plan">Planned meals</h2>
+              <div class="meta-txt" id="p-meals-plan-note"></div>
+            </div>
+            <span class="badge badge-neem" id="p-meals-progress-badge">0 / 4</span>
+          </div>
+          <div id="p-meals-plan-list" class="list-group"></div>
+        </div>
+
+        <div id="p-next-meal-suggestion"></div>
+
+        <div class="card stack-sm" id="p-meal-logger-card">
           <p class="body-txt" data-i18n="meals.scan_sub">Take a photo of your plate, speak your meal, or tap a common dish.</p>
+          <div class="seg-bar" id="p-meal-type-chips" role="group" aria-label="Meal type">
+            <button class="seg-btn" data-meal-type="breakfast" onclick="setMealType('breakfast')" type="button" data-i18n="meals.breakfast">Breakfast</button>
+            <button class="seg-btn active" data-meal-type="lunch" onclick="setMealType('lunch')" type="button" data-i18n="meals.lunch">Lunch</button>
+            <button class="seg-btn" data-meal-type="snack" onclick="setMealType('snack')" type="button" data-i18n="meals.snack">Snack</button>
+            <button class="seg-btn" data-meal-type="dinner" onclick="setMealType('dinner')" type="button" data-i18n="meals.dinner">Dinner</button>
+          </div>
           <div class="preview-wrap" id="camera-preview-wrap" style="display:none;">
             <video id="camera-video" autoplay playsinline style="display:none;"></video>
             <img id="preview-img" src="" alt="Plate preview" style="display:none;">
@@ -229,23 +269,34 @@
 
         <div id="analysis-result-card" class="card stack-sm" style="display:none;"></div>
 
-        <div class="card stack-sm">
-          <h2 class="card-title" data-i18n="meals.assigned_plan">Planned meals</h2>
-          <div id="p-meals-plan-list" class="list-group"></div>
-        </div>
-
         <div class="stack-sm">
           <h2 class="card-title" data-i18n="meals.popular_plates">Popular plates</h2>
           <div class="preset-grid" id="p-presets-grid"></div>
         </div>
 
-        <div class="card stack-sm">
-          <button class="btn btn-secondary btn-full" onclick="togglePackagedSection()" type="button" aria-expanded="false" id="btn-packaged-more">
-            <span data-icon="chevron-right" data-icon-size="18"></span>
-            <span data-i18n="meals.packaged_more">More: packaged foods</span>
-          </button>
-          <div id="p-packaged-wrap" style="display:none;" class="stack-sm"></div>
+        <div class="card stack-sm" id="p-packaged-card">
+          <h2 class="card-title row-gap"><span data-icon="scan-barcode" data-icon-size="20"></span><span data-i18n="meals.scan_packet">Scan a packet</span></h2>
+          <form class="inline-form" onsubmit="analyzeBarcode(event)">
+            <label for="barcode-input" class="sr-only" data-i18n="meals.barcode_ph">Enter barcode or pick a packet</label>
+            <input type="text" id="barcode-input" class="input" data-i18n-placeholder="meals.barcode_ph">
+            <button type="submit" class="btn btn-secondary" data-i18n="action.check">Check</button>
+          </form>
+          <div id="p-packaged-wrap" class="stack-sm"></div>
         </div>
+
+        <details id="p-nutrients-details" class="card nutrients-details">
+          <summary>
+            <span class="row-gap"><span data-icon="bar-chart" data-icon-size="20"></span><span data-i18n="meals.nutrients_title">Today's nutrients</span></span>
+            <span class="chev-rot" data-icon="chevron-down" data-icon-size="20"></span>
+          </summary>
+          <div class="stack-sm" style="margin-top:0.8rem;">
+            <div id="p-nutrients-bars" class="stack-sm"></div>
+            <button class="btn btn-danger" onclick="confirmResetMeals()" type="button" style="align-self:flex-start;">
+              <span data-icon="trash" data-icon-size="18"></span>
+              <span data-i18n="action.reset">Reset</span>
+            </button>
+          </div>
+        </details>
 
         <div class="card stack-sm">
           <h2 class="card-title" data-i18n="meals.logged_today">Logged today</h2>
@@ -253,18 +304,255 @@
         </div>
       </section>
 
-      <!-- Parent Tab 3: Move -->
+      <!-- Parent Tab 3: Move (Full assigned routine + ALL exercises + runner) -->
       <section id="p-tab-move" class="tab-pane">
-        <div>
-          <h1 class="page-title" data-i18n="move.title">Move</h1>
-          <p class="muted-txt" data-i18n="move.subtitle">Gentle exercises selected for you today.</p>
+        <div class="card stack-sm">
+          <div class="row-between wrap">
+            <div>
+              <h1 class="page-title" data-i18n="move.title">Move</h1>
+              <p class="muted-txt" id="p-move-plan-name" data-i18n="move.subtitle">Gentle exercises selected for you today.</p>
+              <div class="meta-txt" id="p-move-plan-note"></div>
+            </div>
+            <span class="badge badge-neem" id="p-move-progress-badge">0 / 3</span>
+          </div>
         </div>
         <div class="stack" id="p-exercise-list"></div>
       </section>
 
-      <!-- Parent Tab 4: Me -->
-      <section id="p-tab-me" class="tab-pane">
-        <h1 class="page-title" data-i18n="me.title">Me</h1>
+      <!-- Parent Tab 4: Health (Spec 3 Sec 3 clean 6-row hub + full sub-screens + Coach) -->
+      <section id="p-tab-health" class="tab-pane">
+        <!-- Hub view -->
+        <div id="p-health-hub" class="health-subpane active">
+          <div class="row-between wrap">
+            <div>
+              <h1 class="page-title" data-i18n="health.title">Health</h1>
+              <div class="row-gap wrap" style="margin-top:0.3rem;">
+                <span class="muted-txt" data-i18n="health.today_prefix">Today:</span>
+                <span id="p-health-status-badge"></span>
+              </div>
+            </div>
+            <button class="btn btn-soft" onclick="speakTodaySummary()" type="button">
+              <span data-icon="volume" data-icon-size="18"></span>
+              <span data-i18n="action.listen">Listen</span>
+            </button>
+          </div>
+
+          <button class="btn btn-primary btn-lg btn-full" onclick="openHealthSub('coach')" type="button">
+            <span data-icon="message-circle" data-icon-size="22"></span>
+            <span data-i18n="health.ask_coach">Ask Health Coach</span>
+          </button>
+
+          <div class="stack-sm">
+            <button class="task-row" type="button" onclick="openHealthSub('vitals')">
+              <span class="task-icon"><span data-icon="activity" data-icon-size="24"></span></span>
+              <span class="task-body">
+                <span class="task-title" data-i18n="health.row_vitals">Log BP and sugar</span>
+                <span class="task-meta" data-i18n="health.row_vitals_sub">Record readings, view history, or sync demo watch data</span>
+              </span>
+              <span aria-hidden="true" data-icon="chevron-right" data-icon-size="22"></span>
+            </button>
+
+            <button class="task-row" type="button" onclick="openHealthSub('sleep')">
+              <span class="task-icon"><span data-icon="moon" data-icon-size="24"></span></span>
+              <span class="task-body">
+                <span class="task-title" data-i18n="health.row_sleep">Sleep</span>
+                <span class="task-meta" data-i18n="health.row_sleep_sub">Sleep stages, 7-day sleep bank, and today's timeline</span>
+              </span>
+              <span aria-hidden="true" data-icon="chevron-right" data-icon-size="22"></span>
+            </button>
+
+            <button class="task-row" type="button" onclick="openHealthSub('checkin')">
+              <span class="task-icon"><span data-icon="smile" data-icon-size="24"></span></span>
+              <span class="task-body">
+                <span class="task-title" data-i18n="health.row_checkin">How I feel today</span>
+                <span class="task-meta" data-i18n="health.row_checkin_sub">Sleep hours, afternoon nap, mood, joint pain, and habits</span>
+              </span>
+              <span aria-hidden="true" data-icon="chevron-right" data-icon-size="22"></span>
+            </button>
+
+            <button class="task-row" type="button" onclick="openHealthSub('journal')">
+              <span class="task-icon"><span data-icon="book-open" data-icon-size="24"></span></span>
+              <span class="task-body">
+                <span class="task-title" data-i18n="health.row_journal">My journal</span>
+                <span class="task-meta" data-i18n="health.row_journal_sub">Daily notes, habits, and past entries</span>
+              </span>
+              <span aria-hidden="true" data-icon="chevron-right" data-icon-size="22"></span>
+            </button>
+
+            <button class="task-row" type="button" onclick="openHealthSub('progress')">
+              <span class="task-icon"><span data-icon="trending-up" data-icon-size="24"></span></span>
+              <span class="task-body">
+                <span class="task-title" data-i18n="health.row_progress">My progress</span>
+                <span class="task-meta" data-i18n="health.row_progress_sub">Trends and Share with doctor (CSV export)</span>
+              </span>
+              <span aria-hidden="true" data-icon="chevron-right" data-icon-size="22"></span>
+            </button>
+
+            <button class="task-row" type="button" onclick="openHealthSub('advanced')">
+              <span class="task-icon"><span data-icon="sparkles" data-icon-size="24"></span></span>
+              <span class="task-body">
+                <span class="task-title" data-i18n="health.row_advanced">Advanced insights</span>
+                <span class="task-meta" data-i18n="health.row_advanced_sub">Energy Bank, Stress Monitor, Recovery vs Strain, and habit impact</span>
+              </span>
+              <span aria-hidden="true" data-icon="chevron-right" data-icon-size="22"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Sub-screen: Coach -->
+        <div id="p-health-coach" class="health-subpane">
+          <button class="btn btn-secondary" onclick="openHealthSub('hub')" type="button" style="align-self:flex-start;">
+            <span data-icon="arrow-left" data-icon-size="18"></span><span data-i18n="health.back">Back to Health</span>
+          </button>
+          <div class="card stack-sm">
+            <h2 class="page-title" data-i18n="health.coach_title">Health Coach</h2>
+            <p class="muted-txt" data-i18n="health.coach_sub">Ask about food, gentle exercise, sleep, or your logged readings.</p>
+            <div class="chips-wrap">
+              <button class="chip-toggle" type="button" onclick="askCoachPreset('q1')" data-i18n="health.coach_q1">What should I eat next?</button>
+              <button class="chip-toggle" type="button" onclick="askCoachPreset('q2')" data-i18n="health.coach_q2">Which gentle exercise fits today?</button>
+              <button class="chip-toggle" type="button" onclick="askCoachPreset('q3')" data-i18n="health.coach_q3">How was my sleep and routine?</button>
+            </div>
+            <form class="inline-form" onsubmit="submitCoachQuestion(event)">
+              <label for="coach-q-input" class="sr-only" data-i18n="health.coach_ph">Ask a question...</label>
+              <input type="text" id="coach-q-input" class="input" data-i18n-placeholder="health.coach_ph" required>
+              <button type="submit" class="btn btn-primary" data-i18n="health.coach_send">Ask</button>
+            </form>
+            <div id="coach-reply-box" style="display:none;"></div>
+            <div class="disclaimer-bar"><span data-icon="alert-circle" data-icon-size="18"></span><span data-i18n="disclaimer">General wellness guidance, not medical advice. Check with your doctor.</span></div>
+          </div>
+        </div>
+
+        <!-- Sub-screen: Vitals + History + Demo Sync Wearable -->
+        <div id="p-health-vitals" class="health-subpane">
+          <button class="btn btn-secondary" onclick="openHealthSub('hub')" type="button" style="align-self:flex-start;">
+            <span data-icon="arrow-left" data-icon-size="18"></span><span data-i18n="health.back">Back to Health</span>
+          </button>
+          <div class="card stack-sm">
+            <h2 class="page-title" data-i18n="vitals.title">Check BP and sugar</h2>
+            <form class="stack-sm" onsubmit="saveInlineVitals(event)">
+              <div class="grid-2">
+                <div class="field"><label for="hv-bp-sys" data-i18n="vitals.sys">BP top number</label><input type="number" id="hv-bp-sys" class="input" min="50" max="300" placeholder="124"></div>
+                <div class="field"><label for="hv-bp-dia" data-i18n="vitals.dia">BP bottom number</label><input type="number" id="hv-bp-dia" class="input" min="30" max="200" placeholder="80"></div>
+                <div class="field"><label for="hv-fbs" data-i18n="vitals.fbs">Fasting sugar</label><input type="number" id="hv-fbs" class="input" min="20" max="600" placeholder="108"></div>
+                <div class="field"><label for="hv-ppbs" data-i18n="vitals.ppbs">After-meal sugar</label><input type="number" id="hv-ppbs" class="input" min="20" max="700" placeholder="140"></div>
+                <div class="field"><label for="hv-rhr" data-i18n="vitals.rhr">Resting heart rate</label><input type="number" id="hv-rhr" class="input" min="30" max="220" placeholder="68"></div>
+                <div class="field"><label for="hv-spo2" data-i18n="vitals.spo2">Oxygen SpO2 (%)</label><input type="number" id="hv-spo2" class="input" min="50" max="100" placeholder="98"></div>
+              </div>
+              <button type="submit" class="btn btn-primary btn-lg btn-full" data-i18n="vitals.save">Save reading</button>
+            </form>
+            <div style="border-top:1px solid var(--border);padding-top:0.8rem;" class="stack-sm">
+              <div class="row-between wrap">
+                <button class="btn btn-secondary" onclick="syncWearable()" type="button">
+                  <span data-icon="watch" data-icon-size="18"></span>
+                  <span data-i18n="health.sync_wearable">Sync Wearable (Demo data)</span>
+                </button>
+                <span class="badge badge-watch" data-i18n="health.source_demo_tag">Demo data</span>
+              </div>
+              <p class="meta-txt" id="p-wearable-status"></p>
+            </div>
+            <div class="disclaimer-bar"><span data-icon="alert-circle" data-icon-size="18"></span><span data-i18n="disclaimer.vitals">General wellness guidance, not medical advice. For urgent readings, call your doctor or 112 in India.</span></div>
+          </div>
+          <div class="card stack-sm">
+            <h3 class="card-title" data-i18n="health.vitals_history">Recent readings</h3>
+            <div id="p-vitals-history-list" class="list-group"></div>
+          </div>
+        </div>
+
+        <!-- Sub-screen: Sleep (stages, planner, 7d bank, timeline) -->
+        <div id="p-health-sleep" class="health-subpane">
+          <button class="btn btn-secondary" onclick="openHealthSub('hub')" type="button" style="align-self:flex-start;">
+            <span data-icon="arrow-left" data-icon-size="18"></span><span data-i18n="health.back">Back to Health</span>
+          </button>
+          <div id="p-sleep-content" class="stack"></div>
+        </div>
+
+        <!-- Sub-screen: Daily Check-in (sleep, nap slider, mood, pain, water, habits) -->
+        <div id="p-health-checkin" class="health-subpane">
+          <button class="btn btn-secondary" onclick="openHealthSub('hub')" type="button" style="align-self:flex-start;">
+            <span data-icon="arrow-left" data-icon-size="18"></span><span data-i18n="health.back">Back to Health</span>
+          </button>
+          <div class="card stack-sm">
+            <h2 class="page-title" data-i18n="checkin.title">How am I today?</h2>
+            <div class="field"><span style="font-weight:700;" data-i18n="checkin.mood">How do you feel? (1–5)</span><div class="chips-wrap" id="hc-mood-chips"></div></div>
+            <div class="field"><span style="font-weight:700;" data-i18n="checkin.pain">Joint pain (1–5)</span><div class="chips-wrap" id="hc-pain-chips"></div></div>
+            <div class="field"><label for="hc-sleep" data-i18n="checkin.sleep">Hours slept last night</label><input type="number" id="hc-sleep" class="input" step="0.5" min="2" max="14" value="7"></div>
+            <div class="field">
+              <label for="hc-nap"><span data-i18n="health.nap_label">Afternoon nap (minutes)</span>: <strong id="hc-nap-val">0m</strong></label>
+              <input type="range" id="hc-nap" class="range-input" min="0" max="90" step="5" value="0" oninput="setText('hc-nap-val', this.value + 'm')">
+            </div>
+            <div class="row-between">
+              <span style="font-weight:700;" data-i18n="checkin.water">Water glasses today</span>
+              <div class="row-gap">
+                <button class="btn btn-secondary" onclick="logWater(-1)" type="button" aria-label="Remove glass">-</button>
+                <strong id="hc-water-val">0</strong>
+                <button class="btn btn-soft" onclick="logWater(1)" type="button" aria-label="Add glass">+</button>
+              </div>
+            </div>
+            <div class="field">
+              <span style="font-weight:700;" data-i18n="health.habits_title">Daily habits</span>
+              <div class="habits-grid" id="hc-habits-grid"></div>
+            </div>
+            <button class="btn btn-primary btn-lg btn-full" onclick="saveHealthCheckin()" type="button" data-i18n="checkin.save">Save check-in</button>
+          </div>
+        </div>
+
+        <!-- Sub-screen: Journal -->
+        <div id="p-health-journal" class="health-subpane">
+          <button class="btn btn-secondary" onclick="openHealthSub('hub')" type="button" style="align-self:flex-start;">
+            <span data-icon="arrow-left" data-icon-size="18"></span><span data-i18n="health.back">Back to Health</span>
+          </button>
+          <div class="card stack-sm">
+            <h2 class="page-title" data-i18n="health.row_journal">My journal</h2>
+            <div class="field">
+              <label for="journal-notes-input" data-i18n="health.journal_notes">Today's notes</label>
+              <textarea id="journal-notes-input" class="input textarea-input" data-i18n-placeholder="health.journal_ph"></textarea>
+            </div>
+            <div class="field">
+              <span style="font-weight:700;" data-i18n="health.habits_title">Daily habits</span>
+              <div class="habits-grid" id="hj-habits-grid"></div>
+            </div>
+            <button class="btn btn-primary btn-lg btn-full" onclick="saveJournalNotes()" type="button" data-i18n="health.save_journal">Save journal</button>
+          </div>
+          <div class="card stack-sm">
+            <h3 class="card-title" data-i18n="health.recent_notes">Recent entries</h3>
+            <div id="hj-recent-notes" class="list-group"></div>
+          </div>
+        </div>
+
+        <!-- Sub-screen: Progress & Share with doctor (CSV) -->
+        <div id="p-health-progress" class="health-subpane">
+          <button class="btn btn-secondary" onclick="openHealthSub('hub')" type="button" style="align-self:flex-start;">
+            <span data-icon="arrow-left" data-icon-size="18"></span><span data-i18n="health.back">Back to Health</span>
+          </button>
+          <div class="row-between wrap">
+            <h2 class="page-title" data-i18n="health.row_progress">My progress</h2>
+            <button class="btn btn-primary" onclick="exportHealthCsv()" type="button">
+              <span data-icon="download" data-icon-size="18"></span>
+              <span data-i18n="care.share_doctor">Share with doctor (CSV)</span>
+            </button>
+          </div>
+          <div id="p-progress-content" class="stack"></div>
+        </div>
+
+        <!-- Sub-screen: Advanced Insights (optional, plain-language explainers) -->
+        <div id="p-health-advanced" class="health-subpane">
+          <button class="btn btn-secondary" onclick="openHealthSub('hub')" type="button" style="align-self:flex-start;">
+            <span data-icon="arrow-left" data-icon-size="18"></span><span data-i18n="health.back">Back to Health</span>
+          </button>
+          <div class="disclaimer-bar"><span data-icon="alert-circle" data-icon-size="18"></span><span data-i18n="health.adv_note">Optional detailed wellness scores. These are estimates from your logs and are not medical advice.</span></div>
+          <div id="p-advanced-content" class="stack"></div>
+        </div>
+      </section>
+
+      <!-- Parent Settings View (opened from header gear button) -->
+      <section id="p-tab-settings" class="tab-pane">
+        <div class="row-between wrap">
+          <h1 class="page-title" data-i18n="settings.title">Settings</h1>
+          <button class="btn btn-secondary" onclick="closeParentSettings()" type="button">
+            <span data-icon="arrow-left" data-icon-size="18"></span>
+            <span data-i18n="settings.back">Back</span>
+          </button>
+        </div>
 
         <div class="card stack-sm">
           <h2 class="card-title" data-i18n="me.language">Language</h2>
@@ -283,6 +571,13 @@
             <button class="seg-btn active" data-theme-btn="light" onclick="setTheme('light')" type="button"><span data-icon="sun" data-icon-size="18"></span> <span data-i18n="me.theme_light">Light</span></button>
             <button class="seg-btn" data-theme-btn="dark" onclick="setTheme('dark')" type="button"><span data-icon="moon" data-icon-size="18"></span> <span data-i18n="me.theme_dark">Dark</span></button>
           </div>
+          <label class="switch-row" for="pref-show-adv-home" style="border-top:1px solid var(--border);margin-top:0.4rem;padding-top:0.7rem;">
+            <div>
+              <strong data-i18n="settings.show_adv_home">Show advanced insights on my home</strong>
+              <div class="meta-txt" data-i18n="settings.show_adv_home_sub">Adds Energy Bank and recovery summary to your Today screen.</div>
+            </div>
+            <input type="checkbox" id="pref-show-adv-home" onchange="setShowAdvOnHome(this.checked)">
+          </label>
         </div>
 
         <div class="card stack-sm">
@@ -344,7 +639,7 @@
       <button class="nav-btn active" id="pnav-today" onclick="switchParentTab('today')" type="button"><span data-icon="home" data-icon-size="22"></span><span data-i18n="nav.today">Today</span></button>
       <button class="nav-btn" id="pnav-meals" onclick="switchParentTab('meals')" type="button"><span data-icon="utensils" data-icon-size="22"></span><span data-i18n="nav.meals">Meals</span></button>
       <button class="nav-btn" id="pnav-move" onclick="switchParentTab('move')" type="button"><span data-icon="footprints" data-icon-size="22"></span><span data-i18n="nav.move">Move</span></button>
-      <button class="nav-btn" id="pnav-me" onclick="switchParentTab('me')" type="button"><span data-icon="user" data-icon-size="22"></span><span data-i18n="nav.me">Me</span></button>
+      <button class="nav-btn" id="pnav-health" onclick="switchParentTab('health')" type="button"><span data-icon="heart" data-icon-size="22"></span><span data-i18n="nav.health">Health</span></button>
     </nav>
   </div>
 
@@ -468,15 +763,19 @@
           </div>
         </section>
 
-        <!-- Caregiver Tab 3: Trends -->
+        <!-- Caregiver Tab 3: Trends (FULL Spec 3 parity, shown by default) -->
         <section id="c-tab-trends" class="cg-pane">
           <div class="row-between wrap">
             <h1 class="page-title" data-i18n="care.trends_title">Health trends</h1>
             <div class="row-gap wrap">
-              <button class="btn btn-secondary" id="btn-sim-demo" onclick="syncWearable()" type="button" style="display:none;" data-i18n="care.simulate_demo">Simulate demo reading</button>
+              <button class="btn btn-secondary" id="btn-sim-demo" onclick="syncWearable()" type="button">
+                <span data-icon="watch" data-icon-size="18"></span>
+                <span data-i18n="health.sync_wearable">Sync Wearable (Demo data)</span>
+              </button>
               <button class="btn btn-primary" onclick="exportHealthCsv()" type="button"><span data-icon="download" data-icon-size="18"></span><span data-i18n="care.share_doctor">Share with doctor (CSV)</span></button>
             </div>
           </div>
+
           <div class="card stack-sm">
             <div class="field">
               <label for="cg-trends-parent-select" data-i18n="care.select_parent">Parent</label>
@@ -485,10 +784,27 @@
             <p class="muted-txt" id="cg-trends-source-line"></p>
             <div id="cg-trends-vitals" class="vital-grid"></div>
           </div>
+
           <div class="card stack-sm">
-            <h2 class="card-title" data-i18n="meals.logged_today">Logged today</h2>
+            <h2 class="card-title" data-i18n="care.vitals_history">Vitals history and target ranges</h2>
+            <p class="meta-txt"><span data-i18n="care.target_bp">Target BP: &lt; 140/90 mmHg</span> · <span data-i18n="care.target_fbs">Target fasting sugar: 80–130 mg/dL</span></p>
+            <div id="cg-trends-vitals-history" class="list-group"></div>
+          </div>
+
+          <div class="card stack-sm" id="cg-trends-sleep-card"></div>
+
+          <div class="card stack-sm" id="cg-trends-mood-card"></div>
+
+          <div class="card stack-sm">
+            <h2 class="card-title" data-i18n="care.nutrients_today">Today's nutrients</h2>
+            <div id="cg-trends-nutrients" class="stack-sm"></div>
+            <h3 class="section-title" style="margin-top:0.6rem;" data-i18n="meals.logged_today">Logged today</h3>
             <div id="cg-trends-meals" class="list-group"></div>
           </div>
+
+          <div class="card stack-sm" id="cg-trends-exercise-card"></div>
+
+          <div class="stack" id="cg-trends-advanced"></div>
         </section>
 
         <!-- Caregiver Tab 4: Alerts -->
@@ -524,8 +840,8 @@
             <div class="row-gap wrap">
               <a class="btn-link" href="/privacy" data-i18n="privacy.policy">Privacy policy</a>
               <button class="btn btn-secondary" onclick="exportMyData()" type="button"><span data-icon="download" data-icon-size="18"></span><span data-i18n="me.export_data">Export my data</span></button>
+              <button class="btn btn-secondary" onclick="logoutUser()" type="button"><span data-icon="users" data-icon-size="18"></span><span data-i18n="settings.switch_account">Switch account</span></button>
               <button class="btn btn-danger" onclick="confirmDeleteMyData()" type="button"><span data-icon="trash" data-icon-size="18"></span><span data-i18n="me.delete_data">Delete my data</span></button>
-              <button class="btn btn-secondary" onclick="logoutUser()" type="button"><span data-icon="log-out" data-icon-size="18"></span><span data-i18n="action.sign_out">Sign out</span></button>
             </div>
           </div>
         </section>
@@ -544,42 +860,6 @@
   <!-- ===================================================== -->
   <!-- SHARED MODALS (role=dialog, linked labels, Escape)    -->
   <!-- ===================================================== -->
-  <div class="modal-backdrop" id="checkin-modal" role="dialog" aria-modal="true" aria-labelledby="checkin-title" onclick="closeModal('checkin-modal', event)">
-    <div class="modal-card stack-sm" onclick="event.stopPropagation()">
-      <div class="row-between"><h2 class="card-title" id="checkin-title" data-i18n="checkin.title">How am I today?</h2><button class="btn btn-secondary" onclick="closeModal('checkin-modal')" type="button" data-i18n-aria="action.close"><span data-icon="x" data-icon-size="20"></span></button></div>
-      <div class="field"><span style="font-weight:700;" data-i18n="checkin.mood">How do you feel? (1–5)</span><div class="chips-wrap" id="mood-chips"></div></div>
-      <div class="field"><span style="font-weight:700;" data-i18n="checkin.pain">Joint pain (1–5)</span><div class="chips-wrap" id="pain-chips"></div></div>
-      <div class="field"><label for="chk-sleep" data-i18n="checkin.sleep">Hours slept last night</label><input type="number" id="chk-sleep" class="input" step="0.5" min="2" max="14" value="7"></div>
-      <div class="row-between">
-        <span style="font-weight:700;" data-i18n="checkin.water">Water glasses today</span>
-        <div class="row-gap">
-          <button class="btn btn-secondary" onclick="logWater(-1)" type="button" aria-label="Remove glass">-</button>
-          <strong id="chk-water-val">0</strong>
-          <button class="btn btn-soft" onclick="logWater(1)" type="button" aria-label="Add glass">+</button>
-        </div>
-      </div>
-      <button class="btn btn-primary btn-lg btn-full" onclick="saveCheckin()" type="button" data-i18n="checkin.save">Save check-in</button>
-    </div>
-  </div>
-
-  <div class="modal-backdrop" id="vitals-modal" role="dialog" aria-modal="true" aria-labelledby="vitals-title" onclick="closeModal('vitals-modal', event)">
-    <div class="modal-card stack-sm" onclick="event.stopPropagation()">
-      <div class="row-between"><h2 class="card-title" id="vitals-title" data-i18n="vitals.title">Check BP and sugar</h2><button class="btn btn-secondary" onclick="closeModal('vitals-modal')" type="button" data-i18n-aria="action.close"><span data-icon="x" data-icon-size="20"></span></button></div>
-      <form class="stack-sm" onsubmit="saveVitals(event)">
-        <div class="grid-2">
-          <div class="field"><label for="vit-bp-sys" data-i18n="vitals.sys">BP top number</label><input type="number" id="vit-bp-sys" class="input" min="50" max="300" placeholder="124"></div>
-          <div class="field"><label for="vit-bp-dia" data-i18n="vitals.dia">BP bottom number</label><input type="number" id="vit-bp-dia" class="input" min="30" max="200" placeholder="80"></div>
-          <div class="field"><label for="vit-fbs" data-i18n="vitals.fbs">Fasting sugar</label><input type="number" id="vit-fbs" class="input" min="20" max="600" placeholder="108"></div>
-          <div class="field"><label for="vit-ppbs" data-i18n="vitals.ppbs">After-meal sugar</label><input type="number" id="vit-ppbs" class="input" min="20" max="700" placeholder="140"></div>
-          <div class="field"><label for="vit-rhr" data-i18n="vitals.rhr">Resting heart rate</label><input type="number" id="vit-rhr" class="input" min="30" max="220" placeholder="68"></div>
-          <div class="field"><label for="vit-spo2" data-i18n="vitals.spo2">Oxygen SpO2 (%)</label><input type="number" id="vit-spo2" class="input" min="50" max="100" placeholder="98"></div>
-        </div>
-        <p class="disclaimer-bar"><span data-icon="alert-circle" data-icon-size="18"></span><span data-i18n="disclaimer.vitals">General wellness guidance, not medical advice. For urgent readings, call your doctor or 112 in India.</span></p>
-        <button type="submit" class="btn btn-primary btn-lg btn-full" data-i18n="vitals.save">Save reading</button>
-      </form>
-    </div>
-  </div>
-
   <div class="modal-backdrop" id="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title" onclick="closeModal('help-modal', event)">
     <div class="modal-card stack-sm center-text" onclick="event.stopPropagation()">
       <h2 class="page-title" id="help-title" data-i18n="help.title">Do you need help?</h2>
@@ -619,7 +899,7 @@
       <div class="row-gap wrap" style="justify-content:center;">
         <button class="btn btn-primary btn-lg" onclick="toggleTimer()" id="btn-timer-toggle" type="button" data-i18n="action.pause">Pause</button>
         <button class="btn btn-soft btn-lg" onclick="finishTimedExercise()" type="button" data-i18n="action.complete">Done</button>
-        <button class="btn btn-secondary" onclick="closeTimer()" type="button" data-i18n="action.close">Close</button>
+        <button class="btn btn-secondary btn-lg" onclick="closeTimer()" type="button" data-i18n="action.close">Close</button>
       </div>
     </div>
   </div>
