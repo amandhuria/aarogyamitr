@@ -27,6 +27,194 @@ PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 DATA_DIR = os.environ.get("DATA_DIR", BASE_DIR)
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, "aarogya.db")
+CONFIG_PATH = os.path.join(BASE_DIR, "config", "business_config.json")
+
+CANONICAL_ROLES = {
+    "parent",
+    "caregiver_primary",
+    "caregiver_contributor",
+    "caregiver_viewer",
+    "care_partner",
+    "clinical_reviewer",
+    "partner_admin",
+    "platform_admin",
+}
+
+ALLOWED_EVENTS = {
+    "landing_view", "pricing_view", "pilot_application_submitted", "checkout_started",
+    "checkout_completed", "family_created", "parent_invited", "parent_joined",
+    "first_checkin", "medicine_logged", "meal_logged", "weekly_call_completed",
+    "alert_opened", "alert_acknowledged", "digest_opened", "program_started",
+    "program_completed", "report_downloaded", "upgrade_clicked", "subscription_started",
+    "subscription_cancelled", "referral_sent", "referral_converted",
+}
+
+BLOCKED_EVENT_PROP_RE = re.compile(
+    r"(bp|sugar|glucose|hrv|spo2|ailment|med|mood|pain|email|phone|name|note|address|abha|diagnosis|weight)",
+    re.I,
+)
+
+
+def _load_business_config():
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {
+            "brand": {"name": "AarogyaMitr", "domain": "TODO(decision)", "first_call_guarantee_days": 14, "grievance_response_days": 90},
+            "currencies": {"USD": {"symbol": "US$", "rate_from_usd": 1.0, "label": "USD (US$)"}},
+            "country_to_currency": {"US": "USD"},
+            "plans": [],
+            "feature_flags": [{"key": "site_v2", "enabled": False, "description": "Public site at /"}, {"key": "admin_v2", "enabled": True, "description": "Admin console"}],
+            "legal_stubs": {"terms_url": "/terms", "privacy_url": "/privacy", "refunds_url": "/refunds", "grievance_url": "/grievance", "grievance_contact": "TODO(decision)"},
+        }
+
+
+BUSINESS_CONFIG = _load_business_config()
+
+
+def _canonical_role(role):
+    r = (role or "").strip().lower()
+    if r == "child":
+        return "caregiver_primary"
+    return r if r in CANONICAL_ROLES else "caregiver_primary"
+
+
+def _is_caregiver_role(role):
+    return _canonical_role(role) in ("caregiver_primary", "caregiver_contributor", "caregiver_viewer")
+
+
+def _is_platform_admin(user):
+    if not user:
+        return False
+    if _canonical_role(user.get("role")) == "platform_admin":
+        return True
+    allowed = {e.strip().lower() for e in (os.environ.get("ADMIN_ALLOWED_EMAILS") or "").split(",") if e.strip()}
+    return (user.get("email") or "").lower() in allowed
+
+
+def _write_audit(conn, user, action, target_type="", target_id="", reason="", metadata=None):
+    try:
+        conn.execute("""
+            INSERT INTO audit_logs (actor_user_id, actor_email, actor_role, action, target_type, target_id, reason, metadata_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            user.get("id") if user else None,
+            (user.get("email") if user else "") or "",
+            _canonical_role(user.get("role")) if user else "anonymous",
+            action,
+            target_type,
+            str(target_id),
+            (reason or "")[:400],
+            json.dumps(metadata or {}),
+            _utc_now_str(),
+        ))
+    except Exception:
+        pass
+
+
+def _write_consent(conn, member_id, user, consent_type, granted, categories=None, version="1.0"):
+    try:
+        conn.execute("""
+            INSERT INTO consent_logs (member_id, user_id, actor_name, consent_type, consent_version, granted, categories_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            member_id,
+            user.get("id") if user else None,
+            (user.get("full_name") if user else "") or "",
+            consent_type,
+            version,
+            1 if granted else 0,
+            json.dumps(categories or {}),
+            _utc_now_str(),
+        ))
+    except Exception:
+        pass
+
+
+def _scrub_event_props(props):
+    if not isinstance(props, dict):
+        return {}
+    clean = {}
+    for k, v in props.items():
+        if BLOCKED_EVENT_PROP_RE.search(str(k)):
+            continue
+        if isinstance(v, (int, float, bool)) or (isinstance(v, str) and len(v) <= 64 and "@" not in v):
+            clean[str(k)[:40]] = v
+    return clean
+
+
+def _record_event(conn, event_name, props=None, user=None, anon_id=""):
+    if event_name not in ALLOWED_EVENTS:
+        return False
+    try:
+        clean_props = _scrub_event_props(props)
+        conn.execute("""
+            INSERT INTO event_logs (event_name, session_anon_id, user_id, family_id, props_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (
+            event_name,
+            (anon_id or "")[:64],
+            user.get("id") if user else None,
+            user.get("family_id") if user else None,
+            json.dumps(clean_props),
+            _utc_now_str(),
+        ))
+        return True
+    except Exception:
+        return False
+
+
+def _is_flag_enabled(conn, key, default=False):
+    try:
+        row = conn.execute("SELECT enabled FROM feature_flags WHERE key = ?", (key,)).fetchone()
+        return bool(row[0]) if row is not None else default
+    except Exception:
+        return default
+
+
+def _get_all_flags(conn):
+    try:
+        rows = conn.execute("SELECT key, enabled, description, updated_by, updated_at FROM feature_flags ORDER BY key ASC").fetchall()
+        return [{"key": r[0], "enabled": bool(r[1]), "description": r[2] or "", "updated_by": r[3] or "", "updated_at": r[4] or ""} for r in rows]
+    except Exception:
+        return []
+
+
+def _get_all_plans(conn):
+    try:
+        rows = conn.execute("""
+            SELECT plan_key, name_en, name_hi, audience_en, audience_hi, summary_en, summary_hi,
+                   billing_mode, price_usd_monthly, price_usd_yearly, price_usd_once,
+                   trial_rule_en, trial_rule_hi, entitlements_json, sort_order, is_placeholder
+            FROM plan_configs ORDER BY sort_order ASC
+        """).fetchall()
+        return [{
+            "plan_key": r[0], "name_en": r[1], "name_hi": r[2],
+            "audience_en": r[3], "audience_hi": r[4],
+            "summary_en": r[5], "summary_hi": r[6],
+            "billing_mode": r[7],
+            "price_usd_monthly": float(r[8] or 0),
+            "price_usd_yearly": float(r[9] or 0),
+            "price_usd_once": float(r[10] or 0),
+            "trial_rule_en": r[11] or "", "trial_rule_hi": r[12] or "",
+            "entitlements": json.loads(r[13]) if r[13] else {},
+            "sort_order": int(r[14] or 0),
+            "is_placeholder": bool(r[15]),
+        } for r in rows]
+    except Exception:
+        return []
+
+
+def has_entitlement(conn, family_id, key):
+    try:
+        fr = conn.execute("SELECT COALESCE(plan_key, 'free') FROM families WHERE id = ?", (family_id,)).fetchone()
+        pk = fr[0] if fr else "free"
+        pr = conn.execute("SELECT entitlements_json FROM plan_configs WHERE plan_key = ?", (pk,)).fetchone()
+        ents = json.loads(pr[0]) if (pr and pr[0]) else {}
+        return ents.get(key)
+    except Exception:
+        return None
 
 INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 DISCLAIMER_EN = "General wellness guidance, not medical advice. Check with your doctor."
@@ -1013,6 +1201,134 @@ def init_db():
     except sqlite3.OperationalError:
         pass
 
+    # Spec 2 Phase A tables (feature flags, plans, pilot pipeline, immutable audit & consent logs, events, care assignments)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS feature_flags (
+            key TEXT PRIMARY KEY,
+            enabled INTEGER DEFAULT 0,
+            description TEXT DEFAULT '',
+            updated_by TEXT DEFAULT 'system',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS plan_configs (
+            plan_key TEXT PRIMARY KEY,
+            name_en TEXT,
+            name_hi TEXT,
+            audience_en TEXT,
+            audience_hi TEXT,
+            summary_en TEXT,
+            summary_hi TEXT,
+            billing_mode TEXT,
+            price_usd_monthly REAL DEFAULT 0,
+            price_usd_yearly REAL DEFAULT 0,
+            price_usd_once REAL DEFAULT 0,
+            trial_rule_en TEXT,
+            trial_rule_hi TEXT,
+            entitlements_json TEXT DEFAULT '{}',
+            sort_order INTEGER DEFAULT 0,
+            is_placeholder INTEGER DEFAULT 1,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS pilot_applications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            caregiver_name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            country TEXT DEFAULT '',
+            parent_city TEXT DEFAULT '',
+            parent_language TEXT DEFAULT 'hi',
+            main_concern TEXT DEFAULT 'general',
+            has_smartphone INTEGER DEFAULT 1,
+            has_whatsapp INTEGER DEFAULT 1,
+            heard_about TEXT DEFAULT '',
+            partner_code TEXT DEFAULT '',
+            status TEXT DEFAULT 'new',
+            notes TEXT DEFAULT '',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            actor_user_id INTEGER,
+            actor_email TEXT DEFAULT '',
+            actor_role TEXT DEFAULT '',
+            action TEXT NOT NULL,
+            target_type TEXT DEFAULT '',
+            target_id TEXT DEFAULT '',
+            reason TEXT DEFAULT '',
+            metadata_json TEXT DEFAULT '{}',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS consent_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            member_id INTEGER,
+            user_id INTEGER,
+            actor_name TEXT DEFAULT '',
+            consent_type TEXT DEFAULT '',
+            consent_version TEXT DEFAULT '1.0',
+            granted INTEGER DEFAULT 1,
+            categories_json TEXT DEFAULT '{}',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS event_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_name TEXT NOT NULL,
+            session_anon_id TEXT DEFAULT '',
+            user_id INTEGER,
+            family_id INTEGER,
+            props_json TEXT DEFAULT '{}',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS care_assignments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            care_partner_user_id INTEGER NOT NULL,
+            family_id INTEGER NOT NULL,
+            status TEXT DEFAULT 'active',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    try:
+        cur.execute("ALTER TABLE families ADD COLUMN plan_key TEXT DEFAULT 'free'")
+    except sqlite3.OperationalError:
+        pass
+
+    for fl in BUSINESS_CONFIG.get("feature_flags", []):
+        cur.execute(
+            "INSERT OR IGNORE INTO feature_flags (key, enabled, description, updated_by) VALUES (?, ?, ?, 'config')",
+            (fl["key"], 1 if fl.get("enabled") else 0, fl.get("description", "")),
+        )
+    for pl in BUSINESS_CONFIG.get("plans", []):
+        cur.execute("""
+            INSERT OR IGNORE INTO plan_configs
+            (plan_key, name_en, name_hi, audience_en, audience_hi, summary_en, summary_hi,
+             billing_mode, price_usd_monthly, price_usd_yearly, price_usd_once,
+             trial_rule_en, trial_rule_hi, entitlements_json, sort_order, is_placeholder)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            pl["plan_key"], pl["name_en"], pl["name_hi"],
+            pl.get("audience_en", ""), pl.get("audience_hi", ""),
+            pl.get("summary_en", ""), pl.get("summary_hi", ""),
+            pl.get("billing_mode", "subscription"),
+            float(pl.get("price_usd_monthly", 0)),
+            float(pl.get("price_usd_yearly", 0)),
+            float(pl.get("price_usd_once", 0)),
+            pl.get("trial_rule_en", ""), pl.get("trial_rule_hi", ""),
+            json.dumps(pl.get("entitlements", {})),
+            int(pl.get("sort_order", 0)),
+            1 if pl.get("is_placeholder", True) else 0,
+        ))
+
     # Mark existing seeded Sharma demo family explicitly as demo data
     cur.execute("UPDATE families SET is_demo = 1 WHERE family_name = 'Sharma Family' AND invite_code = 'SHARMA-482'")
     cur.execute("UPDATE users SET is_demo = 1 WHERE email IN ('rohan@sharma.family', 'sunita@sharma.family', 'rajesh@sharma.family')")
@@ -1020,6 +1336,15 @@ def init_db():
 
     conn.commit()
     seed_demo_family(conn)
+
+    # Ensure demo platform admin exists for /admin?demo=1 testing on existing DBs
+    demo_fam = conn.execute("SELECT id FROM families WHERE is_demo = 1 ORDER BY id ASC LIMIT 1").fetchone()
+    if demo_fam:
+        conn.execute("""
+            INSERT OR IGNORE INTO users (family_id, email, password_hash, full_name, role, linked_member_id, approval_status, is_demo)
+            VALUES (?, 'ops@aarogyamitr.demo', ?, 'Demo Ops Admin', 'platform_admin', NULL, 'approved', 1)
+        """, (demo_fam[0], hash_password("demo123")))
+        conn.commit()
     conn.close()
 
 
@@ -1656,18 +1981,50 @@ def _user_dict(row):
     }
 
 
-def _verify_member_access(conn, user, member_id, require_caregiver=False):
+def _verify_member_access(conn, user, member_id, require_caregiver=False, require_write=False):
     if not user or user.get("approval_status") != "approved":
         return False, "Awaiting caregiver approval", 403
-    if require_caregiver and user.get("role") != "child":
-        return False, "Caregiver role required", 403
+    crole = _canonical_role(user.get("role"))
+    if crole == "partner_admin":
+        _write_audit(conn, user, "access_denied_partner_admin", "member", member_id)
+        conn.commit()
+        return False, "Partner admins cannot access family health data", 403
     cur = conn.cursor()
     cur.execute("SELECT family_id FROM family_members WHERE id = ?", (member_id,))
     row = cur.fetchone()
-    if not row or row[0] != user["family_id"]:
+    if not row:
         return False, "Access denied", 403
-    if user.get("role") == "parent" and user.get("linked_member_id") != member_id:
+    target_fam = row[0]
+
+    if crole == "care_partner":
+        assigned = cur.execute(
+            "SELECT id FROM care_assignments WHERE care_partner_user_id = ? AND family_id = ? AND status = 'active' LIMIT 1",
+            (user.get("id"), target_fam),
+        ).fetchone()
+        if not assigned:
+            _write_audit(conn, user, "access_denied_unassigned_family", "member", member_id)
+            conn.commit()
+            return False, "Not assigned to this family", 403
+        if require_caregiver:
+            return False, "Primary caregiver role required", 403
+        return True, None, 200
+
+    if target_fam != user["family_id"]:
+        _write_audit(conn, user, "access_denied_cross_family", "member", member_id)
+        conn.commit()
         return False, "Access denied", 403
+    if crole == "parent" and user.get("linked_member_id") != member_id:
+        return False, "Access denied", 403
+    if crole == "caregiver_viewer" and (require_caregiver or require_write):
+        _write_audit(conn, user, "access_denied_viewer_write", "member", member_id)
+        conn.commit()
+        return False, "Viewer role is read-only", 403
+    if crole == "caregiver_contributor" and require_caregiver:
+        _write_audit(conn, user, "access_denied_contributor_admin", "member", member_id)
+        conn.commit()
+        return False, "Primary caregiver role required", 403
+    if require_caregiver and crole not in ("caregiver_primary", "platform_admin"):
+        return False, "Caregiver role required", 403
     return True, None, 200
 
 
@@ -2470,12 +2827,80 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
-            self._send_json({"status": "ok", "version": "3.3.0-phase2", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
+            self._send_json({"status": "ok", "version": "3.4.0-phaseA", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
             return
 
-        if path == "/privacy":
-            self.path = "/privacy.html"
+        if path == "/robots.txt":
+            body = b"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if path == "/sitemap.xml":
+            host = self.headers.get("Host") or "web-production-cba1251b.up.railway.app"
+            base = f"https://{host}"
+            urls = ["/", "/site", "/app", "/privacy", "/terms", "/refunds", "/grievance"]
+            xml = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + "".join(f"<url><loc>{base}{u}</loc></url>" for u in urls) + "</urlset>"
+            body = xml.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/xml; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if path in ("/privacy", "/terms", "/refunds", "/grievance"):
+            self.path = f"{path}.html"
             super().do_GET()
+            return
+
+        if path == "/site":
+            self.path = "/site.html"
+            super().do_GET()
+            return
+
+        if path == "/admin":
+            self.path = "/admin.html"
+            super().do_GET()
+            return
+
+        if path in ("/app", "/login"):
+            self.path = "/index.html"
+            super().do_GET()
+            return
+
+        if path == "/":
+            ff_list = qs.get("ff", [])
+            use_site_v2 = "site_v2" in ff_list
+            if not use_site_v2:
+                try:
+                    c_tmp = sqlite3.connect(DB_PATH)
+                    use_site_v2 = _is_flag_enabled(c_tmp, "site_v2", False)
+                    c_tmp.close()
+                except Exception:
+                    use_site_v2 = False
+            self.path = "/site.html" if use_site_v2 else "/index.html"
+            super().do_GET()
+            return
+
+        if path == "/api/public/config":
+            c_tmp = sqlite3.connect(DB_PATH)
+            flags_list = _get_all_flags(c_tmp)
+            plans_list = _get_all_plans(c_tmp)
+            c_tmp.close()
+            self._send_json({
+                "brand": BUSINESS_CONFIG.get("brand", {}),
+                "currencies": BUSINESS_CONFIG.get("currencies", {}),
+                "country_to_currency": BUSINESS_CONFIG.get("country_to_currency", {}),
+                "plans": plans_list,
+                "feature_flags": {f["key"]: f["enabled"] for f in flags_list},
+                "legal_stubs": BUSINESS_CONFIG.get("legal_stubs", {}),
+                "disclaimer_en": DISCLAIMER_EN,
+                "disclaimer_hi": DISCLAIMER_HI,
+            })
             return
 
         if path == "/api/presets":
@@ -2635,6 +3060,68 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 self._send_json(th)
                 return
 
+            if path == "/api/admin/overview":
+                if not _is_platform_admin(user):
+                    _write_audit(conn, user, "admin_access_denied", "admin", "overview")
+                    conn.commit()
+                    conn.close()
+                    self._send_json({"error": "Platform admin access required"}, 403)
+                    return
+                cur = conn.cursor()
+                pilot_rows = cur.execute("""
+                    SELECT id, caregiver_name, email, country, parent_city, parent_language, main_concern,
+                           has_smartphone, has_whatsapp, heard_about, partner_code, status, notes, created_at
+                    FROM pilot_applications ORDER BY id DESC LIMIT 200
+                """).fetchall()
+                pilots = [{
+                    "id": r[0], "caregiver_name": r[1], "email": r[2], "country": r[3],
+                    "parent_city": r[4], "parent_language": r[5], "main_concern": r[6],
+                    "has_smartphone": bool(r[7]), "has_whatsapp": bool(r[8]),
+                    "heard_about": r[9], "partner_code": r[10], "status": r[11],
+                    "notes": r[12] or "", "created_at": r[13],
+                } for r in pilot_rows]
+                audit_rows = cur.execute("""
+                    SELECT id, actor_email, actor_role, action, target_type, target_id, reason, created_at
+                    FROM audit_logs ORDER BY id DESC LIMIT 100
+                """).fetchall()
+                audits = [{
+                    "id": r[0], "actor_email": r[1], "actor_role": r[2], "action": r[3],
+                    "target_type": r[4], "target_id": r[5], "reason": r[6], "created_at": r[7],
+                } for r in audit_rows]
+                consent_rows = cur.execute("""
+                    SELECT id, member_id, actor_name, consent_type, consent_version, granted, categories_json, created_at
+                    FROM consent_logs ORDER BY id DESC LIMIT 50
+                """).fetchall()
+                consents = [{
+                    "id": r[0], "member_id": r[1], "actor_name": r[2], "consent_type": r[3],
+                    "consent_version": r[4], "granted": bool(r[5]),
+                    "categories": json.loads(r[6]) if r[6] else {}, "created_at": r[7],
+                } for r in consent_rows]
+                ev_rows = cur.execute("SELECT event_name, COUNT(*) FROM event_logs GROUP BY event_name ORDER BY COUNT(*) DESC").fetchall()
+                fam_rows = cur.execute("""
+                    SELECT f.id, f.family_name, COALESCE(f.plan_key, 'free'), COALESCE(f.is_demo, 0),
+                           COUNT(fm.id), f.created_at
+                    FROM families f LEFT JOIN family_members fm ON fm.family_id = f.id
+                    GROUP BY f.id ORDER BY f.id DESC LIMIT 100
+                """).fetchall()
+                families_meta = [{
+                    "id": r[0], "family_name": r[1], "plan_key": r[2],
+                    "is_demo": bool(r[3]), "member_count": int(r[4] or 0), "created_at": r[5],
+                } for r in fam_rows]
+                flags = _get_all_flags(conn)
+                plans = _get_all_plans(conn)
+                conn.close()
+                self._send_json({
+                    "pilot_applications": pilots,
+                    "feature_flags": flags,
+                    "plans": plans,
+                    "audit_logs": audits,
+                    "consent_logs": consents,
+                    "event_counts": {r[0]: r[1] for r in ev_rows},
+                    "families": families_meta,
+                })
+                return
+
             if path == "/api/privacy/settings":
                 mid = self._resolve_member_id(conn, user, q_mid)
                 if not mid:
@@ -2724,7 +3211,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                     conn.close()
                     self._send_json({"error": "Meal not found"}, 404)
                     return
-                ok, err_msg, err_code = _verify_member_access(conn, user, row[0], require_caregiver=False)
+                ok, err_msg, err_code = _verify_member_access(conn, user, row[0], require_caregiver=False, require_write=True)
                 if not ok:
                     conn.close()
                     self._send_json({"error": err_msg}, err_code)
@@ -2893,18 +3380,26 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 cur.execute("UPDATE family_invites SET used_at = ?, used_by_user_id = ?, status = 'used' WHERE id = ?", (_utc_now_str(), uid, inv_id))
                 if role == "parent" and linked_mid:
                     sp = data.get("sharing_prefs") if isinstance(data.get("sharing_prefs"), dict) else {}
+                    cats = {
+                        "share_medicines": bool(sp.get("share_medicines", True)),
+                        "share_meals": bool(sp.get("share_meals", True)),
+                        "share_vitals": bool(sp.get("share_vitals", True)),
+                        "share_mood": bool(sp.get("share_mood", True)),
+                    }
                     cur.execute("""
                         INSERT OR REPLACE INTO member_sharing_preferences
                         (member_id, share_medicines, share_meals, share_vitals, share_mood, consent_version, consented_at, revoked_at, updated_at)
                         VALUES (?, ?, ?, ?, ?, '1.0', ?, NULL, CURRENT_TIMESTAMP)
                     """, (
                         linked_mid,
-                        1 if sp.get("share_medicines", True) else 0,
-                        1 if sp.get("share_meals", True) else 0,
-                        1 if sp.get("share_vitals", True) else 0,
-                        1 if sp.get("share_mood", True) else 0,
+                        1 if cats["share_medicines"] else 0,
+                        1 if cats["share_meals"] else 0,
+                        1 if cats["share_vitals"] else 0,
+                        1 if cats["share_mood"] else 0,
                         _utc_now_str(),
                     ))
+                    _write_consent(conn, linked_mid, {"id": uid, "full_name": full_name}, "parent_join_consent", True, cats)
+                _record_event(conn, "parent_joined", {"role": role}, anon_id="")
                 token = secrets.token_urlsafe(32)
                 expires_at = (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
                 cur.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)", (token, uid, expires_at))
@@ -2945,12 +3440,68 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             self._send_json({"token": token, "user": uobj})
             return
 
+        if path == "/api/pilot/apply":
+            allowed, retry = _check_rate_limit(f"pilot:{ip}", 5, 900)
+            if not allowed:
+                self._send_json({"error": "Too many submissions. Please try again later.", "retry_after_seconds": retry}, 429)
+                return
+            cname = (data.get("caregiver_name") or "").strip()[:120]
+            email = (data.get("email") or "").strip().lower()[:160]
+            if not cname or not email or "@" not in email:
+                self._send_json({"error": "Your name and a valid email address are required."}, 400)
+                return
+            conn = sqlite3.connect(DB_PATH)
+            cur = conn.cursor()
+            cur.execute("""
+                INSERT INTO pilot_applications
+                (caregiver_name, email, country, parent_city, parent_language, main_concern,
+                 has_smartphone, has_whatsapp, heard_about, partner_code, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)
+            """, (
+                cname, email,
+                (data.get("country") or "")[:80],
+                (data.get("parent_city") or "")[:80],
+                (data.get("parent_language") or "hi")[:40],
+                (data.get("main_concern") or "general")[:40],
+                1 if data.get("has_smartphone", True) else 0,
+                1 if data.get("has_whatsapp", True) else 0,
+                (data.get("heard_about") or "")[:120],
+                (data.get("partner_code") or "").strip().upper()[:32],
+                _utc_now_str(), _utc_now_str(),
+            ))
+            aid = cur.lastrowid
+            _record_event(conn, "pilot_application_submitted", {"concern": (data.get("main_concern") or "general")[:24], "country": (data.get("country") or "")[:24]})
+            conn.commit()
+            conn.close()
+            self._send_json({"success": True, "application_id": aid, "ref_code": f"PILOT-{aid:04d}"})
+            return
+
+        if path == "/api/events":
+            allowed, retry = _check_rate_limit(f"evt:{ip}", 60, 300)
+            if not allowed:
+                self._send_json({"error": "Rate limit exceeded"}, 429)
+                return
+            conn = sqlite3.connect(DB_PATH)
+            user = _get_session_user(conn, self.headers)
+            ok = _record_event(conn, data.get("event_name", ""), data.get("props") or {}, user=user, anon_id=data.get("anon_id", ""))
+            conn.commit()
+            conn.close()
+            self._send_json({"success": ok})
+            return
+
         if path == "/api/auth/demo":
             if os.environ.get("DISABLE_DEMO_MODE") == "1" or data.get("demo_mode") is not True:
                 self._send_json({"error": "Demo mode is disabled"}, 403)
                 return
             role = data.get("role", "child")
-            target_email = "rohan@sharma.family" if role == "child" else ("rajesh@sharma.family" if role == "father" else "sunita@sharma.family")
+            if role == "admin":
+                target_email = "ops@aarogyamitr.demo"
+            elif role == "child":
+                target_email = "rohan@sharma.family"
+            elif role == "father":
+                target_email = "rajesh@sharma.family"
+            else:
+                target_email = "sunita@sharma.family"
             conn = sqlite3.connect(DB_PATH)
             cur = conn.cursor()
             cur.execute("""
@@ -3106,6 +3657,87 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             self._send_json({"success": True, "status": new_status})
             return
 
+        # -------- PLATFORM ADMIN ACTIONS --------
+        if path.startswith("/api/admin/"):
+            if not _is_platform_admin(user):
+                _write_audit(conn, user, "admin_access_denied", "admin", path)
+                conn.commit()
+                conn.close()
+                self._send_json({"error": "Platform admin access required"}, 403)
+                return
+            if path == "/api/admin/flags":
+                fkey = (data.get("key") or "").strip()
+                enabled = 1 if data.get("enabled") else 0
+                cur.execute("UPDATE feature_flags SET enabled = ?, updated_by = ?, updated_at = ? WHERE key = ?", (enabled, user["email"], _utc_now_str(), fkey))
+                if cur.rowcount == 0:
+                    conn.close()
+                    self._send_json({"error": "Flag not found"}, 404)
+                    return
+                _write_audit(conn, user, "flag_updated", "feature_flag", fkey, metadata={"enabled": bool(enabled)})
+                conn.commit()
+                conn.close()
+                self._send_json({"success": True, "key": fkey, "enabled": bool(enabled)})
+                return
+            if path == "/api/admin/plans":
+                pkey = (data.get("plan_key") or "").strip()
+                cur.execute("""
+                    UPDATE plan_configs SET
+                        price_usd_monthly = ?, price_usd_yearly = ?, price_usd_once = ?,
+                        trial_rule_en = ?, updated_at = ?
+                    WHERE plan_key = ?
+                """, (
+                    float(data.get("price_usd_monthly", 0)),
+                    float(data.get("price_usd_yearly", 0)),
+                    float(data.get("price_usd_once", 0)),
+                    (data.get("trial_rule_en") or "")[:200],
+                    _utc_now_str(), pkey,
+                ))
+                if cur.rowcount == 0:
+                    conn.close()
+                    self._send_json({"error": "Plan not found"}, 404)
+                    return
+                _write_audit(conn, user, "plan_config_updated", "plan", pkey, metadata={"monthly": float(data.get("price_usd_monthly", 0)), "once": float(data.get("price_usd_once", 0))})
+                conn.commit()
+                conn.close()
+                self._send_json({"success": True, "plan_key": pkey})
+                return
+            if path.startswith("/api/admin/pilot/"):
+                try:
+                    aid = int(path.split("/api/admin/pilot/")[1])
+                except Exception:
+                    conn.close()
+                    self._send_json({"error": "Invalid application ID"}, 400)
+                    return
+                status = data.get("status") if data.get("status") in ("new", "contacted", "scheduled", "onboarded", "archived") else "new"
+                notes = (data.get("notes") or "")[:500]
+                cur.execute("UPDATE pilot_applications SET status = ?, notes = ?, updated_at = ? WHERE id = ?", (status, notes, _utc_now_str(), aid))
+                _write_audit(conn, user, "pilot_status_updated", "pilot_application", aid, metadata={"status": status})
+                conn.commit()
+                conn.close()
+                self._send_json({"success": True})
+                return
+            if path == "/api/admin/phi-view":
+                reason = (data.get("reason") or "").strip()
+                if len(reason) < 5:
+                    conn.close()
+                    self._send_json({"error": "A reason (5+ characters) is required to view health data."}, 400)
+                    return
+                try:
+                    fam_id = int(data.get("family_id"))
+                except Exception:
+                    conn.close()
+                    self._send_json({"error": "Valid family_id required"}, 400)
+                    return
+                _write_audit(conn, user, "admin_phi_view", "family", fam_id, reason=reason)
+                rows = cur.execute("SELECT id, name, age, relation_en, COALESCE(is_demo, 0) FROM family_members WHERE family_id = ?", (fam_id,)).fetchall()
+                conn.commit()
+                conn.close()
+                self._send_json({"family_id": fam_id, "reason_logged": True, "members": [{"id": r[0], "name": r[1], "age": r[2], "relation": r[3], "is_demo": bool(r[4])} for r in rows]})
+                return
+            conn.close()
+            self._send_json({"error": "Not found"}, 404)
+            return
+
         # Privacy actions
         if path == "/api/privacy/sharing":
             mid = self._resolve_member_id(conn, user, None, data.get("member_id"))
@@ -3114,18 +3746,26 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json({"error": err_msg}, err_code)
                 return
+            cats = {
+                "share_medicines": bool(data.get("share_medicines", True)),
+                "share_meals": bool(data.get("share_meals", True)),
+                "share_vitals": bool(data.get("share_vitals", True)),
+                "share_mood": bool(data.get("share_mood", True)),
+            }
             cur.execute("""
                 INSERT OR REPLACE INTO member_sharing_preferences
                 (member_id, share_medicines, share_meals, share_vitals, share_mood, consent_version, consented_at, revoked_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, '1.0', COALESCE((SELECT consented_at FROM member_sharing_preferences WHERE member_id=?), ?), NULL, CURRENT_TIMESTAMP)
             """, (
                 mid,
-                1 if data.get("share_medicines", True) else 0,
-                1 if data.get("share_meals", True) else 0,
-                1 if data.get("share_vitals", True) else 0,
-                1 if data.get("share_mood", True) else 0,
+                1 if cats["share_medicines"] else 0,
+                1 if cats["share_meals"] else 0,
+                1 if cats["share_vitals"] else 0,
+                1 if cats["share_mood"] else 0,
                 mid, _utc_now_str(),
             ))
+            _write_consent(conn, mid, user, "sharing_updated", True, cats)
+            _write_audit(conn, user, "sharing_prefs_updated", "member", mid)
             conn.commit()
             conn.close()
             self._send_json({"success": True})
@@ -3143,6 +3783,8 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 (member_id, share_medicines, share_meals, share_vitals, share_mood, consent_version, consented_at, revoked_at, updated_at)
                 VALUES (?, 0, 0, 0, 0, '1.0', (SELECT consented_at FROM member_sharing_preferences WHERE member_id=?), ?, CURRENT_TIMESTAMP)
             """, (mid, mid, _utc_now_str()))
+            _write_consent(conn, mid, user, "sharing_revoked", False, {"share_medicines": False, "share_meals": False, "share_vitals": False, "share_mood": False})
+            _write_audit(conn, user, "sharing_revoked", "member", mid)
             conn.commit()
             conn.close()
             self._send_json({"success": True})

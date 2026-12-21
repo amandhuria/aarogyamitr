@@ -4,6 +4,7 @@ WORKDIR /app
 
 COPY server.py ./
 COPY public/ ./public/
+COPY config/ ./config/
 
 ENV PORT=8080
 ENV DATA_DIR=/app/data
