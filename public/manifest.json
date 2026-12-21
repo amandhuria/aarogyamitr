@@ -1,13 +1,13 @@
 {
-  "name": "AarogyaMitr — Senior Health & Diet",
+  "name": "AarogyaMitr — Family Care",
   "short_name": "AarogyaMitr",
-  "description": "Bevel-inspired health, nutrition, recovery, and personalized exercise companion for Indian parents.",
+  "description": "Warm family care companion for Indian parents and their families abroad.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F4F5F7",
-  "theme_color": "#10B981",
+  "background_color": "#F6F8F7",
+  "theme_color": "#0F766E",
   "icons": [
     {
       "src": "/icons/icon-192.png",

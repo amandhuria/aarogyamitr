@@ -1,10 +1,14 @@
-const CACHE_NAME = 'aarogyamitr-v5';
+const CACHE_NAME = 'aarogyamitr-v6';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/privacy.html',
   '/styles.css',
+  '/icons.js',
+  '/i18n.js',
   '/app.js',
+  '/locales/en.json',
+  '/locales/hi.json',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
