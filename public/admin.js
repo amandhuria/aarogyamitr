@@ -1,0 +1,215 @@
+// AarogyaMitr Spec 2 Phase A — Admin & Ops Console
+let admToken = localStorage.getItem("aarogya_admin_token") || "";
+let phiTargetFamilyId = null;
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function isDemo() {
+  return new URLSearchParams(window.location.search).get("demo") === "1";
+}
+
+function admToast(msg) {
+  const w = document.getElementById("adm-toasts");
+  const d = document.createElement("div");
+  d.className = "toast-item";
+  d.textContent = msg;
+  w.appendChild(d);
+  setTimeout(() => d.remove(), 2500);
+}
+
+async function admFetch(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (admToken) headers["Authorization"] = `Bearer ${admToken}`;
+  const r = await fetch(path, { ...opts, headers });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(d.error || `HTTP ${r.status}`); e.status = r.status; throw e; }
+  return d;
+}
+
+function switchAdmTab(tab) {
+  document.querySelectorAll(".cg-pane").forEach((p) => p.classList.remove("active"));
+  document.querySelectorAll("[data-adm-nav]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-adm-nav") === tab));
+  const el = document.getElementById(`adm-tab-${tab}`);
+  if (el) el.classList.add("active");
+}
+
+function showAdmShell(show, demo) {
+  document.getElementById("adm-auth").style.display = show ? "none" : "block";
+  document.getElementById("adm-shell").style.display = show ? "block" : "none";
+  document.getElementById("adm-demo-banner").style.display = show && demo ? "flex" : "none";
+  document.body.classList.toggle("has-demo", Boolean(show && demo));
+}
+
+async function admLogin(e) {
+  e.preventDefault();
+  const errEl = document.getElementById("adm-auth-err");
+  errEl.style.display = "none";
+  try {
+    const res = await admFetch("/api/auth/login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: document.getElementById("adm-email").value, password: document.getElementById("adm-pass").value }),
+    });
+    admToken = res.token;
+    localStorage.setItem("aarogya_admin_token", admToken);
+    await loadAdminOverview();
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.style.display = "block";
+  }
+}
+
+async function admDemoLogin() {
+  try {
+    const res = await admFetch("/api/auth/demo", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "admin", demo_mode: true }),
+    });
+    admToken = res.token;
+    localStorage.setItem("aarogya_admin_token", admToken);
+    await loadAdminOverview();
+  } catch (err) {
+    admToast(err.message);
+  }
+}
+
+async function admLogout() {
+  try { if (admToken) await admFetch("/api/auth/logout", { method: "POST" }); } catch (_) {}
+  admToken = "";
+  localStorage.removeItem("aarogya_admin_token");
+  showAdmShell(false, false);
+}
+
+async function loadAdminOverview() {
+  try {
+    const data = await admFetch("/api/admin/overview");
+    showAdmShell(true, isDemo());
+
+    // Pilot Pipeline
+    const pilots = data.pilot_applications || [];
+    document.getElementById("adm-pilot-tbody").innerHTML = pilots.length ? pilots.map((p) => `
+      <tr>
+        <td>PILOT-${String(p.id).padStart(4, "0")}</td>
+        <td><strong>${esc(p.caregiver_name)}</strong><div class="meta-txt">${esc(p.email)}</div></td>
+        <td>${esc(p.country)} / ${esc(p.parent_city)}</td>
+        <td>${esc(p.parent_language)} / ${esc(p.main_concern)}</td>
+        <td><span class="badge badge-neem">${esc(p.status)}</span></td>
+        <td>
+          <select class="input" style="min-height:40px;padding:0.25rem 0.4rem;" onchange="updatePilotStatus(${p.id}, this.value)">
+            ${["new", "contacted", "scheduled", "onboarded", "archived"].map((s) => `<option value="${s}" ${s === p.status ? "selected" : ""}>${s}</option>`).join("")}
+          </select>
+        </td>
+      </tr>
+    `).join("") : `<tr><td colspan="6" class="muted-txt">No pilot applications yet.</td></tr>`;
+
+    const evs = Object.entries(data.event_counts || {});
+    document.getElementById("adm-event-counts").innerHTML = evs.length
+      ? evs.map(([k, v]) => `<span class="badge badge-neutral">${esc(k)}: ${esc(v)}</span>`).join("")
+      : `<span class="muted-txt">No analytics events recorded yet.</span>`;
+
+    // Feature Flags
+    document.getElementById("adm-flags-list").innerHTML = (data.feature_flags || []).map((f) => `
+      <div class="list-row">
+        <div><strong>${esc(f.key)}</strong><div class="meta-txt">${esc(f.description)}</div></div>
+        <button class="btn ${f.enabled ? "btn-primary" : "btn-secondary"}" onclick="toggleFlag('${esc(f.key)}', ${!f.enabled})" type="button">${f.enabled ? "ON" : "OFF"}</button>
+      </div>
+    `).join("");
+
+    // Plan Config
+    document.getElementById("adm-plans-list").innerHTML = (data.plans || []).map((p) => `
+      <div class="card stack-sm">
+        <div class="row-between wrap"><strong>${esc(p.name_en)} (${esc(p.plan_key)})</strong><span class="badge badge-neutral">${esc(p.billing_mode)}</span></div>
+        <div class="grid-2">
+          <div class="field"><label for="pl-m-${esc(p.plan_key)}">Monthly (USD)</label><input id="pl-m-${esc(p.plan_key)}" class="input" type="number" value="${esc(p.price_usd_monthly)}"></div>
+          <div class="field"><label for="pl-y-${esc(p.plan_key)}">Yearly (USD)</label><input id="pl-y-${esc(p.plan_key)}" class="input" type="number" value="${esc(p.price_usd_yearly)}"></div>
+          <div class="field"><label for="pl-o-${esc(p.plan_key)}">One-off (USD)</label><input id="pl-o-${esc(p.plan_key)}" class="input" type="number" value="${esc(p.price_usd_once)}"></div>
+          <div class="field"><label for="pl-t-${esc(p.plan_key)}">Rule / Guarantee</label><input id="pl-t-${esc(p.plan_key)}" class="input" type="text" value="${esc(p.trial_rule_en)}"></div>
+        </div>
+        <button class="btn btn-secondary" onclick="savePlanConfig('${esc(p.plan_key)}')" type="button">Save plan config</button>
+      </div>
+    `).join("");
+
+    // Families metadata only
+    document.getElementById("adm-families-tbody").innerHTML = (data.families || []).map((f) => `
+      <tr>
+        <td><strong>${esc(f.family_name)}</strong> (#${f.id})</td>
+        <td><span class="badge badge-neutral">${esc(f.plan_key)}</span></td>
+        <td>${esc(f.member_count)}</td>
+        <td>${f.is_demo ? `<span class="badge badge-watch">Demo</span>` : `<span class="badge badge-good">Live</span>`}</td>
+        <td><button class="btn btn-secondary" onclick="openPhiModal(${f.id})" type="button">Request view</button></td>
+      </tr>
+    `).join("");
+
+    // Audit & Consent logs
+    document.getElementById("adm-audit-tbody").innerHTML = (data.audit_logs || []).map((a) => `
+      <tr><td>${esc(a.created_at)}</td><td>${esc(a.actor_email || a.actor_role)}</td><td><strong>${esc(a.action)}</strong></td><td>${esc(a.target_type)}:${esc(a.target_id)}</td><td>${esc(a.reason)}</td></tr>
+    `).join("");
+    document.getElementById("adm-consent-tbody").innerHTML = (data.consent_logs || []).map((c) => `
+      <tr><td>${esc(c.created_at)}</td><td>#${esc(c.member_id)}</td><td>${esc(c.actor_name)}</td><td>${esc(c.consent_type)}</td><td>${c.granted ? "Granted" : "Revoked"}</td></tr>
+    `).join("");
+  } catch (err) {
+    showAdmShell(false, false);
+    const errEl = document.getElementById("adm-auth-err");
+    errEl.textContent = err.message;
+    errEl.style.display = "block";
+  }
+}
+
+async function updatePilotStatus(id, status) {
+  await admFetch(`/api/admin/pilot/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+  admToast(`Updated PILOT-${String(id).padStart(4, "0")} to ${status}`);
+  loadAdminOverview();
+}
+
+async function toggleFlag(key, enabled) {
+  await admFetch("/api/admin/flags", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, enabled }) });
+  admToast(`Flag ${key} set to ${enabled ? "ON" : "OFF"}`);
+  loadAdminOverview();
+}
+
+async function savePlanConfig(key) {
+  await admFetch("/api/admin/plans", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      plan_key: key,
+      price_usd_monthly: +document.getElementById(`pl-m-${key}`).value,
+      price_usd_yearly: +document.getElementById(`pl-y-${key}`).value,
+      price_usd_once: +document.getElementById(`pl-o-${key}`).value,
+      trial_rule_en: document.getElementById(`pl-t-${key}`).value,
+    }),
+  });
+  admToast(`Saved ${key}`);
+  loadAdminOverview();
+}
+
+function openPhiModal(famId) {
+  phiTargetFamilyId = famId;
+  document.getElementById("phi-reason").value = "";
+  document.getElementById("phi-modal").classList.add("active");
+}
+
+async function submitPhiView(e) {
+  e.preventDefault();
+  const reason = document.getElementById("phi-reason").value.trim();
+  const res = await admFetch("/api/admin/phi-view", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ family_id: phiTargetFamilyId, reason }),
+  });
+  document.getElementById("phi-modal").classList.remove("active");
+  const box = document.getElementById("adm-phi-result");
+  box.style.display = "block";
+  box.textContent = `Logged view for family #${res.family_id}. Members: ${(res.members || []).map((m) => `${m.name} (${m.age})`).join(", ")}`;
+  admToast("Reason recorded in audit log");
+  loadAdminOverview();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("[data-icon]").forEach((el) => {
+    el.innerHTML = window.iconSvg(el.getAttribute("data-icon"), parseInt(el.getAttribute("data-icon-size") || "20", 10));
+  });
+  if (isDemo()) document.getElementById("adm-demo-box").style.display = "block";
+  if (admToken) loadAdminOverview();
+});

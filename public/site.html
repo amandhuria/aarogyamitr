@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0F766E">
+  <title>AarogyaMitr — Know your parents are OK, and get help when they're not</title>
+  <meta name="description" content="Family care app and human Care Partner support for NRIs and their parents in India. Simple daily care tasks, Indian meal logging, alerts, and weekly calls.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "name": "AarogyaMitr",
+        "description": "Family health care app and human Care Partner coordination for NRIs and their parents in India."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Is AarogyaMitr a replacement for a doctor?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. AarogyaMitr provides general wellness guidance and family coordination, not medical advice, diagnosis, or prescriptions." }
+          },
+          {
+            "@type": "Question",
+            "name": "How does the pay-after-first-call guarantee work?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Care Circle starts as a trial. Billing begins after your first Care Partner call is completed, or on day 14, whichever is first." }
+          },
+          {
+            "@type": "Question",
+            "name": "Does my parent need an Apple Watch or smartwatch?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. Everything works with simple taps, voice, photos, and manual readings on an ordinary Android phone." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a href="#top" class="row-gap" style="text-decoration:none;color:inherit;">
+        <span class="brand-mark" aria-hidden="true">A</span>
+        <span class="brand-name">AarogyaMitr</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="#how" id="sn-how">How it works</a>
+        <a href="#pricing" id="sn-pricing">Pricing</a>
+        <a href="#partners" id="sn-partners">For partners</a>
+        <a href="#safety" id="sn-safety">Safety and privacy</a>
+        <a href="#faq" id="sn-faq">FAQ</a>
+        <a href="#pilot" class="btn btn-primary" id="sn-apply">Apply for pilot</a>
+        <a href="/app" class="btn btn-secondary" id="sn-login">Sign in</a>
+      </nav>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button class="lang-btn active" id="site-lang-en" onclick="setSiteLang('en')" type="button">EN</button>
+        <button class="lang-btn" id="site-lang-hi" onclick="setSiteLang('hi')" type="button">हिं</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="site-main">
+    <!-- Hero -->
+    <section class="site-hero">
+      <div class="stack">
+        <span class="badge badge-neem" style="align-self:flex-start;" id="s-eyebrow">Built for NRI families and parents in India</span>
+        <h1 class="site-h1" id="s-hero-title">Know your parents are OK, and get help when they're not.</h1>
+        <p class="body-txt" id="s-hero-sub">A simple daily care screen for your parents in India, clear check-ins for you abroad, and an accountable human Care Partner who calls every week in their language.</p>
+        <div class="row-gap wrap">
+          <a href="#pilot" class="btn btn-primary btn-lg" id="s-hero-cta">Apply for pilot</a>
+          <a href="#pricing" class="btn btn-secondary btn-lg" id="s-hero-cta2">See pricing</a>
+        </div>
+        <div class="disclaimer-bar">
+          <span data-icon="alert-circle" data-icon-size="18"></span>
+          <span id="s-hero-disclaimer">General wellness guidance, not medical advice. Check with your doctor.</span>
+        </div>
+      </div>
+
+      <!-- Product preview card using Spec 1 components (explicitly labelled) -->
+      <div class="hero-card stack-sm" aria-label="Product preview">
+        <span class="badge badge-neutral" style="align-self:flex-start;" id="s-preview-lbl">Product preview (sample layout)</span>
+        <div class="row-between">
+          <div>
+            <strong class="card-title">Namaste, Sunita ji</strong>
+            <div class="meta-txt">3 of 4 tasks done today</div>
+          </div>
+          <span class="badge badge-good"><span data-icon="check-circle" data-icon-size="16"></span> Good day</span>
+        </div>
+        <div class="list-group">
+          <div class="list-row"><span class="row-gap"><span data-icon="pill" data-icon-size="18"></span> Medicines</span><span class="badge badge-good">Done</span></div>
+          <div class="list-row"><span class="row-gap"><span data-icon="utensils" data-icon-size="18"></span> Meals</span><span class="badge badge-good">2/3</span></div>
+          <div class="list-row"><span class="row-gap"><span data-icon="footprints" data-icon-size="18"></span> Exercise</span><span class="badge badge-good">Done</span></div>
+          <div class="list-row"><span class="row-gap"><span data-icon="smile" data-icon-size="18"></span> How am I today?</span><span class="badge badge-neutral">To do</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section id="how" class="stack">
+      <h2 class="page-title" id="s-how-title">How it works</h2>
+      <div class="steps-grid">
+        <div class="card stack-sm">
+          <span class="badge badge-neem" style="align-self:flex-start;">Step 1</span>
+          <h3 class="card-title" id="s-step1-t">Set up in 10 minutes</h3>
+          <p class="body-txt" id="s-step1-d">Create your family space, send a single-use invite link, and your parent confirms exactly what they consent to share.</p>
+        </div>
+        <div class="card stack-sm">
+          <span class="badge badge-neem" style="align-self:flex-start;">Step 2</span>
+          <h3 class="card-title" id="s-step2-t">Parent completes 4 simple tasks</h3>
+          <p class="body-txt" id="s-step2-d">Large, calm buttons for medicines, meal photos, gentle exercise, and daily check-in — with spoken audio in their language.</p>
+        </div>
+        <div class="card stack-sm">
+          <span class="badge badge-neem" style="align-self:flex-start;">Step 3</span>
+          <h3 class="card-title" id="s-step3-t">You see it and a Care Partner calls weekly</h3>
+          <p class="body-txt" id="s-step3-d">Check status in 10 seconds from abroad. Care Circle adds a named Care Partner for weekly check-in calls and follow-through.</p>
+        </div>
+      </div>
+      <div class="card" style="border-style:dashed;">
+        <p class="muted-txt" id="s-stories-placeholder">Pilot family stories placeholder — we will publish real stories here once pilot families consent. No fabricated testimonials or counts are shown.</p>
+      </div>
+    </section>
+
+    <!-- Pricing (loaded dynamically from /api/public/config) -->
+    <section id="pricing" class="stack">
+      <div class="row-between wrap">
+        <div>
+          <h2 class="page-title" id="s-pricing-title">Simple per-family pricing</h2>
+          <p class="muted-txt" id="s-pricing-sub">One price per family, not per parent. Pay after your first Care Partner call guarantee. Cancel anytime.</p>
+        </div>
+        <div class="field" style="min-width:160px;">
+          <label for="site-currency-select" id="s-curr-lbl">Currency</label>
+          <select id="site-currency-select" class="input" onchange="renderPricingCards()"></select>
+        </div>
+      </div>
+      <div class="watch-box">
+        <strong id="s-price-placeholder-note">Placeholder pricing — final amounts, tax treatment, and launch currencies are pending confirmation before billing goes live.</strong>
+      </div>
+      <div id="site-pricing-grid" class="pricing-grid"></div>
+    </section>
+
+    <!-- For Partners -->
+    <section id="partners" class="card stack-sm">
+      <h2 class="page-title" id="s-partners-title">For partners</h2>
+      <p class="body-txt" id="s-partners-body">Banks, employers, insurers, and community groups can sponsor Family or Care Circle seats for their members through single-use codes and aggregate anonymised reporting. Individual health data never reaches partners.</p>
+      <div><a href="#pilot" class="btn btn-secondary" id="s-partners-cta">Request partner conversation</a></div>
+    </section>
+
+    <!-- Safety & Privacy -->
+    <section id="safety" class="stack">
+      <h2 class="page-title" id="s-safety-title">Safety and privacy</h2>
+      <div class="grid-2">
+        <div class="card stack-sm">
+          <h3 class="card-title">Parent consent first</h3>
+          <p class="body-txt">Every join uses a random, single-use, expiring code, a parent consent screen with per-category sharing toggles, and caregiver approval. Parents can view access logs and revoke access anytime.</p>
+        </div>
+        <div class="card stack-sm">
+          <h3 class="card-title">Clear medical boundaries</h3>
+          <p class="body-txt">AarogyaMitr does not diagnose, prescribe, or change medication doses. Urgent readings (such as BP 180/120 or higher) display emergency 112 guidance immediately and alert the family.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="stack">
+      <h2 class="page-title" id="s-faq-title">Frequently asked questions</h2>
+      <details class="faq-item"><summary>Is AarogyaMitr a replacement for a doctor?</summary><p>No. AarogyaMitr provides general wellness guidance and family coordination, not medical advice, diagnosis, or prescriptions.</p></details>
+      <details class="faq-item"><summary>How does the pay-after-first-call guarantee work?</summary><p>Care Circle starts as a trial. Billing begins after your first Care Partner call is completed, or on day 14, whichever is first.</p></details>
+      <details class="faq-item"><summary>Does my parent need an Apple Watch?</summary><p>No. Everything works with simple taps, voice, photos, and manual readings. Web browsers cannot read Apple Watch directly.</p></details>
+      <details class="faq-item"><summary>Can I change or cancel anytime?</summary><p>Yes. When paid billing launches, plans can be cancelled self-serve before the next billing period.</p></details>
+    </section>
+
+    <!-- Pilot Application Form -->
+    <section id="pilot" class="hero-card stack">
+      <div>
+        <h2 class="page-title" id="s-pilot-title">Apply for the pilot</h2>
+        <p class="muted-txt" id="s-pilot-sub">Takes under 2 minutes. We will contact you with onboarding availability.</p>
+      </div>
+      <form id="pilot-form" class="stack-sm" onsubmit="submitPilotApplication(event)">
+        <div class="grid-2">
+          <div class="field"><label for="pa-name">Your name</label><input id="pa-name" class="input" type="text" required></div>
+          <div class="field"><label for="pa-email">Your email</label><input id="pa-email" class="input" type="email" required></div>
+          <div class="field"><label for="pa-country">Country you live in</label>
+            <select id="pa-country" class="input">
+              <option value="Australia">Australia</option>
+              <option value="United States">United States</option>
+              <option value="United Kingdom">United Kingdom</option>
+              <option value="UAE">UAE</option>
+              <option value="Canada">Canada</option>
+              <option value="India">India</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field"><label for="pa-city">Parent's city in India</label><input id="pa-city" class="input" type="text" required></div>
+          <div class="field"><label for="pa-lang">Parent's preferred language</label>
+            <select id="pa-lang" class="input">
+              <option value="Hindi">Hindi</option>
+              <option value="English">English</option>
+              <option value="Punjabi">Punjabi</option>
+              <option value="Gujarati">Gujarati</option>
+              <option value="Tamil">Tamil</option>
+              <option value="Telugu">Telugu</option>
+              <option value="Malayalam">Malayalam</option>
+              <option value="Bengali">Bengali</option>
+              <option value="Marathi">Marathi</option>
+              <option value="Kannada">Kannada</option>
+            </select>
+          </div>
+          <div class="field"><label for="pa-concern">Main concern</label>
+            <select id="pa-concern" class="input">
+              <option value="diabetes">Diabetes</option>
+              <option value="bp">Blood pressure</option>
+              <option value="joints">Joints and mobility</option>
+              <option value="general">General ageing well</option>
+            </select>
+          </div>
+          <div class="field"><label for="pa-heard">How did you hear about us?</label><input id="pa-heard" class="input" type="text"></div>
+          <div class="field"><label for="pa-partner">Partner code (optional)</label><input id="pa-partner" class="input" type="text"></div>
+        </div>
+        <div class="row-gap wrap">
+          <label class="check-row" for="pa-smartphone"><input id="pa-smartphone" type="checkbox" checked><span>Parent has a smartphone</span></label>
+          <label class="check-row" for="pa-whatsapp"><input id="pa-whatsapp" type="checkbox" checked><span>Parent uses WhatsApp</span></label>
+        </div>
+        <button class="btn btn-primary btn-lg" type="submit" id="pa-submit-btn">Submit pilot application</button>
+      </form>
+      <div id="pilot-result" class="consent-box" style="display:none;" role="status"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="meta-txt">AarogyaMitr · TODO(decision): legal entity &amp; domain</div>
+      <div class="row-gap wrap">
+        <a class="btn-link" href="/privacy">Privacy policy</a>
+        <a class="btn-link" href="/terms">Terms</a>
+        <a class="btn-link" href="/refunds">Refund policy</a>
+        <a class="btn-link" href="/grievance">Grievance contact</a>
+        <a class="btn-link" href="/admin">Admin</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Cookie & Analytics Consent Banner (no tracking before consent) -->
+  <div id="cookie-banner" class="cookie-banner" style="display:none;" role="dialog" aria-label="Cookie preferences">
+    <p class="body-txt">We use optional, privacy-safe funnel analytics (zero health values) only if you accept. Essential storage keeps sign-in and language settings working.</p>
+    <div class="row-gap wrap">
+      <button class="btn btn-primary" onclick="setCookieConsent(true)" type="button">Accept analytics</button>
+      <button class="btn btn-secondary" onclick="setCookieConsent(false)" type="button">Decline</button>
+    </div>
+  </div>
+
+  <script src="/icons.js"></script>
+  <script src="/site.js"></script>
+</body>
+</html>

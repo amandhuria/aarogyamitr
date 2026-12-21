@@ -151,6 +151,7 @@ function showView(which) {
   document.getElementById("shell-caregiver").style.display = which === "caregiver" ? "block" : "none";
   const isDemo = Boolean(currentUser && currentUser.is_demo && (which === "parent" || which === "caregiver"));
   document.getElementById("demo-banner").style.display = isDemo ? "flex" : "none";
+  document.body.classList.toggle("has-demo", isDemo);
 }
 
 function setTheme(th) {

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0F766E">
+  <title>Admin and Ops Console — AarogyaMitr</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="demo-banner" id="adm-demo-banner" style="display:none;" role="status">
+    <span data-icon="alert-triangle" data-icon-size="18"></span>
+    <span>Demo ops session — sample records only.</span>
+  </div>
+
+  <!-- Admin Sign-in Gate -->
+  <section id="adm-auth" class="auth-shell">
+    <div class="hero-card stack">
+      <div class="row-gap">
+        <span class="brand-mark" aria-hidden="true">A</span>
+        <div>
+          <h1 class="page-title">Admin and ops console</h1>
+          <p class="muted-txt">Platform admin sign-in required. Every health data view is reason-gated and audit-logged.</p>
+        </div>
+      </div>
+      <form class="stack-sm" onsubmit="admLogin(event)">
+        <div class="field"><label for="adm-email">Admin email</label><input id="adm-email" class="input" type="email" required></div>
+        <div class="field"><label for="adm-pass">Password</label><input id="adm-pass" class="input" type="password" required></div>
+        <button class="btn btn-primary btn-lg btn-full" type="submit">Sign in</button>
+      </form>
+      <div id="adm-demo-box" style="display:none;border-top:1px solid var(--border);padding-top:0.85rem;">
+        <button class="btn btn-secondary btn-full" onclick="admDemoLogin()" type="button">Ops Admin (Demo)</button>
+      </div>
+      <div id="adm-auth-err" class="urgent-box" style="display:none;" role="alert"></div>
+      <a class="btn-link" href="/app">Back to app</a>
+    </div>
+  </section>
+
+  <!-- Admin Console Shell -->
+  <div id="adm-shell" style="display:none;">
+    <header class="shell-topbar cg-topbar">
+      <div class="cg-topbar-inner">
+        <div class="row-gap"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">AarogyaMitr Ops</span></div>
+        <button class="btn btn-secondary" onclick="admLogout()" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <div class="cg-layout">
+      <aside class="cg-rail" aria-label="Admin navigation">
+        <div class="cg-rail-brand">
+          <span class="brand-mark" aria-hidden="true">A</span>
+          <div><div class="brand-name">AarogyaMitr</div><div class="meta-txt">Ops console</div></div>
+        </div>
+        <button class="cg-rail-btn active" data-adm-nav="pipeline" onclick="switchAdmTab('pipeline')" type="button"><span data-icon="clipboard" data-icon-size="20"></span><span>Pilot pipeline</span></button>
+        <button class="cg-rail-btn" data-adm-nav="flags" onclick="switchAdmTab('flags')" type="button"><span data-icon="settings" data-icon-size="20"></span><span>Feature flags</span></button>
+        <button class="cg-rail-btn" data-adm-nav="plans" onclick="switchAdmTab('plans')" type="button"><span data-icon="file-text" data-icon-size="20"></span><span>Plan config</span></button>
+        <button class="cg-rail-btn" data-adm-nav="families" onclick="switchAdmTab('families')" type="button"><span data-icon="users" data-icon-size="20"></span><span>Families</span></button>
+        <button class="cg-rail-btn" data-adm-nav="logs" onclick="switchAdmTab('logs')" type="button"><span data-icon="lock" data-icon-size="20"></span><span>Audit and consent</span></button>
+        <div class="cg-rail-footer">
+          <a class="btn-link" href="/site">View public site</a>
+          <button class="btn btn-secondary btn-full" onclick="admLogout()" type="button"><span data-icon="log-out" data-icon-size="18"></span><span>Sign out</span></button>
+        </div>
+      </aside>
+
+      <main class="cg-main">
+        <section id="adm-tab-pipeline" class="cg-pane active">
+          <div class="row-between wrap">
+            <h1 class="page-title">Pilot pipeline</h1>
+            <button class="btn btn-secondary" onclick="loadAdminOverview()" type="button"><span data-icon="refresh" data-icon-size="18"></span><span>Refresh</span></button>
+          </div>
+          <div class="card admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>Ref</th><th>Caregiver</th><th>Country / City</th><th>Language / Concern</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody id="adm-pilot-tbody"></tbody>
+            </table>
+          </div>
+          <div class="card stack-sm">
+            <h2 class="card-title">Funnel event counts (no health values)</h2>
+            <div id="adm-event-counts" class="row-gap wrap"></div>
+          </div>
+        </section>
+
+        <section id="adm-tab-flags" class="cg-pane">
+          <h1 class="page-title">Feature flags</h1>
+          <p class="muted-txt">Unfinished modules stay hidden from customers until enabled here. Changes are audit-logged.</p>
+          <div id="adm-flags-list" class="card list-group"></div>
+        </section>
+
+        <section id="adm-tab-plans" class="cg-pane">
+          <h1 class="page-title">Plan config</h1>
+          <p class="muted-txt">Edit placeholder prices and trial copy without code changes.</p>
+          <div id="adm-plans-list" class="stack-sm"></div>
+        </section>
+
+        <section id="adm-tab-families" class="cg-pane">
+          <h1 class="page-title">Families (metadata only)</h1>
+          <p class="muted-txt">No health values are shown in this list. Opening member details requires a documented reason and is audit-logged.</p>
+          <div class="card admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>Family</th><th>Plan</th><th>Members</th><th>Source</th><th>PHI View</th></tr></thead>
+              <tbody id="adm-families-tbody"></tbody>
+            </table>
+          </div>
+          <div id="adm-phi-result" class="consent-box" style="display:none;"></div>
+        </section>
+
+        <section id="adm-tab-logs" class="cg-pane">
+          <h1 class="page-title">Audit and consent logs</h1>
+          <div class="card stack-sm admin-table-wrap">
+            <h2 class="card-title">Immutable audit log</h2>
+            <table class="admin-table">
+              <thead><tr><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Target</th><th>Reason</th></tr></thead>
+              <tbody id="adm-audit-tbody"></tbody>
+            </table>
+          </div>
+          <div class="card stack-sm admin-table-wrap">
+            <h2 class="card-title">Consent log</h2>
+            <table class="admin-table">
+              <thead><tr><th>Time (UTC)</th><th>Member</th><th>Actor</th><th>Type</th><th>Granted</th></tr></thead>
+              <tbody id="adm-consent-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <nav class="bottom-nav five cg-bottom-nav" aria-label="Admin navigation">
+      <button class="nav-btn active" data-adm-nav="pipeline" onclick="switchAdmTab('pipeline')" type="button"><span data-icon="clipboard" data-icon-size="20"></span><span>Pipeline</span></button>
+      <button class="nav-btn" data-adm-nav="flags" onclick="switchAdmTab('flags')" type="button"><span data-icon="settings" data-icon-size="20"></span><span>Flags</span></button>
+      <button class="nav-btn" data-adm-nav="plans" onclick="switchAdmTab('plans')" type="button"><span data-icon="file-text" data-icon-size="20"></span><span>Plans</span></button>
+      <button class="nav-btn" data-adm-nav="families" onclick="switchAdmTab('families')" type="button"><span data-icon="users" data-icon-size="20"></span><span>Families</span></button>
+      <button class="nav-btn" data-adm-nav="logs" onclick="switchAdmTab('logs')" type="button"><span data-icon="lock" data-icon-size="20"></span><span>Logs</span></button>
+    </nav>
+  </div>
+
+  <!-- PHI Reason Modal -->
+  <div class="modal-backdrop" id="phi-modal" role="dialog" aria-modal="true" aria-labelledby="phi-modal-title">
+    <div class="modal-card stack-sm">
+      <h2 class="card-title" id="phi-modal-title">Reason required to view family data</h2>
+      <p class="muted-txt">Every admin PHI view is recorded in the immutable audit log.</p>
+      <form class="stack-sm" onsubmit="submitPhiView(event)">
+        <div class="field"><label for="phi-reason">Reason (5+ characters)</label><input id="phi-reason" class="input" required minlength="5" placeholder="e.g. Onboarding support ticket"></div>
+        <div class="row-gap wrap">
+          <button class="btn btn-primary" type="submit">Log reason and view</button>
+          <button class="btn btn-secondary" type="button" onclick="document.getElementById('phi-modal').classList.remove('active')">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="adm-toasts" role="status" aria-live="polite"></div>
+  <script src="/icons.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>
