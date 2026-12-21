@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aarogyamitr-v8';
+const CACHE_NAME = 'aarogyamitr-v9';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -39,6 +39,20 @@ self.addEventListener('fetch', (event) => {
           headers: { 'Content-Type': 'application/json' }
         })
       )
+    );
+    return;
+  }
+  // Network-first for app shell so deploys show up immediately; fall back to cache offline
+  const isAppShell = url.pathname === '/' || /\.(html|js|css|json)$/.test(url.pathname);
+  if (isAppShell) {
+    event.respondWith(
+      fetch(req).then((res) => {
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+        }
+        return res;
+      }).catch(() => caches.match(req))
     );
     return;
   }

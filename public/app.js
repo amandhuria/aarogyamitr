@@ -475,31 +475,31 @@ function buildBarSvg(pts, colorVar) {
 
 function buildSleepBankSvg(hist, goal) {
   if (!hist || !hist.length) return `<p class="meta-txt">${escapeHtml(t("health.no_history"))}</p>`;
-  const w = 340, h = 160, px = 14, cw = (w - px * 2) / hist.length, maxH = 10;
+  const w = 340, h = 132, px = 12, cw = (w - px * 2) / hist.length, maxH = 10;
   const g = Math.min(maxH, Math.max(4, Number(goal) || 7.5));
-  const gy = h - 24 - (g / maxH) * (h - 38);
+  const gy = h - 8 - (g / maxH) * (h - 20);
+  const labels = hist.map((d) => `<span>${escapeHtml(d.day || (d.date || "").slice(5))}</span>`).join("");
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="7-day sleep bank">
     <line x1="${px}" y1="${gy}" x2="${w - px}" y2="${gy}" style="stroke:var(--good);" stroke-dasharray="4 4" stroke-width="1.5"/>
     ${hist.map((d, i) => {
       const hrs = Number(d.sleep_hours) || 0;
-      const bh = Math.max(6, (Math.min(maxH, hrs) / maxH) * (h - 38));
+      const bh = Math.max(6, (Math.min(maxH, hrs) / maxH) * (h - 20));
       const x = px + i * cw + 5;
       const fill = hrs >= g ? "var(--neem)" : "var(--turmeric)";
-      return `<rect x="${x.toFixed(1)}" y="${(h - 24 - bh).toFixed(1)}" width="${Math.max(8, cw - 10).toFixed(1)}" height="${bh.toFixed(1)}" rx="5" style="fill:${fill};"/>
-        <text x="${(x + Math.max(8, cw - 10) / 2).toFixed(1)}" y="${h - 7}" text-anchor="middle" font-size="11" style="fill:var(--ink-muted);">${escapeHtml(d.day || (d.date || "").slice(5))}</text>`;
+      return `<rect x="${x.toFixed(1)}" y="${(h - 8 - bh).toFixed(1)}" width="${Math.max(8, cw - 10).toFixed(1)}" height="${bh.toFixed(1)}" rx="5" style="fill:${fill};"/>`;
     }).join("")}
-  </svg>`;
+  </svg><div class="chart-labels">${labels}</div>`;
 }
 
 function buildDualLineSvg(hist) {
   if (!hist || !hist.length) return `<p class="meta-txt">${escapeHtml(t("health.no_history"))}</p>`;
-  const w = 340, h = 160, px = 16, sx = (w - px * 2) / Math.max(1, hist.length - 1);
-  const pf = (k) => hist.map((d, i) => `${i ? "L" : "M"}${(px + i * sx).toFixed(1)},${(h - 24 - (Math.min(100, Math.max(0, Number(d[k]) || 0)) / 100) * (h - 38)).toFixed(1)}`).join(" ");
+  const w = 340, h = 132, px = 12, sx = (w - px * 2) / Math.max(1, hist.length - 1);
+  const pf = (k) => hist.map((d, i) => `${i ? "L" : "M"}${(px + i * sx).toFixed(1)},${(h - 10 - (Math.min(100, Math.max(0, Number(d[k]) || 0)) / 100) * (h - 22)).toFixed(1)}`).join(" ");
+  const labels = hist.map((d) => `<span>${escapeHtml(d.day || (d.date || "").slice(5))}</span>`).join("");
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Recovery vs Strain">
     <path d="${pf("recovery_score")}" fill="none" style="stroke:var(--good);" stroke-width="2.8" stroke-linecap="round"/>
     <path d="${pf("strain_score")}" fill="none" style="stroke:var(--neem);" stroke-width="2.8" stroke-linecap="round"/>
-    ${hist.map((d, i) => `<text x="${(px + i * sx).toFixed(1)}" y="${h - 7}" text-anchor="middle" font-size="11" style="fill:var(--ink-muted);">${escapeHtml(d.day || (d.date || "").slice(5))}</text>`).join("")}
-  </svg>`;
+  </svg><div class="chart-labels line-labels">${labels}</div>`;
 }
 
 function buildNutrientsBarsHtml(consumed, targets) {

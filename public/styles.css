@@ -93,7 +93,7 @@ html, body {
   font-weight: 500;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Text scaling for parent accessibility (Normal / Large / Extra large) */
@@ -665,6 +665,12 @@ textarea:focus-visible,
 .chart-box svg { width: 100%; height: 120px; display: block; }
 .chart-box.tall svg { height: 165px; }
 .chart-box.compact svg { height: 92px; }
+.chart-labels {
+  display: flex; justify-content: space-around; gap: 0.25rem;
+  font-size: 0.82rem; font-weight: 500; color: var(--ink-muted);
+  margin-top: 0.35rem; text-align: center;
+}
+.chart-labels.line-labels { justify-content: space-between; padding: 0 0.45rem; }
 
 .stages-bar {
   display: flex; width: 100%; height: 22px; border-radius: var(--r-chip);
