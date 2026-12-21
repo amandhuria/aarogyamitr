@@ -59,6 +59,7 @@
         <button class="cg-rail-btn" data-adm-nav="plans" onclick="switchAdmTab('plans')" type="button"><span data-icon="file-text" data-icon-size="20"></span><span>Plan config</span></button>
         <button class="cg-rail-btn" data-adm-nav="families" onclick="switchAdmTab('families')" type="button"><span data-icon="users" data-icon-size="20"></span><span>Families</span></button>
         <button class="cg-rail-btn" data-adm-nav="clinical" onclick="switchAdmTab('clinical')" type="button"><span data-icon="heart" data-icon-size="20"></span><span>Clinical &amp; programs</span></button>
+        <button class="cg-rail-btn" data-adm-nav="billing" onclick="switchAdmTab('billing')" type="button"><span data-icon="bar-chart" data-icon-size="20"></span><span>Billing &amp; refunds</span></button>
         <button class="cg-rail-btn" data-adm-nav="logs" onclick="switchAdmTab('logs')" type="button"><span data-icon="lock" data-icon-size="20"></span><span>Audit and consent</span></button>
         <div class="cg-rail-footer">
           <a class="btn-link" href="/care-partner">Care Partner console</a>
@@ -123,6 +124,36 @@
             <h2 class="card-title">Billing orders &amp; Care Partner quality</h2>
             <p class="meta-txt" id="adm-pb-rating">Average Care Partner rating: —</p>
             <div id="adm-pb-orders" class="list-group"></div>
+          </div>
+        </section>
+
+        <section id="adm-tab-billing" class="cg-pane">
+          <h1 class="page-title">Subscriptions, refunds and coupons</h1>
+          <p class="meta-txt" id="adm-pc-refund-policy"></p>
+          <div class="card stack-sm admin-table-wrap">
+            <h2 class="card-title">Active subscriptions</h2>
+            <table class="admin-table">
+              <thead><tr><th>Family</th><th>Plan</th><th>Amount</th><th>Status</th><th>First call / Retries</th></tr></thead>
+              <tbody id="adm-pc-subs-tbody"></tbody>
+            </table>
+          </div>
+          <div class="card stack-sm admin-table-wrap">
+            <h2 class="card-title">Invoices and refunds</h2>
+            <table class="admin-table">
+              <thead><tr><th>Invoice</th><th>Plan</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody id="adm-pc-invs-tbody"></tbody>
+            </table>
+          </div>
+          <div class="card stack-sm">
+            <h2 class="card-title">Promo coupons</h2>
+            <div id="adm-pc-coupons" class="list-group"></div>
+            <form class="inline-form" onsubmit="admCreateCoupon(event)" style="margin-top:0.5rem;">
+              <label for="adm-cp-code" class="sr-only">Coupon code</label>
+              <input id="adm-cp-code" class="input" placeholder="NEWCODE" required>
+              <label for="adm-cp-plan" class="sr-only">Granted plan</label>
+              <select id="adm-cp-plan" class="input" style="max-width:170px;"><option value="family">family</option><option value="care_circle">care_circle</option></select>
+              <button class="btn btn-primary" type="submit">Create coupon</button>
+            </form>
           </div>
         </section>
 

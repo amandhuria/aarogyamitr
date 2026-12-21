@@ -171,6 +171,32 @@ async function loadAdminOverview() {
           <span class="badge ${o.status === 'paid' ? 'badge-good' : 'badge-watch'}">${esc(o.status)}</span>
         </div>`).join("") : `<p class="muted-txt">No billing orders yet.</p>`;
     } catch (_) {}
+
+    // Spec 2 Phase C Billing & Refunds overview
+    try {
+      const bl = await admFetch("/api/admin/billing");
+      document.getElementById("adm-pc-refund-policy").textContent = bl.refund_policy_en || "";
+      const subs = bl.subscriptions || [];
+      document.getElementById("adm-pc-subs-tbody").innerHTML = subs.length ? subs.map((s) => `
+        <tr>
+          <td>#${s.family_id}</td>
+          <td>${esc(s.plan_key)} (${esc(s.interval)})</td>
+          <td>${esc(s.currency)} ${(s.amount_cents / 100).toFixed(2)}</td>
+          <td><span class="badge ${s.status === "active" ? "badge-good" : (s.status === "past_due" || s.status === "downgraded" ? "badge-urgent" : "badge-watch")}">${esc(s.status)}</span></td>
+          <td>${s.first_call_overdue_5d ? `<span class="badge badge-urgent">Day 5+ SLA</span>` : (s.first_call_completed_at ? "First call done" : `Retries: ${s.dunning_retry_count}`)}</td>
+        </tr>`).join("") : `<tr><td colspan="5" class="muted-txt">No subscriptions yet.</td></tr>`;
+      const invs = bl.invoices || [];
+      document.getElementById("adm-pc-invs-tbody").innerHTML = invs.length ? invs.map((i) => `
+        <tr>
+          <td>${esc(i.invoice_number)}</td>
+          <td>${esc(i.plan_key)}</td>
+          <td>${esc(i.currency)} ${(i.amount_cents / 100).toFixed(2)}</td>
+          <td><span class="badge ${i.status === "paid" ? "badge-good" : (i.status === "refunded" ? "badge-urgent" : "badge-watch")}">${esc(i.status)}</span></td>
+          <td>${i.status === "paid" ? `<button class="btn btn-danger" onclick="admRefundInvoice(${i.id})" type="button">Refund</button>` : "—"}</td>
+        </tr>`).join("") : `<tr><td colspan="5" class="muted-txt">No invoices yet.</td></tr>`;
+      document.getElementById("adm-pc-coupons").innerHTML = (bl.coupons || []).map((c) => `
+        <div class="list-row"><div><strong>${esc(c.code)}</strong><div class="meta-txt">Grants ${esc(c.grants_plan_key)} · ${c.duration_months}mo · ${c.redeemed_count}/${c.max_redemptions} used</div></div><span class="badge ${c.active ? "badge-good" : "badge-neutral"}">${c.active ? "Active" : "Off"}</span></div>`).join("");
+    } catch (_) {}
   } catch (err) {
     showAdmShell(false, false);
     const errEl = document.getElementById("adm-auth-err");
@@ -236,6 +262,32 @@ async function approveTemplate(id) {
 async function approveRule(id) {
   await admFetch(`/api/alert-rules/${id}/approve`, { method: "POST" });
   admToast("Alert rule approved");
+  loadAdminOverview();
+}
+
+async function admRefundInvoice(iid) {
+  const reason = window.prompt("Refund reason:", "Customer requested refund");
+  if (!reason) return;
+  await admFetch("/api/admin/billing/refund", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ invoice_id: iid, reason }),
+  });
+  admToast("Refund issued & entitlements reverted");
+  loadAdminOverview();
+}
+
+async function admCreateCoupon(e) {
+  e.preventDefault();
+  await admFetch("/api/admin/coupons", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      code: document.getElementById("adm-cp-code").value,
+      grants_plan_key: document.getElementById("adm-cp-plan").value,
+      duration_months: 1,
+    }),
+  });
+  document.getElementById("adm-cp-code").value = "";
+  admToast("Coupon created");
   loadAdminOverview();
 }
 
