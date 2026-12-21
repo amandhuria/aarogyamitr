@@ -2,7 +2,7 @@
   "_meta": { "status": "reviewed", "label": "हिन्दी", "short": "हिं", "font": "Mukta" },
   "brand": "आरोग्य मित्र",
   "tagline": "माता-पिता और परिवार के लिए सरल स्वास्थ्य देखभाल",
-  "greeting": "नमस्ते, {name} जी",
+  "greeting": "नमस्ते, {name}\u00a0जी",
   "greeting_plain": "नमस्ते",
   "ring.progress": "{total} में से {n} हो गए",
   "ring.msg.0": "आइए आज की शुरुआत आराम से एक कदम से करें।",

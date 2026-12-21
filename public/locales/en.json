@@ -2,7 +2,7 @@
   "_meta": { "status": "reviewed", "label": "English", "short": "EN", "font": "Mukta" },
   "brand": "AarogyaMitr",
   "tagline": "Family health care for parents and caregivers",
-  "greeting": "Namaste, {name} ji",
+  "greeting": "Namaste, {name}\u00a0ji",
   "greeting_plain": "Namaste",
   "ring.progress": "{n} of {total} done",
   "ring.msg.0": "Let us take today one gentle step at a time.",
