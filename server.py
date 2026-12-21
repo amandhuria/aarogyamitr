@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import phase_b
 import phase_c
+import phase_d
 
 PORT = int(os.environ.get("PORT", "8080"))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1350,6 +1351,7 @@ def init_db():
         conn.commit()
     phase_b.init_phase_b_db(conn, hash_password)
     phase_c.init_phase_c_db(conn)
+    phase_d.init_phase_d_db(conn)
     conn.close()
 
 
@@ -2858,7 +2860,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
-            self._send_json({"status": "ok", "version": "3.7.0-phaseC", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
+            self._send_json({"status": "ok", "version": "3.8.0-phaseD", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
             return
 
         if path == "/robots.txt":
@@ -2896,6 +2898,10 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/admin":
             self.path = "/admin.html"
             super().do_GET()
+            return
+
+        if path == "/api/whatsapp/webhook":
+            phase_d.handle_public_webhook_get(self, qs)
             return
 
         if path == "/care-partner":
@@ -3240,7 +3246,12 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "compute_member_state": compute_member_state,
                 "redact_state": _redact_state_for_caregiver,
                 "business_config": BUSINESS_CONFIG,
+                "analyze_food": analyze_food_input,
+                "symptom_red_flag_re": SYMPTOM_RED_FLAG_RE,
             }
+            if phase_d.handle_get(self, conn, user, path, qs, pb_ctx):
+                conn.close()
+                return
             if phase_c.handle_get(self, conn, user, path, qs, pb_ctx):
                 conn.close()
                 return
@@ -3310,6 +3321,21 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             data = {}
 
         raw_bytes = raw.encode("utf-8")
+        if path == "/api/whatsapp/webhook":
+            conn_wa = sqlite3.connect(DB_PATH)
+            wa_ctx = {
+                "write_audit": _write_audit,
+                "write_consent": _write_consent,
+                "record_event": _record_event,
+                "compute_member_state": compute_member_state,
+                "business_config": BUSINESS_CONFIG,
+                "analyze_food": analyze_food_input,
+                "symptom_red_flag_re": SYMPTOM_RED_FLAG_RE,
+            }
+            phase_d.handle_public_webhook_post(self, conn_wa, raw_bytes, data, wa_ctx)
+            conn_wa.close()
+            return
+
         if path == "/api/billing/webhook":
             conn_wh = sqlite3.connect(DB_PATH)
             phase_b.handle_webhook_post(self, conn_wh, path, raw_bytes, data, _write_audit, _record_event, BUSINESS_CONFIG)
@@ -3637,7 +3663,12 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             "compute_member_state": compute_member_state,
             "redact_state": _redact_state_for_caregiver,
             "business_config": BUSINESS_CONFIG,
+            "analyze_food": analyze_food_input,
+            "symptom_red_flag_re": SYMPTOM_RED_FLAG_RE,
         }
+        if phase_d.handle_post(self, conn, user, path, data, pb_ctx):
+            conn.close()
+            return
         if phase_c.handle_post(self, conn, user, path, data, pb_ctx):
             conn.close()
             return
@@ -4344,7 +4375,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.7.0-phaseC (Spec 2 Phase C Subscriptions & Entitlements) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.8.0-phaseD (Spec 2 Phase D WhatsApp Channel) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 

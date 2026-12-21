@@ -955,12 +955,18 @@ th,td{{text-align:left;padding:10px;border-bottom:1px solid #D5E0DC;}} th{{backg
 def render_hosted_checkout_html(order):
     esc = html.escape
     amt = f"{order['currency']} {order['amount_cents'] / 100:.2f}"
+    plan_titles = {
+        "family": "Family Plan",
+        "care_circle": "Care Circle",
+        "program_90d": "90-Day Outcome Program",
+    }
+    plan_title = plan_titles.get(order.get("plan_key"), str(order.get("plan_key") or "Plan"))
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hosted Test Checkout — AarogyaMitr</title>
 <link rel="stylesheet" href="/styles.css"></head><body style="padding:2rem 1rem;">
 <div class="hero-card stack" style="max-width:480px;margin:0 auto;">
 <span class="badge badge-watch">Test mode hosted checkout (no card data collected)</span>
-<h1 class="page-title">90-Day Outcome Program</h1>
+<h1 class="page-title">{esc(plan_title)}</h1>
 <p class="body-txt">Order #{esc(str(order['id']))} · Total: <strong>{esc(amt)}</strong></p>
 <p class="muted-txt">Live Stripe Checkout activates automatically when STRIPE_SECRET_KEY is configured on the server.</p>
 <button class="btn btn-primary btn-lg btn-full" id="pay-btn" type="button">Simulate paid webhook &amp; activate</button>
