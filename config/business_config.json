@@ -10,7 +10,11 @@
     "hosting_region": "TODO(decision): final hosting region & backup policy",
     "tax_treatment": "TODO(decision): confirm overseas payer tax/GST treatment with accountant",
     "first_call_guarantee_days": 14,
+    "first_call_alert_day": 5,
     "first_call_sla_hours": 48,
+    "dunning_max_retries": 3,
+    "refund_policy_summary_en": "Placeholder refund policy — full refund within 14 days if first Care Partner call has not been completed (TODO: confirm with Aman).",
+    "refund_policy_summary_hi": "प्रारंभिक रिफंड नीति (पुष्टि प्रतीक्षित) — पहली केयर पार्टनर कॉल से पहले 14 दिनों के भीतर पूर्ण रिफंड।",
     "grievance_response_days": 90
   },
   "currencies": {
