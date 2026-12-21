@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0F766E">
+  <title>Care Partner Console — AarogyaMitr</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="demo-banner" id="cp-demo-banner" style="display:none;" role="status">
+    <span data-icon="alert-triangle" data-icon-size="18"></span>
+    <span>Demo Care Partner session — sample families only.</span>
+  </div>
+
+  <!-- Sign-in Gate -->
+  <section id="cp-auth" class="auth-shell">
+    <div class="hero-card stack">
+      <div class="row-gap">
+        <span class="brand-mark" aria-hidden="true">A</span>
+        <div>
+          <h1 class="page-title">Care Partner console</h1>
+          <p class="muted-txt">General wellness coordination only. Never prescribe, change doses, or diagnose.</p>
+        </div>
+      </div>
+      <form class="stack-sm" onsubmit="cpLogin(event)">
+        <div class="field"><label for="cp-email">Email address</label><input id="cp-email" class="input" type="email" required></div>
+        <div class="field"><label for="cp-pass">Password</label><input id="cp-pass" class="input" type="password" required></div>
+        <button class="btn btn-primary btn-lg btn-full" type="submit">Sign in</button>
+      </form>
+      <div id="cp-demo-box" style="display:none;border-top:1px solid var(--border);padding-top:0.85rem;" class="stack-sm">
+        <button class="btn btn-secondary btn-full" onclick="cpDemoLogin('care_partner')" type="button">Meera Nair (Care Partner Demo)</button>
+        <button class="btn btn-secondary btn-full" onclick="cpDemoLogin('clinical_reviewer')" type="button">Dr. Kavita Rao (Clinical Reviewer Demo)</button>
+      </div>
+      <div id="cp-auth-err" class="urgent-box" style="display:none;" role="alert"></div>
+      <a class="btn-link" href="/">Back to app</a>
+    </div>
+  </section>
+
+  <!-- Authenticated Console -->
+  <div id="cp-shell" style="display:none;">
+    <header class="shell-topbar cg-topbar">
+      <div class="cg-topbar-inner">
+        <div class="row-gap"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">Care Partner</span></div>
+        <button class="btn btn-secondary" onclick="cpLogout()" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <div class="cg-layout">
+      <aside class="cg-rail" aria-label="Care Partner navigation">
+        <div class="cg-rail-brand">
+          <span class="brand-mark" aria-hidden="true">A</span>
+          <div><div class="brand-name">AarogyaMitr</div><div class="meta-txt" id="cp-user-lbl">Care Partner</div></div>
+        </div>
+        <button class="cg-rail-btn active" data-cp-nav="queue" onclick="switchCpTab('queue')" type="button"><span data-icon="users" data-icon-size="20"></span><span>Today queue</span></button>
+        <button class="cg-rail-btn" data-cp-nav="family" onclick="switchCpTab('family')" type="button"><span data-icon="heart" data-icon-size="20"></span><span>Family view</span></button>
+        <button class="cg-rail-btn" data-cp-nav="calls" onclick="switchCpTab('calls')" type="button"><span data-icon="phone" data-icon-size="20"></span><span>Call workflow</span></button>
+        <button class="cg-rail-btn" data-cp-nav="labs" onclick="switchCpTab('labs')" type="button"><span data-icon="file-text" data-icon-size="20"></span><span>Lab verify</span></button>
+        <button class="cg-rail-btn" data-cp-nav="tasks" onclick="switchCpTab('tasks')" type="button"><span data-icon="clipboard" data-icon-size="20"></span><span>Tasks &amp; handover</span></button>
+        <div class="cg-rail-footer">
+          <a class="btn-link" href="/admin">Admin console</a>
+          <button class="btn btn-secondary btn-full" onclick="cpLogout()" type="button"><span data-icon="log-out" data-icon-size="18"></span><span>Sign out</span></button>
+        </div>
+      </aside>
+
+      <main class="cg-main">
+        <div class="disclaimer-bar" style="margin-bottom:1rem;">
+          <span data-icon="alert-circle" data-icon-size="18"></span>
+          <span>Scope notice: Care Partners are dietitians or coordinators, not prescribers. Do not recommend doses, diagnose conditions, or alter prescriptions. Escalate clinical questions to a Clinical Reviewer or the family's doctor.</span>
+        </div>
+
+        <!-- Tab 1: Today Queue -->
+        <section id="cp-tab-queue" class="cg-pane active">
+          <div class="row-between wrap">
+            <h1 class="page-title">Today queue</h1>
+            <button class="btn btn-secondary" onclick="loadCpQueue()" type="button"><span data-icon="refresh" data-icon-size="18"></span><span>Refresh</span></button>
+          </div>
+          <div id="cp-queue-list" class="stack-sm"></div>
+        </section>
+
+        <!-- Tab 2: Family View -->
+        <section id="cp-tab-family" class="cg-pane">
+          <h1 class="page-title" id="cp-fam-title">Family view</h1>
+          <div id="cp-family-detail" class="stack"></div>
+          <div class="card stack-sm">
+            <h2 class="card-title">Escalations</h2>
+            <div class="row-gap wrap">
+              <button class="btn btn-secondary" onclick="cpEscalate('notify_caregiver')" type="button">Notify caregiver now</button>
+              <button class="btn btn-secondary" onclick="cpEscalate('clinical_reviewer')" type="button">Ask Clinical Reviewer</button>
+              <button class="btn btn-emergency" onclick="cpEscalate('emergency_112')" type="button">Advise emergency (112)</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 3: Structured Call Note -->
+        <section id="cp-tab-calls" class="cg-pane">
+          <h1 class="page-title">Structured call note</h1>
+          <form class="card stack-sm" onsubmit="submitCpCall(event)">
+            <div class="grid-2">
+              <div class="field"><label for="cp-call-member">Parent</label><select id="cp-call-member" class="input"></select></div>
+              <div class="field"><label for="cp-call-status">Call status</label><select id="cp-call-status" class="input"><option value="completed">Completed</option><option value="scheduled">Scheduled</option></select></div>
+            </div>
+            <div class="field"><label for="cp-call-mood">Mood observed</label><input id="cp-call-mood" class="input" placeholder="Calm, energetic, tired..."></div>
+            <div class="field"><label for="cp-call-barriers">Adherence barriers</label><input id="cp-call-barriers" class="input" placeholder="Forgot evening walk, travel..."></div>
+            <div class="field"><label for="cp-call-food">Food issues</label><input id="cp-call-food" class="input" placeholder="Festive meals, portion questions..."></div>
+            <div class="field"><label for="cp-call-symptoms">Symptoms mentioned (non-diagnostic note)</label><input id="cp-call-symptoms" class="input" placeholder="Mild knee stiffness; advised doctor check if persistent"></div>
+            <div class="field"><label for="cp-call-actions">Actions agreed (no dosing/prescriptions)</label><textarea id="cp-call-actions" class="input textarea-input" placeholder="Morning sunlight 15m, evening walk 5 days/week"></textarea></div>
+            <label class="check-row" for="cp-call-escalate"><input id="cp-call-escalate" type="checkbox"><span>Escalate to Clinical Reviewer</span></label>
+            <button class="btn btn-primary btn-lg btn-full" type="submit">Save call note</button>
+          </form>
+          <div class="card stack-sm">
+            <h2 class="card-title">Recent call notes</h2>
+            <div id="cp-calls-list" class="list-group"></div>
+          </div>
+        </section>
+
+        <!-- Tab 4: Lab Verification -->
+        <section id="cp-tab-labs" class="cg-pane">
+          <h1 class="page-title">Lab verification queue</h1>
+          <p class="muted-txt">Extracted lab values stay out of trends and the Day-90 report until verified here.</p>
+          <div id="cp-labs-list" class="stack"></div>
+        </section>
+
+        <!-- Tab 5: Tasks & Handover -->
+        <section id="cp-tab-tasks" class="cg-pane">
+          <h1 class="page-title">Tasks and handover</h1>
+          <form class="card stack-sm" onsubmit="submitCpTask(event)">
+            <h2 class="card-title">Create task for caregiver</h2>
+            <div class="grid-2">
+              <div class="field"><label for="cp-task-title">Task</label><input id="cp-task-title" class="input" required placeholder="Please book HbA1c test"></div>
+              <div class="field"><label for="cp-task-due">Due date</label><input id="cp-task-due" class="input" type="date"></div>
+            </div>
+            <button class="btn btn-primary" type="submit">Add task</button>
+          </form>
+          <div class="card stack-sm">
+            <h2 class="card-title">Family tasks</h2>
+            <div id="cp-tasks-list" class="list-group"></div>
+          </div>
+          <form class="card stack-sm" onsubmit="submitCpHandover(event)">
+            <h2 class="card-title">Handover note</h2>
+            <div class="field"><label for="cp-handover-notes">Notes for replacement Care Partner</label><textarea id="cp-handover-notes" class="input textarea-input" required></textarea></div>
+            <button class="btn btn-secondary" type="submit">Save handover note</button>
+          </form>
+        </section>
+      </main>
+    </div>
+
+    <nav class="bottom-nav five cg-bottom-nav" aria-label="Care Partner navigation">
+      <button class="nav-btn active" data-cp-nav="queue" onclick="switchCpTab('queue')" type="button"><span data-icon="users" data-icon-size="22"></span><span>Queue</span></button>
+      <button class="nav-btn" data-cp-nav="family" onclick="switchCpTab('family')" type="button"><span data-icon="heart" data-icon-size="22"></span><span>Family</span></button>
+      <button class="nav-btn" data-cp-nav="calls" onclick="switchCpTab('calls')" type="button"><span data-icon="phone" data-icon-size="22"></span><span>Calls</span></button>
+      <button class="nav-btn" data-cp-nav="labs" onclick="switchCpTab('labs')" type="button"><span data-icon="file-text" data-icon-size="22"></span><span>Labs</span></button>
+      <button class="nav-btn" data-cp-nav="tasks" onclick="switchCpTab('tasks')" type="button"><span data-icon="clipboard" data-icon-size="22"></span><span>Tasks</span></button>
+    </nav>
+  </div>
+
+  <div class="toast-wrap" id="cp-toasts" role="status" aria-live="polite"></div>
+  <script src="/icons.js"></script>
+  <script src="/care_partner.js"></script>
+</body>
+</html>

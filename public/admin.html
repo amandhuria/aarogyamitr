@@ -58,8 +58,10 @@
         <button class="cg-rail-btn" data-adm-nav="flags" onclick="switchAdmTab('flags')" type="button"><span data-icon="settings" data-icon-size="20"></span><span>Feature flags</span></button>
         <button class="cg-rail-btn" data-adm-nav="plans" onclick="switchAdmTab('plans')" type="button"><span data-icon="file-text" data-icon-size="20"></span><span>Plan config</span></button>
         <button class="cg-rail-btn" data-adm-nav="families" onclick="switchAdmTab('families')" type="button"><span data-icon="users" data-icon-size="20"></span><span>Families</span></button>
+        <button class="cg-rail-btn" data-adm-nav="clinical" onclick="switchAdmTab('clinical')" type="button"><span data-icon="heart" data-icon-size="20"></span><span>Clinical &amp; programs</span></button>
         <button class="cg-rail-btn" data-adm-nav="logs" onclick="switchAdmTab('logs')" type="button"><span data-icon="lock" data-icon-size="20"></span><span>Audit and consent</span></button>
         <div class="cg-rail-footer">
+          <a class="btn-link" href="/care-partner">Care Partner console</a>
           <a class="btn-link" href="/site">View public site</a>
           <button class="btn btn-secondary btn-full" onclick="admLogout()" type="button"><span data-icon="log-out" data-icon-size="18"></span><span>Sign out</span></button>
         </div>
@@ -105,6 +107,23 @@
             </table>
           </div>
           <div id="adm-phi-result" class="consent-box" style="display:none;"></div>
+        </section>
+
+        <section id="adm-tab-clinical" class="cg-pane">
+          <h1 class="page-title">Clinical sign-off and programs</h1>
+          <div class="card stack-sm">
+            <h2 class="card-title">90-Day program templates</h2>
+            <div id="adm-pb-templates" class="list-group"></div>
+          </div>
+          <div class="card stack-sm">
+            <h2 class="card-title">Alert rules library</h2>
+            <div id="adm-pb-rules" class="list-group"></div>
+          </div>
+          <div class="card stack-sm">
+            <h2 class="card-title">Billing orders &amp; Care Partner quality</h2>
+            <p class="meta-txt" id="adm-pb-rating">Average Care Partner rating: —</p>
+            <div id="adm-pb-orders" class="list-group"></div>
+          </div>
         </section>
 
         <section id="adm-tab-logs" class="cg-pane">

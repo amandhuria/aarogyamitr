@@ -150,6 +150,27 @@ async function loadAdminOverview() {
     document.getElementById("adm-consent-tbody").innerHTML = (data.consent_logs || []).map((c) => `
       <tr><td>${esc(c.created_at)}</td><td>#${esc(c.member_id)}</td><td>${esc(c.actor_name)}</td><td>${esc(c.consent_type)}</td><td>${c.granted ? "Granted" : "Revoked"}</td></tr>
     `).join("");
+
+    // Spec 2 Phase B Clinical & Programs overview
+    try {
+      const pb = await admFetch("/api/admin/phase-b");
+      document.getElementById("adm-pb-rating").textContent = `Average Care Partner rating: ${pb.avg_call_rating != null ? pb.avg_call_rating + "/5" : "—"}`;
+      document.getElementById("adm-pb-templates").innerHTML = (pb.program_templates || []).map((t) => `
+        <div class="list-row">
+          <div><strong>${esc(t.name_en)}</strong><div class="meta-txt">${esc(t.status)}${t.reviewer_name ? ` · ${esc(t.reviewer_name)}` : ""}</div></div>
+          ${t.status === "approved" ? `<span class="badge badge-good">Approved</span>` : `<button class="btn btn-primary" onclick="approveTemplate(${t.id})" type="button">Approve</button>`}
+        </div>`).join("");
+      document.getElementById("adm-pb-rules").innerHTML = (pb.alert_rules || []).map((r) => `
+        <div class="list-row">
+          <div><strong>${esc(r.metric)} ${esc(r.operator)} ${esc(r.threshold_value)}</strong><div class="meta-txt">${esc(r.severity)} · ${esc(r.status)}</div></div>
+          ${r.status === "approved" ? `<span class="badge badge-good">Approved</span>` : `<button class="btn btn-primary" onclick="approveRule(${r.id})" type="button">Approve</button>`}
+        </div>`).join("");
+      document.getElementById("adm-pb-orders").innerHTML = (pb.billing_orders || []).length ? pb.billing_orders.map((o) => `
+        <div class="list-row">
+          <div><strong>Order #${o.id} — ${esc(o.plan_key)}</strong><div class="meta-txt">Family #${o.family_id} · ${esc(o.currency)} ${(o.amount_cents / 100).toFixed(2)} · ${esc(o.provider)}</div></div>
+          <span class="badge ${o.status === 'paid' ? 'badge-good' : 'badge-watch'}">${esc(o.status)}</span>
+        </div>`).join("") : `<p class="muted-txt">No billing orders yet.</p>`;
+    } catch (_) {}
   } catch (err) {
     showAdmShell(false, false);
     const errEl = document.getElementById("adm-auth-err");
@@ -203,6 +224,18 @@ async function submitPhiView(e) {
   box.style.display = "block";
   box.textContent = `Logged view for family #${res.family_id}. Members: ${(res.members || []).map((m) => `${m.name} (${m.age})`).join(", ")}`;
   admToast("Reason recorded in audit log");
+  loadAdminOverview();
+}
+
+async function approveTemplate(id) {
+  await admFetch(`/api/program-templates/${id}/approve`, { method: "POST" });
+  admToast("Program template approved");
+  loadAdminOverview();
+}
+
+async function approveRule(id) {
+  await admFetch(`/api/alert-rules/${id}/approve`, { method: "POST" });
+  admToast("Alert rule approved");
   loadAdminOverview();
 }
 

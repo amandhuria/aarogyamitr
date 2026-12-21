@@ -396,6 +396,8 @@
               </span>
               <span aria-hidden="true" data-icon="chevron-right" data-icon-size="22"></span>
             </button>
+
+            <div id="p-pb-program-row" style="display:none;"></div>
           </div>
         </div>
 
@@ -732,6 +734,8 @@
               <button class="seg-btn active" onclick="setPlanSubTab('meal', this)" type="button" data-i18n="care.meal_plan">Meal plan</button>
               <button class="seg-btn" onclick="setPlanSubTab('fitness', this)" type="button" data-i18n="care.fitness_plan">Exercise plan</button>
               <button class="seg-btn" onclick="setPlanSubTab('thresholds', this)" type="button" data-i18n="care.alert_limits">Alert limits</button>
+              <button class="seg-btn" id="cg-subtab-meds" style="display:none;" onclick="setPlanSubTab('meds', this)" type="button" data-i18n="pb.meds_tab">Medicines</button>
+              <button class="seg-btn" id="cg-subtab-program" style="display:none;" onclick="setPlanSubTab('program', this)" type="button" data-i18n="pb.program_tab">90-Day Program</button>
             </div>
 
             <div id="plan-meal-panel" class="stack-sm">
@@ -760,6 +764,9 @@
               <label class="check-row" for="th-clinician-confirm"><input type="checkbox" id="th-clinician-confirm"><span data-i18n="care.th_confirm">Confirmed with parent's doctor</span></label>
               <button class="btn btn-primary btn-full" onclick="saveAlertThresholds()" type="button" data-i18n="care.save_limits">Save alert limits</button>
             </div>
+
+            <div id="plan-meds-panel" class="stack-sm" style="display:none;"></div>
+            <div id="plan-program-panel" class="stack-sm" style="display:none;"></div>
           </div>
         </section>
 
@@ -809,8 +816,16 @@
 
         <!-- Caregiver Tab 4: Alerts -->
         <section id="c-tab-alerts" class="cg-pane">
-          <h1 class="page-title" data-i18n="care.alerts_title">Alerts</h1>
+          <div class="row-between wrap">
+            <h1 class="page-title" data-i18n="care.alerts_title">Alerts</h1>
+            <div class="row-gap wrap" id="cg-alerts-pb-actions" style="display:none;">
+              <button class="btn btn-secondary" onclick="pbEvaluateAlerts()" type="button" data-i18n="pb.eval_rules">Evaluate alert rules</button>
+              <button class="btn btn-primary" onclick="pbGenerateDigest()" type="button" data-i18n="pb.gen_digest">Generate weekly digest</button>
+            </div>
+          </div>
           <div id="cg-alerts-list" class="stack-sm"></div>
+          <div id="cg-pb-escalations" class="stack-sm" style="display:none;"></div>
+          <div id="cg-pb-digest" class="stack-sm" style="display:none;"></div>
         </section>
 
         <!-- Caregiver Tab 5: Settings -->
@@ -915,10 +930,19 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="doses-modal" role="dialog" aria-modal="true" aria-labelledby="doses-title" onclick="closeModal('doses-modal', event)">
+    <div class="modal-card wide stack-sm" onclick="event.stopPropagation()">
+      <div class="row-between"><h2 class="card-title" id="doses-title" data-i18n="pb.doses_title">Today's medicines</h2><button class="btn btn-secondary" onclick="closeModal('doses-modal')" type="button" data-i18n-aria="action.close"><span data-icon="x" data-icon-size="20"></span></button></div>
+      <div class="disclaimer-bar"><span data-icon="alert-circle" data-icon-size="18"></span><span data-i18n="pb.doses_note">Check with your doctor or pharmacist before changing any medicine.</span></div>
+      <div id="doses-modal-list" class="list-group"></div>
+    </div>
+  </div>
+
   <div class="toast-wrap" id="toast-wrap" role="status" aria-live="polite"></div>
 
   <script src="/icons.js"></script>
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>
+  <script src="/phase_b.js"></script>
 </body>
 </html>
