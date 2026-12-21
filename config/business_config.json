@@ -211,5 +211,13 @@
     "refunds_url": "/refunds",
     "grievance_url": "/grievance",
     "grievance_contact": "TODO(decision): confirm grievance officer name & email"
+  },
+  "messaging": {
+    "provider": "meta_cloud_api",
+    "provider_note": "Direct Meta WhatsApp Cloud API selected for lower rate-card cost and zero BSP markup (verify current Meta rate card).",
+    "utility_template_inr": 0.115,
+    "sms_fallback_inr": 0.25,
+    "free_service_messages_per_month": 1000,
+    "daily_family_message_cap": 25
   }
 }
