@@ -16,6 +16,7 @@ import hashlib
 import secrets
 import sqlite3
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
@@ -305,11 +306,195 @@ def _get_gemini_key():
 
 
 def _get_gemini_model():
-    return (os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+    return (os.environ.get("GEMINI_MODEL") or "gemini-flash-latest").strip()
 
 
 def _get_gemini_lite_model():
-    return (os.environ.get("GEMINI_LITE_MODEL") or "gemini-2.5-flash-lite").strip()
+    return (os.environ.get("GEMINI_LITE_MODEL") or "gemini-flash-lite-latest").strip()
+
+
+_GEMINI_MODEL_CACHE = {"ts": 0.0, "flash": None, "lite": None, "models": []}
+_GEMINI_CACHE_LOCK = threading.Lock()
+_GEMINI_MODEL_CACHE_TTL = 6 * 3600
+
+
+def _format_http_error(exc):
+    """Format HTTPError with upstream JSON error message without leaking keys or headers."""
+    if isinstance(exc, urllib.error.HTTPError):
+        detail = ""
+        try:
+            raw = exc.read()
+            if raw:
+                decoded = raw.decode("utf-8", errors="ignore").strip()
+                try:
+                    parsed = json.loads(decoded)
+                    err_obj = parsed.get("error") if isinstance(parsed, dict) else None
+                    if isinstance(err_obj, dict) and err_obj.get("message"):
+                        detail = str(err_obj["message"]).strip()
+                    elif isinstance(err_obj, str):
+                        detail = err_obj.strip()
+                except Exception:
+                    detail = decoded
+        except Exception:
+            detail = ""
+        if detail:
+            return f"HTTP {exc.code}: {detail[:160]}"
+        reason = getattr(exc, "reason", "") or str(exc)
+        return f"HTTP {exc.code}: {str(reason)[:160]}"
+    return str(exc)[:160]
+
+
+def _gemini_version_key(model_id):
+    m = re.match(r"^gemini-(\d+)(?:\.(\d+))?", model_id)
+    major = int(m.group(1)) if m else 0
+    minor = int(m.group(2)) if (m and m.group(2)) else 0
+    stable = 0 if ("preview" in model_id or "exp" in model_id) else 1
+    return (major, minor, stable, model_id)
+
+
+def _discover_gemini_models(api_key, force=False):
+    """Discover active generateContent Gemini models provisioned for this API key."""
+    now = time.time()
+    with _GEMINI_CACHE_LOCK:
+        if (
+            not force
+            and _GEMINI_MODEL_CACHE["models"]
+            and (now - _GEMINI_MODEL_CACHE["ts"]) < _GEMINI_MODEL_CACHE_TTL
+        ):
+            return dict(_GEMINI_MODEL_CACHE)
+
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models",
+        headers={"x-goog-api-key": api_key},
+    )
+    excluded = (
+        "embedding", "imagen", "veo", "tts", "audio", "robotics",
+        "computer-use", "aqa", "bisociative", "learnlm", "gemma",
+    )
+    candidates = []
+    with urllib.request.urlopen(req, timeout=8) as r:
+        data = json.loads(r.read().decode("utf-8"))
+        for item in data.get("models") or []:
+            methods = item.get("supportedGenerationMethods") or []
+            if "generateContent" not in methods:
+                continue
+            name = str(item.get("name") or "")
+            short_id = name[7:] if name.startswith("models/") else name
+            low = short_id.lower()
+            if not low.startswith("gemini-"):
+                continue
+            if any(tok in low for tok in excluded):
+                continue
+            if "image" in low:
+                continue
+            candidates.append(short_id)
+
+    lite_primary = sorted(
+        [m for m in candidates if "flash-lite" in m.lower()],
+        key=_gemini_version_key,
+        reverse=True,
+    )
+    flash_primary = sorted(
+        [m for m in candidates if "flash" in m.lower() and "flash-lite" not in m.lower()],
+        key=_gemini_version_key,
+        reverse=True,
+    )
+    other = sorted(
+        [m for m in candidates if m not in lite_primary and m not in flash_primary],
+        key=_gemini_version_key,
+        reverse=True,
+    )
+
+    lite_ranked = lite_primary + flash_primary + other
+    flash_ranked = flash_primary + lite_primary + other
+    snap = {
+        "ts": now,
+        "lite": lite_ranked[0] if lite_ranked else None,
+        "flash": flash_ranked[0] if flash_ranked else None,
+        "models": flash_ranked,
+        "lite_models": lite_ranked,
+    }
+    with _GEMINI_CACHE_LOCK:
+        _GEMINI_MODEL_CACHE["ts"] = snap["ts"]
+        _GEMINI_MODEL_CACHE["lite"] = snap["lite"]
+        _GEMINI_MODEL_CACHE["flash"] = snap["flash"]
+        _GEMINI_MODEL_CACHE["models"] = snap["models"]
+    return snap
+
+
+def _call_gemini_generate(parts, prefer_lite=False, timeout=12):
+    """Call Gemini generateContent with automatic 404 model discovery and caching."""
+    api_key = _get_gemini_key()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY not set")
+
+    role_key = "lite" if prefer_lite else "flash"
+    queue = []
+    with _GEMINI_CACHE_LOCK:
+        cached_model = _GEMINI_MODEL_CACHE.get(role_key)
+        cache_fresh = (time.time() - _GEMINI_MODEL_CACHE["ts"]) < _GEMINI_MODEL_CACHE_TTL
+    if cached_model and cache_fresh:
+        queue.append(cached_model)
+
+    configured = _get_gemini_lite_model() if prefer_lite else _get_gemini_model()
+    queue.append(configured)
+
+    fallbacks = (
+        ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.5-flash"]
+        if prefer_lite
+        else ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    )
+    for fb in fallbacks:
+        if fb and fb not in queue:
+            queue.append(fb)
+
+    payload = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
+    tried = set()
+    discovered_once = False
+    attempts = 0
+    max_attempts = 4
+    last_err = "No compatible Gemini model available"
+
+    while queue and attempts < max_attempts:
+        model = queue.pop(0)
+        if not model or model in tried:
+            continue
+        tried.add(model)
+        attempts += 1
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model, safe='.-_')}:generateContent"
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+                txt = body["candidates"][0]["content"]["parts"][0]["text"].strip()
+                with _GEMINI_CACHE_LOCK:
+                    _GEMINI_MODEL_CACHE[role_key] = model
+                    if _GEMINI_MODEL_CACHE["ts"] == 0.0:
+                        _GEMINI_MODEL_CACHE["ts"] = time.time()
+                return txt, model
+        except urllib.error.HTTPError as exc:
+            last_err = _format_http_error(exc)
+            if exc.code == 404:
+                if not discovered_once:
+                    discovered_once = True
+                    try:
+                        disc = _discover_gemini_models(api_key, force=True)
+                        new_list = disc.get("lite_models" if prefer_lite else "models") or []
+                        prepend = [m for m in new_list if m not in tried]
+                        if prepend:
+                            queue = prepend + [m for m in queue if m not in prepend]
+                    except Exception:
+                        pass
+                continue
+            raise RuntimeError(last_err) from None
+        except Exception as exc:
+            raise RuntimeError(_format_http_error(exc)) from None
+
+    raise RuntimeError(last_err)
 
 
 def _has_any_gemini_key(profile=None):
@@ -361,25 +546,18 @@ def _backup_sqlite_daily(force=False):
 
 
 def _run_live_smoke_test():
-    """Safe, read-only connectivity check against Gemini 2.5, Stripe Live, and Meta WhatsApp."""
+    """Safe, read-only connectivity check against Gemini, Stripe Live, and Meta WhatsApp."""
     results = {}
-    # 1. Gemini 2.5
+    # 1. Gemini (auto-discovers active Flash model if configured alias returns 404)
     gkey = _get_gemini_key()
     if not gkey:
         results["gemini"] = {"ok": False, "detail": "GEMINI_API_KEY not set"}
     else:
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{_get_gemini_lite_model()}:generateContent"
-            req = urllib.request.Request(
-                url,
-                data=json.dumps({"contents": [{"parts": [{"text": "Reply OK"}]}]}).encode("utf-8"),
-                headers={"Content-Type": "application/json", "x-goog-api-key": gkey},
-            )
-            with urllib.request.urlopen(req, timeout=10) as r:
-                txt = json.loads(r.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"].strip()
-                results["gemini"] = {"ok": True, "detail": f"{_get_gemini_lite_model()} replied: {txt[:24]}"}
+            txt, used_model = _call_gemini_generate([{"text": "Reply OK"}], prefer_lite=True, timeout=10)
+            results["gemini"] = {"ok": True, "detail": f"{used_model} replied: {txt[:24]}"}
         except Exception as exc:
-            results["gemini"] = {"ok": False, "detail": f"Gemini check failed: {str(exc)[:120]}"}
+            results["gemini"] = {"ok": False, "detail": f"Gemini check failed: {_format_http_error(exc)}"}
     # 2. Stripe Live
     skey = (os.environ.get("STRIPE_SECRET_KEY") or "").strip()
     if not skey:
@@ -394,7 +572,7 @@ def _run_live_smoke_test():
                 d = json.loads(r.read().decode("utf-8"))
                 results["stripe"] = {"ok": True, "detail": f"Stripe reachable (mode={'live' if 'live' in skey else 'test'}, count={len(d.get('data') or [])})"}
         except Exception as exc:
-            results["stripe"] = {"ok": False, "detail": f"Stripe check failed: {str(exc)[:120]}"}
+            results["stripe"] = {"ok": False, "detail": f"Stripe check failed: {_format_http_error(exc)}"}
     # 3. Meta WhatsApp Cloud API
     wtoken = (os.environ.get("WHATSAPP_ACCESS_TOKEN") or "").strip()
     wphone = (os.environ.get("WHATSAPP_PHONE_NUMBER_ID") or "").strip()
@@ -410,7 +588,7 @@ def _run_live_smoke_test():
                 d = json.loads(r.read().decode("utf-8"))
                 results["whatsapp"] = {"ok": True, "detail": f"Sender: {d.get('display_phone_number') or 'connected'} ({d.get('verified_name') or 'test'})"}
         except Exception as exc:
-            results["whatsapp"] = {"ok": False, "detail": f"WhatsApp check failed: {str(exc)[:120]}"}
+            results["whatsapp"] = {"ok": False, "detail": f"WhatsApp check failed: {_format_http_error(exc)}"}
     return results
 
 
@@ -536,24 +714,17 @@ def _run_regulator_for_member(member_id):
                     f"Remaining protein {state['deficit']['protein']}g, calcium {state['deficit']['calcium']}mg. "
                     "Return ONLY valid JSON with keys: headline_en, summary_en, headline_hi, summary_hi (keep English and Hindi strictly separate, max 1 sentence each)."
                 )
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{_get_gemini_lite_model()}:generateContent"
-                req = urllib.request.Request(
-                    url,
-                    data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key},
-                )
-                with urllib.request.urlopen(req, timeout=10) as resp:
-                    raw_t = json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"].strip()
-                    raw_t = raw_t.replace("```json", "").replace("```", "").strip()
-                    parsed = json.loads(raw_t)
-                    if parsed.get("headline_en"):
-                        briefing_en["headline"] = _apply_medical_safety_text(parsed["headline_en"], "en")
-                    if parsed.get("summary_en"):
-                        briefing_en["summary"] = _apply_medical_safety_text(parsed["summary_en"], "en")
-                    if parsed.get("headline_hi"):
-                        briefing_hi["headline"] = _apply_medical_safety_text(parsed["headline_hi"], "hi")
-                    if parsed.get("summary_hi"):
-                        briefing_hi["summary"] = _apply_medical_safety_text(parsed["summary_hi"], "hi")
+                raw_t, _ = _call_gemini_generate([{"text": prompt}], prefer_lite=True, timeout=10)
+                raw_t = raw_t.replace("```json", "").replace("```", "").strip()
+                parsed = json.loads(raw_t)
+                if parsed.get("headline_en"):
+                    briefing_en["headline"] = _apply_medical_safety_text(parsed["headline_en"], "en")
+                if parsed.get("summary_en"):
+                    briefing_en["summary"] = _apply_medical_safety_text(parsed["summary_en"], "en")
+                if parsed.get("headline_hi"):
+                    briefing_hi["headline"] = _apply_medical_safety_text(parsed["headline_hi"], "hi")
+                if parsed.get("summary_hi"):
+                    briefing_hi["summary"] = _apply_medical_safety_text(parsed["summary_hi"], "hi")
             except Exception as exc:
                 print(f"Background Gemini synthesis fallback for member {member_id}: {exc}")
                 ai_mode = "clinical_engine"
@@ -2045,33 +2216,26 @@ def analyze_food_input(data, profile):
                 "totals ({calories, protein, carbs, fat, fiber, calcium, sodium, potassium}), "
                 "health_notes_en ([]), health_notes_hi ([]). Keep English and Hindi strictly separate."
             )
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{_get_gemini_model()}:generateContent"
             parts = [{"text": prompt}]
             if image_base64:
                 mime = image_base64.split(";")[0].split(":")[1] if "," in image_base64 else "image/jpeg"
                 raw_b64 = image_base64.split(",")[1] if "," in image_base64 else image_base64
                 parts.append({"inline_data": {"mime_type": mime, "data": raw_b64}})
-            req = urllib.request.Request(
-                url,
-                data=json.dumps({"contents": [{"parts": parts}]}).encode("utf-8"),
-                headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key},
-            )
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                raw_text = json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"].strip()
-                raw_text = raw_text.replace("```json", "").replace("```", "").strip()
-                parsed = json.loads(raw_text)
-                norm = parsed.get("totals", {})
-                fq, gi = _score_meal_quality(norm, ailments)
-                parsed["health_notes_en"] = [_apply_medical_safety_text(n, "en") for n in parsed.get("health_notes_en", [])]
-                parsed["health_notes_hi"] = [_apply_medical_safety_text(n, "hi") for n in parsed.get("health_notes_hi", [])]
-                parsed.update({
-                    "meal_type": meal_type, "food_quality_score": fq, "glycemic_impact": gi,
-                    "glucose_curve": _build_glucose_curve(baseline_sugar, norm.get("carbs", 35), norm.get("fiber", 5), norm.get("protein", 12), has_diabetes),
-                    "confidence": 0.94,
-                    "data_source": "photo_ai",
-                    "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI,
-                })
-                return parsed
+            raw_text, _ = _call_gemini_generate(parts, prefer_lite=False, timeout=12)
+            raw_text = raw_text.replace("```json", "").replace("```", "").strip()
+            parsed = json.loads(raw_text)
+            norm = parsed.get("totals", {})
+            fq, gi = _score_meal_quality(norm, ailments)
+            parsed["health_notes_en"] = [_apply_medical_safety_text(n, "en") for n in parsed.get("health_notes_en", [])]
+            parsed["health_notes_hi"] = [_apply_medical_safety_text(n, "hi") for n in parsed.get("health_notes_hi", [])]
+            parsed.update({
+                "meal_type": meal_type, "food_quality_score": fq, "glycemic_impact": gi,
+                "glucose_curve": _build_glucose_curve(baseline_sugar, norm.get("carbs", 35), norm.get("fiber", 5), norm.get("protein", 12), has_diabetes),
+                "confidence": 0.94,
+                "data_source": "photo_ai",
+                "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI,
+            })
+            return parsed
         except Exception as exc:
             print(f"Gemini fallback: {exc}")
 
@@ -2965,16 +3129,9 @@ def generate_coach_reply(question, lang, state, profile):
                 f"Sugar {lv.get('blood_sugar_fasting')}, remaining protein {deficit['protein']}g, calcium {deficit['calcium']}mg. "
                 f"Answer concisely in 2-3 caring sentences strictly in {lang_name}: {q}"
             )
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{_get_gemini_model()}:generateContent"
-            req = urllib.request.Request(
-                url,
-                data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"),
-                headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key},
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                ans = json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"].strip()
-                ans = _apply_medical_safety_text(ans, lang)
-                return {"reply": f"{ans} ({disclaimer})", "source": "gemini", "disclaimer": disclaimer}
+            ans, _ = _call_gemini_generate([{"text": prompt}], prefer_lite=False, timeout=10)
+            ans = _apply_medical_safety_text(ans, lang)
+            return {"reply": f"{ans} ({disclaimer})", "source": "gemini", "disclaimer": disclaimer}
         except Exception:
             pass
 
@@ -3081,7 +3238,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/health":
             self._send_json({
                 "status": "ok",
-                "version": "3.13.0-launch-complete",
+                "version": "3.13.1-smoke-fix",
                 "background_regulator": REGULATOR_ACTIVE,
                 "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
                 "gemini_model": _get_gemini_model(),
@@ -4779,7 +4936,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.13.0-launch-complete (Turnkey Launch Ready) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.13.1-smoke-fix (Turnkey Launch Ready) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 
