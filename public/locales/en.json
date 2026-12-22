@@ -555,5 +555,19 @@
   "care.ex_need_name": "Type an exercise name first (e.g., cycling).",
   "care.ex_best_time_prefix": "Best time",
   "meals.carbs": "Carbs",
-  "meals.fat": "Fat"
+  "meals.fat": "Fat",
+  "care.fitness_level_lbl": "Fitness level",
+  "care.fit_sedentary": "Sedentary",
+  "care.fit_light": "Light",
+  "care.fit_moderate": "Moderate",
+  "care.fit_active": "Active / Athletic",
+  "care.ai_level_lbl": "Intensity",
+  "care.ai_level_auto": "Auto (from age & fitness)",
+  "care.tier_athletic": "Active / Athletic",
+  "care.tier_moderate": "Moderate",
+  "care.tier_gentle": "Gentle / Senior",
+  "care.edit_profile_btn": "Edit age & fitness",
+  "care.save_profile_btn": "Save profile",
+  "care.profile_bar_none": "None",
+  "care.profile_bar_conditions": "Conditions"
 }

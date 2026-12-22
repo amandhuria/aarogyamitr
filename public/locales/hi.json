@@ -555,5 +555,19 @@
   "care.ex_need_name": "पहले व्यायाम का नाम लिखें (जैसे: साइकिलिंग)।",
   "care.ex_best_time_prefix": "उपयुक्त समय",
   "meals.carbs": "कार्ब्स",
-  "meals.fat": "वसा"
+  "meals.fat": "वसा",
+  "care.fitness_level_lbl": "फिटनेस स्तर",
+  "care.fit_sedentary": "कम सक्रिय",
+  "care.fit_light": "हल्का सक्रिय",
+  "care.fit_moderate": "मध्यम सक्रिय",
+  "care.fit_active": "सक्रिय / एथलेटिक",
+  "care.ai_level_lbl": "तीव्रता स्तर",
+  "care.ai_level_auto": "स्वतः (उम्र व फिटनेस के अनुसार)",
+  "care.tier_athletic": "सक्रिय / एथलेटिक",
+  "care.tier_moderate": "मध्यम",
+  "care.tier_gentle": "कोमल / वरिष्ठ",
+  "care.edit_profile_btn": "उम्र व फिटनेस बदलें",
+  "care.save_profile_btn": "प्रोफाइल सेव करें",
+  "care.profile_bar_none": "कोई नहीं",
+  "care.profile_bar_conditions": "समस्याएं"
 }
