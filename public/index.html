@@ -17,6 +17,10 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
+  <div id="offline-banner" class="demo-banner" style="display:none;background:var(--watch-soft);color:var(--ink);" role="status">
+    <span data-icon="alert-triangle" data-icon-size="18"></span>
+    <span id="offline-banner-txt" data-i18n="offline.banner">You are offline. Changes are saved on this device and will sync automatically.</span>
+  </div>
 
   <!-- Persistent Demo Banner (shown ONLY when signed into ?demo=1 sample accounts) -->
   <div class="demo-banner" id="demo-banner" style="display:none;" role="status">
@@ -197,6 +201,10 @@
           <span data-icon="activity" data-icon-size="20"></span>
           <span data-i18n="task.vitals">Check BP and sugar</span>
         </button>
+
+        <div id="p-pe-proof-slot" class="stack-sm" style="display:none;"></div>
+        <div id="p-pe-fasting-slot" class="stack-sm" style="display:none;"></div>
+        <div id="p-pe-voice-slot" class="stack-sm" style="display:none;"></div>
 
         <div id="p-today-adv-slot" class="stack-sm" style="display:none;"></div>
 
@@ -591,6 +599,8 @@
             <label class="check-row" for="priv-share-meals"><input type="checkbox" id="priv-share-meals" checked onchange="saveSharingPrefs()"><span data-i18n="me.share_meals">Meals logged</span></label>
             <label class="check-row" for="priv-share-vitals"><input type="checkbox" id="priv-share-vitals" checked onchange="saveSharingPrefs()"><span data-i18n="me.share_vitals">Blood pressure, sugar and vitals</span></label>
             <label class="check-row" for="priv-share-mood"><input type="checkbox" id="priv-share-mood" checked onchange="saveSharingPrefs()"><span data-i18n="me.share_mood">Mood and daily check-in</span></label>
+            <label class="check-row" for="priv-share-records"><input type="checkbox" id="priv-share-records" checked onchange="saveSharingPrefs()"><span data-i18n="pe.share_records">Medical records vault</span></label>
+            <label class="check-row" for="priv-share-calls"><input type="checkbox" id="priv-share-calls" checked onchange="saveSharingPrefs()"><span data-i18n="pe.share_calls">Care Partner call notes</span></label>
           </div>
           <div class="row-gap wrap">
             <button class="btn btn-danger" onclick="confirmRevokeAccess()" type="button"><span data-icon="lock" data-icon-size="18"></span><span data-i18n="me.revoke">Revoke access</span></button>
@@ -620,6 +630,8 @@
             <button type="submit" class="btn btn-primary btn-full" data-i18n="me.save_profile">Save profile</button>
           </form>
         </div>
+
+        <div id="p-pe-abha-slot" class="stack-sm" style="display:none;"></div>
 
         <div id="p-demo-switch-wrap" class="card stack-sm" style="display:none;">
           <strong data-i18n="demo.heading">Demo mode (sample data only)</strong>
@@ -719,6 +731,7 @@
 
           <div class="cg-parent-grid" id="cg-parents-grid"></div>
           <div id="cg-billing-banner" class="stack-sm" style="display:none;"></div>
+          <div id="cg-pe-circle-slot" class="stack-sm" style="display:none;"></div>
           <div class="disclaimer-bar"><span data-icon="alert-circle" data-icon-size="18"></span><span data-i18n="disclaimer">General wellness guidance, not medical advice. Check with your doctor.</span></div>
         </section>
 
@@ -769,6 +782,7 @@
             <div id="plan-meds-panel" class="stack-sm" style="display:none;"></div>
             <div id="plan-program-panel" class="stack-sm" style="display:none;"></div>
           </div>
+          <div id="cg-pe-fasting-slot" class="stack-sm" style="display:none;"></div>
         </section>
 
         <!-- Caregiver Tab 3: Trends (FULL Spec 3 parity, shown by default) -->
@@ -813,6 +827,7 @@
           <div class="card stack-sm" id="cg-trends-exercise-card"></div>
 
           <div class="stack" id="cg-trends-advanced"></div>
+          <div id="cg-pe-records-slot" class="stack-sm" style="display:none;"></div>
         </section>
 
         <!-- Caregiver Tab 4: Alerts -->
@@ -949,5 +964,6 @@
   <script src="/phase_b.js"></script>
   <script src="/phase_c.js"></script>
   <script src="/phase_d.js"></script>
+  <script src="/phase_e.js"></script>
 </body>
 </html>

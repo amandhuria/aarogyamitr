@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aarogyamitr-v12';
+const CACHE_NAME = 'aarogyamitr-v13';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -7,6 +7,10 @@ const PRECACHE_ASSETS = [
   '/icons.js',
   '/i18n.js',
   '/app.js',
+  '/phase_b.js',
+  '/phase_c.js',
+  '/phase_d.js',
+  '/phase_e.js',
   '/locales/en.json',
   '/locales/hi.json',
   '/manifest.json',

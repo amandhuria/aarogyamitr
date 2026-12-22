@@ -198,6 +198,19 @@ async function loadAdminOverview() {
         <div class="list-row"><div><strong>${esc(c.code)}</strong><div class="meta-txt">Grants ${esc(c.grants_plan_key)} · ${c.duration_months}mo · ${c.redeemed_count}/${c.max_redemptions} used</div></div><span class="badge ${c.active ? "badge-good" : "badge-neutral"}">${c.active ? "Active" : "Off"}</span></div>`).join("");
     } catch (_) {}
 
+    // Spec 2 Phase E Fasting & Festival Calendar
+    try {
+      const fc = await admFetch("/api/admin/fasting-calendar");
+      const box = document.getElementById("adm-pe-fasting");
+      if (box) {
+        box.innerHTML = (fc.calendar || []).map((c) => `
+          <div class="list-row">
+            <div><strong>${esc(c.name_en)} (${esc(c.event_date)})</strong><div class="meta-txt">${esc(c.region)} · ${c.clinician_approved ? `Approved by ${esc(c.approved_by)}` : "Draft — pending clinical review"}</div></div>
+            ${c.clinician_approved ? `<span class="badge badge-good">Approved</span>` : `<button class="btn btn-primary" onclick="admApproveFasting(${c.id})" type="button">Approve</button>`}
+          </div>`).join("") || `<p class="muted-txt">No calendar entries yet.</p>`;
+      }
+    } catch (_) {}
+
     // Spec 2 Phase D Messaging & Cost overview
     try {
       const ms = await admFetch("/api/admin/messaging");
@@ -277,6 +290,23 @@ async function approveTemplate(id) {
 async function approveRule(id) {
   await admFetch(`/api/alert-rules/${id}/approve`, { method: "POST" });
   admToast("Alert rule approved");
+  loadAdminOverview();
+}
+
+async function admAddFasting(e) {
+  e.preventDefault();
+  await admFetch("/api/admin/fasting-calendar", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ event_date: document.getElementById("adm-fc-date").value, name_en: document.getElementById("adm-fc-name").value.trim() }),
+  });
+  document.getElementById("adm-fc-name").value = "";
+  admToast("Added fasting calendar draft");
+  loadAdminOverview();
+}
+
+async function admApproveFasting(id) {
+  await admFetch(`/api/admin/fasting-calendar/${id}/approve`, { method: "POST" });
+  admToast("Fasting calendar entry approved");
   loadAdminOverview();
 }
 

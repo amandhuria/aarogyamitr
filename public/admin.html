@@ -122,6 +122,17 @@
             <div id="adm-pb-rules" class="list-group"></div>
           </div>
           <div class="card stack-sm">
+            <h2 class="card-title">Fasting and festival calendar</h2>
+            <div id="adm-pe-fasting" class="list-group"></div>
+            <form class="inline-form" onsubmit="admAddFasting(event)" style="margin-top:0.5rem;">
+              <label for="adm-fc-date" class="sr-only">Date</label>
+              <input id="adm-fc-date" class="input" type="date" required style="max-width:170px;">
+              <label for="adm-fc-name" class="sr-only">Event name</label>
+              <input id="adm-fc-name" class="input" placeholder="Festival or fast name" required>
+              <button class="btn btn-primary" type="submit">Add draft</button>
+            </form>
+          </div>
+          <div class="card stack-sm">
             <h2 class="card-title">Billing orders &amp; Care Partner quality</h2>
             <p class="meta-txt" id="adm-pb-rating">Average Care Partner rating: —</p>
             <div id="adm-pb-orders" class="list-group"></div>

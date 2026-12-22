@@ -1139,10 +1139,20 @@ async function completePlanMeal(slotKey) {
   await refreshAll();
 }
 async function logWater(delta) {
-  const res = await apiFetch("/api/log-water", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, delta }) });
-  setText("hc-water-val", res.water_glasses);
-  showToast(t("toast.water_ok"));
-  await refreshAll();
+  const payload = { member_id: activeMemberId, delta };
+  if (!navigator.onLine) {
+    queueOfflineWrite("/api/log-water", payload);
+    return;
+  }
+  try {
+    const res = await apiFetch("/api/log-water", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    setText("hc-water-val", res.water_glasses);
+    showToast(t("toast.water_ok"));
+    await refreshAll();
+  } catch (err) {
+    if (!navigator.onLine || /Failed to fetch|NetworkError/i.test(err.message)) { queueOfflineWrite("/api/log-water", payload); return; }
+    showToast(err.message);
+  }
 }
 function renderCheckinChips() {
   const m = document.getElementById("hc-mood-chips");
@@ -1151,19 +1161,23 @@ function renderCheckinChips() {
   if (p) p.innerHTML = [1, 2, 3, 4, 5].map((n) => `<button type="button" class="chip-toggle ${n === checkinPain ? 'active' : ''}" onclick="checkinPain=${n};renderCheckinChips();">${n}</button>`).join("");
 }
 async function saveHealthCheckin() {
-  await apiFetch("/api/journal", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      member_id: activeMemberId,
-      sleep_hours: +document.getElementById("hc-sleep").value,
-      nap_minutes: +document.getElementById("hc-nap").value,
-      mood: checkinMood,
-      joint_pain_level: checkinPain,
-      habits: journalHabits,
-    }),
-  });
-  showToast(t("toast.saved"));
-  await refreshAll();
+  const payload = {
+    member_id: activeMemberId,
+    sleep_hours: +document.getElementById("hc-sleep").value,
+    nap_minutes: +document.getElementById("hc-nap").value,
+    mood: checkinMood,
+    joint_pain_level: checkinPain,
+    habits: journalHabits,
+  };
+  if (!navigator.onLine) { queueOfflineWrite("/api/journal", payload); return; }
+  try {
+    await apiFetch("/api/journal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    showToast(t("toast.saved"));
+    await refreshAll();
+  } catch (err) {
+    if (!navigator.onLine || /Failed to fetch|NetworkError/i.test(err.message)) { queueOfflineWrite("/api/journal", payload); return; }
+    showToast(err.message);
+  }
 }
 async function saveJournalNotes() {
   const notes = document.getElementById("journal-notes-input").value;
@@ -1509,9 +1523,70 @@ async function loadPrivacySettings() {
     : `<p class="muted-txt">${escapeHtml(t("me.no_logs"))}</p>`;
 }
 async function saveSharingPrefs() {
-  await apiFetch("/api/privacy/sharing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, share_medicines: document.getElementById("priv-share-meds").checked, share_meals: document.getElementById("priv-share-meals").checked, share_vitals: document.getElementById("priv-share-vitals").checked, share_mood: document.getElementById("priv-share-mood").checked }) });
+  const rec = document.getElementById("priv-share-records");
+  const cal = document.getElementById("priv-share-calls");
+  await apiFetch("/api/privacy/sharing", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      member_id: activeMemberId,
+      share_medicines: document.getElementById("priv-share-meds").checked,
+      share_meals: document.getElementById("priv-share-meals").checked,
+      share_vitals: document.getElementById("priv-share-vitals").checked,
+      share_mood: document.getElementById("priv-share-mood").checked,
+      share_records: rec ? rec.checked : true,
+      share_call_notes: cal ? cal.checked : true,
+    }),
+  });
   showToast(t("toast.saved"));
 }
+
+// ---------- Spec 1 Phase 6: Offline Banner & Queued Writes ----------
+function getOfflineQueue() {
+  try { return JSON.parse(localStorage.getItem("aarogya_offline_queue") || "[]"); } catch (_) { return []; }
+}
+function setOfflineQueue(q) {
+  try { localStorage.setItem("aarogya_offline_queue", JSON.stringify(q.slice(-30))); } catch (_) {}
+  updateOfflineBanner();
+}
+function queueOfflineWrite(path, body) {
+  const q = getOfflineQueue();
+  q.push({ path, body, queued_at: new Date().toISOString() });
+  setOfflineQueue(q);
+  showToast(t("offline.queued"));
+}
+function updateOfflineBanner() {
+  const el = document.getElementById("offline-banner");
+  const txt = document.getElementById("offline-banner-txt");
+  if (!el) return;
+  const qLen = getOfflineQueue().length;
+  if (!navigator.onLine) {
+    el.style.display = "flex";
+    if (txt) txt.textContent = qLen ? `${t("offline.banner")} (${qLen} queued)` : t("offline.banner");
+  } else {
+    el.style.display = "none";
+  }
+}
+async function flushOfflineQueue() {
+  if (!navigator.onLine || !authToken) return;
+  const q = getOfflineQueue();
+  if (!q.length) return;
+  const remaining = [];
+  for (const item of q) {
+    try {
+      await apiFetch(item.path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(item.body) });
+    } catch (_) {
+      remaining.push(item);
+    }
+  }
+  setOfflineQueue(remaining);
+  if (remaining.length < q.length) {
+    showToast(t("offline.synced"));
+    await refreshAll();
+  }
+}
+window.addEventListener("offline", updateOfflineBanner);
+window.addEventListener("online", () => { updateOfflineBanner(); flushOfflineQueue().catch(() => {}); });
+document.addEventListener("DOMContentLoaded", updateOfflineBanner);
 function confirmRevokeAccess() {
   openConfirm(t("confirm.revoke_msg"), async () => {
     await apiFetch("/api/privacy/revoke", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId }) });

@@ -164,6 +164,19 @@ async function openCpFamily(fid, jump = true) {
       </div>`).join("") : `<p class="muted-txt">No tasks yet.</p>`;
 
     if (jump) switchCpTab("family");
+    const fpBox = document.getElementById("cp-fasting-prompt");
+    if (fpBox && fam.members && fam.members[0]) {
+      try {
+        const cfg = await (await fetch("/api/public/config")).json();
+        if (cfg.feature_flags && cfg.feature_flags.fasting_aware) {
+          const fp = await cpFetch(`/api/fasting/prefs?member_id=${fam.members[0].id}`);
+          if (fp.upcoming && fp.upcoming.length) {
+            fpBox.style.display = "flex";
+            fpBox.innerHTML = `<strong>Weekly call prompt — upcoming fasting / festival day</strong><span class="body-txt">${cpEsc(fp.upcoming[0].name_en)} (${cpEsc(fp.upcoming[0].event_date)}): ${cpEsc(fp.prompt_en)}</span>`;
+          } else { fpBox.style.display = "none"; }
+        } else { fpBox.style.display = "none"; }
+      } catch (_) { fpBox.style.display = "none"; }
+    }
   } catch (err) { cpToast(err.message); }
 }
 
