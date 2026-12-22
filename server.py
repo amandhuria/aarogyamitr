@@ -23,6 +23,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import phase_b
 import phase_c
 import phase_d
+import phase_e
 
 PORT = int(os.environ.get("PORT", "8080"))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1352,6 +1353,7 @@ def init_db():
     phase_b.init_phase_b_db(conn, hash_password)
     phase_c.init_phase_c_db(conn)
     phase_d.init_phase_d_db(conn)
+    phase_e.init_phase_e_db(conn, hash_password)
     conn.close()
 
 
@@ -2037,15 +2039,18 @@ def _verify_member_access(conn, user, member_id, require_caregiver=False, requir
 
 def _get_sharing_prefs(cur, member_id):
     cur.execute("""
-        SELECT share_medicines, share_meals, share_vitals, share_mood, consent_version, consented_at, revoked_at
+        SELECT share_medicines, share_meals, share_vitals, share_mood, consent_version, consented_at, revoked_at,
+               COALESCE(share_records, 1), COALESCE(share_call_notes, 1)
         FROM member_sharing_preferences WHERE member_id = ?
     """, (member_id,))
     r = cur.fetchone()
     if not r:
-        return {"share_medicines": True, "share_meals": True, "share_vitals": True, "share_mood": True, "consent_version": "1.0", "consented_at": None, "revoked_at": None}
+        return {"share_medicines": True, "share_meals": True, "share_vitals": True, "share_mood": True,
+                "share_records": True, "share_call_notes": True, "consent_version": "1.0", "consented_at": None, "revoked_at": None}
     return {
         "share_medicines": bool(r[0]), "share_meals": bool(r[1]), "share_vitals": bool(r[2]), "share_mood": bool(r[3]),
         "consent_version": r[4] or "1.0", "consented_at": r[5], "revoked_at": r[6],
+        "share_records": bool(r[7]), "share_call_notes": bool(r[8]),
     }
 
 
@@ -2860,7 +2865,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
-            self._send_json({"status": "ok", "version": "3.8.0-phaseD", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
+            self._send_json({"status": "ok", "version": "3.9.0-phaseE", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
             return
 
         if path == "/robots.txt":
@@ -2900,6 +2905,13 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             super().do_GET()
             return
 
+        if path.startswith("/api/share/"):
+            conn_pe = sqlite3.connect(DB_PATH)
+            handled = phase_e.handle_public_post(self, conn_pe, path, data)
+            conn_pe.close()
+            if handled:
+                return
+
         if path == "/api/whatsapp/webhook":
             phase_d.handle_public_webhook_get(self, qs)
             return
@@ -2908,6 +2920,13 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             self.path = "/care_partner.html"
             super().do_GET()
             return
+
+        if path.startswith("/share/") or path.startswith("/api/records/signed/"):
+            conn_pe = sqlite3.connect(DB_PATH)
+            handled = phase_e.handle_public_get(self, conn_pe, path, qs)
+            conn_pe.close()
+            if handled:
+                return
 
         if path.startswith("/checkout/hosted/"):
             conn_tmp = sqlite3.connect(DB_PATH)
@@ -3249,6 +3268,9 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "analyze_food": analyze_food_input,
                 "symptom_red_flag_re": SYMPTOM_RED_FLAG_RE,
             }
+            if phase_e.handle_get(self, conn, user, path, qs, pb_ctx):
+                conn.close()
+                return
             if phase_d.handle_get(self, conn, user, path, qs, pb_ctx):
                 conn.close()
                 return
@@ -3305,7 +3327,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         path = url.path
         ip = self._client_ip()
-        max_len = 6_000_000 if path in ("/api/analyze-food", "/api/labs/upload") else 131_072
+        max_len = 6_000_000 if path in ("/api/analyze-food", "/api/labs/upload", "/api/records/upload", "/api/records/documents", "/api/circle/voice-messages") else 131_072
         try:
             length = int(self.headers.get("Content-Length", 0))
         except ValueError:
@@ -3321,6 +3343,13 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             data = {}
 
         raw_bytes = raw.encode("utf-8")
+        if path.startswith("/api/share/"):
+            conn_pe = sqlite3.connect(DB_PATH)
+            handled = phase_e.handle_public_post(self, conn_pe, path, data)
+            conn_pe.close()
+            if handled:
+                return
+
         if path == "/api/whatsapp/webhook":
             conn_wa = sqlite3.connect(DB_PATH)
             wa_ctx = {
@@ -3597,6 +3626,10 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 target_email = "meera.partner@aarogyamitr.demo"
             elif role == "clinical_reviewer":
                 target_email = "dr.kavita@aarogyamitr.demo"
+            elif role == "contributor":
+                target_email = "neha.sibling@sharma.family"
+            elif role == "viewer":
+                target_email = "priya.viewer@sharma.family"
             elif role == "child":
                 target_email = "rohan@sharma.family"
             elif role == "father":
@@ -3666,6 +3699,9 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             "analyze_food": analyze_food_input,
             "symptom_red_flag_re": SYMPTOM_RED_FLAG_RE,
         }
+        if phase_e.handle_post(self, conn, user, path, data, pb_ctx):
+            conn.close()
+            return
         if phase_d.handle_post(self, conn, user, path, data, pb_ctx):
             conn.close()
             return
@@ -3884,17 +3920,21 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "share_meals": bool(data.get("share_meals", True)),
                 "share_vitals": bool(data.get("share_vitals", True)),
                 "share_mood": bool(data.get("share_mood", True)),
+                "share_records": bool(data.get("share_records", True)),
+                "share_call_notes": bool(data.get("share_call_notes", True)),
             }
             cur.execute("""
                 INSERT OR REPLACE INTO member_sharing_preferences
-                (member_id, share_medicines, share_meals, share_vitals, share_mood, consent_version, consented_at, revoked_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, '1.0', COALESCE((SELECT consented_at FROM member_sharing_preferences WHERE member_id=?), ?), NULL, CURRENT_TIMESTAMP)
+                (member_id, share_medicines, share_meals, share_vitals, share_mood, share_records, share_call_notes, consent_version, consented_at, revoked_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, '1.0', COALESCE((SELECT consented_at FROM member_sharing_preferences WHERE member_id=?), ?), NULL, CURRENT_TIMESTAMP)
             """, (
                 mid,
                 1 if cats["share_medicines"] else 0,
                 1 if cats["share_meals"] else 0,
                 1 if cats["share_vitals"] else 0,
                 1 if cats["share_mood"] else 0,
+                1 if cats["share_records"] else 0,
+                1 if cats["share_call_notes"] else 0,
                 mid, _utc_now_str(),
             ))
             _write_consent(conn, mid, user, "sharing_updated", True, cats)
@@ -3989,6 +4029,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 INSERT INTO plan_assignment_logs (member_id, plan_type, plan_id, plan_name, assigned_by_user_id, assigned_by_name, clinician_confirmed, confirmed_at)
                 VALUES (?, 'meal', ?, ?, ?, ?, ?, ?)
             """, (mid, tpl["id"], p_en, user["id"], user["full_name"], 1 if data.get("clinician_confirmed") else 0, _utc_now_str()))
+            phase_e.record_plan_version(conn, user["family_id"], mid, "meal", tpl["id"], p_en, user, note_en, {"slots": slots})
             conn.commit()
             conn.close()
             trigger_regulator(mid)
@@ -4028,6 +4069,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 INSERT INTO plan_assignment_logs (member_id, plan_type, plan_id, plan_name, assigned_by_user_id, assigned_by_name, clinician_confirmed, confirmed_at)
                 VALUES (?, 'fitness', ?, ?, ?, ?, ?, ?)
             """, (mid, tpl["id"], p_en, user["id"], user["full_name"], 1 if data.get("clinician_confirmed") else 0, _utc_now_str()))
+            phase_e.record_plan_version(conn, user["family_id"], mid, "fitness", tpl["id"], p_en, user, note_en, {"exercise_ids": ex_ids})
             conn.commit()
             conn.close()
             trigger_regulator(mid)
@@ -4375,7 +4417,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.8.0-phaseD (Spec 2 Phase D WhatsApp Channel) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.9.0-phaseE (Spec 2 Phase E Circle, Records & Fasting) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 

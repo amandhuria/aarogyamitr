@@ -6,6 +6,7 @@ COPY server.py ./
 COPY phase_b.py ./
 COPY phase_c.py ./
 COPY phase_d.py ./
+COPY phase_e.py ./
 COPY worker.py ./
 COPY public/ ./public/
 COPY config/ ./config/
