@@ -1,31 +1,33 @@
 {
   "_meta": {
-    "status": "placeholder",
-    "note": "All prices, currencies, legal copy, and operational rules are placeholders pending Aman's confirmation (Spec 2 section 13)."
+    "status": "configured",
+    "note": "Configured by Aman Dhuria for Amanishe Health Essentials LLP. Branding may later update to Kaimo."
   },
   "brand": {
     "name": "AarogyaMitr",
-    "domain": "TODO(decision): final production domain",
-    "entity": "TODO(decision): legal entity & country of incorporation",
-    "hosting_region": "TODO(decision): final hosting region & backup policy",
-    "tax_treatment": "TODO(decision): confirm overseas payer tax/GST treatment with accountant",
+    "domain": "https://web-production-cba1251b.up.railway.app",
+    "entity": "Amanishe Health Essentials LLP (India)",
+    "hosting_region": "US East (Railway persistent volume /app/data with daily 7-day SQLite backups)",
+    "tax_treatment": "Amanishe Health Essentials LLP (India); GST and cross-border export-of-services treatment per applicable Indian tax law",
     "first_call_guarantee_days": 14,
     "first_call_alert_day": 5,
     "first_call_sla_hours": 48,
     "dunning_max_retries": 3,
-    "refund_policy_summary_en": "Placeholder refund policy — full refund within 14 days if first Care Partner call has not been completed (TODO: confirm with Aman).",
-    "refund_policy_summary_hi": "प्रारंभिक रिफंड नीति (पुष्टि प्रतीक्षित) — पहली केयर पार्टनर कॉल से पहले 14 दिनों के भीतर पूर्ण रिफंड।",
-    "grievance_response_days": 90
+    "refund_policy_summary_en": "Cancel anytime before renewal. Care Circle starts with a 14-day pay-after-first-call guarantee. Duplicate or erroneous charges and undelivered paid services are refunded within 5-7 business days per India Consumer Protection (E-Commerce) Rules, 2020.",
+    "refund_policy_summary_hi": "नवीनीकरण से पहले कभी भी रद्द करें। केयर सर्कल में पहली कॉल के बाद भुगतान की 14-दिन गारंटी है। दोहरे या त्रुटिपूर्ण शुल्क और अप्राप्त सेवाओं का रिफंड 5-7 कार्यदिवसों में किया जाता है।",
+    "grievance_response_days": 30
   },
   "currencies": {
+    "INR": { "symbol": "₹", "rate_from_usd": 84.0, "label": "INR (₹)" },
     "USD": { "symbol": "US$", "rate_from_usd": 1.0, "label": "USD (US$)" },
     "AUD": { "symbol": "A$", "rate_from_usd": 1.54, "label": "AUD (A$)" },
     "GBP": { "symbol": "£", "rate_from_usd": 0.79, "label": "GBP (£)" },
     "AED": { "symbol": "AED ", "rate_from_usd": 3.67, "label": "AED" },
-    "CAD": { "symbol": "C$", "rate_from_usd": 1.38, "label": "CAD (C$)" },
-    "INR": { "symbol": "₹", "rate_from_usd": 84.0, "label": "INR (₹)" }
+    "CAD": { "symbol": "C$", "rate_from_usd": 1.38, "label": "CAD (C$)" }
   },
   "country_to_currency": {
+    "IN": "INR",
+    "India": "INR",
     "AU": "AUD",
     "Australia": "AUD",
     "US": "USD",
@@ -36,9 +38,7 @@
     "AE": "AED",
     "UAE": "AED",
     "CA": "CAD",
-    "Canada": "CAD",
-    "IN": "INR",
-    "India": "INR"
+    "Canada": "CAD"
   },
   "plans": [
     {
@@ -56,7 +56,7 @@
       "trial_rule_en": "Free forever",
       "trial_rule_hi": "सदैव निःशुल्क",
       "sort_order": 1,
-      "is_placeholder": true,
+      "is_placeholder": false,
       "entitlements": {
         "max_parents": 1,
         "caregiver_seats": 1,
@@ -80,13 +80,13 @@
       "summary_en": "Up to 2 parents, meal and exercise plans, Indian food photo AI, weekly digest, multi-caregiver circle, records vault.",
       "summary_hi": "2 माता-पिता तक, भोजन व कसरत योजनाएँ, भारतीय फ़ोटो AI, साप्ताहिक सारांश, परिवार सदस्य और रिकॉर्ड वॉल्ट।",
       "billing_mode": "subscription",
-      "price_usd_monthly": 12,
-      "price_usd_yearly": 99,
+      "price_usd_monthly": 5.952381,
+      "price_usd_yearly": 0,
       "price_usd_once": 0,
-      "trial_rule_en": "Cancel anytime",
-      "trial_rule_hi": "कभी भी रद्द करें",
+      "trial_rule_en": "Cancel anytime before renewal",
+      "trial_rule_hi": "नवीनीकरण से पहले कभी भी रद्द करें",
       "sort_order": 2,
-      "is_placeholder": true,
+      "is_placeholder": false,
       "entitlements": {
         "max_parents": 2,
         "caregiver_seats": 5,
@@ -109,13 +109,13 @@
       "summary_en": "Everything in Family, plus a named Care Partner, weekly call in your parent's language, monthly plan review, and WhatsApp for parents.",
       "summary_hi": "परिवार प्लान की सभी सुविधाएँ, साथ ही एक नामित केयर पार्टनर, साप्ताहिक कॉल, मासिक समीक्षा और व्हाट्सएप।",
       "billing_mode": "subscription",
-      "price_usd_monthly": 49,
+      "price_usd_monthly": 11.904762,
       "price_usd_yearly": 0,
       "price_usd_once": 0,
       "trial_rule_en": "Pay after first call guarantee (or day 14). Cancel anytime.",
       "trial_rule_hi": "पहली कॉल के बाद भुगतान गारंटी (या 14 दिन)। कभी भी रद्द करें।",
       "sort_order": 3,
-      "is_placeholder": true,
+      "is_placeholder": false,
       "entitlements": {
         "max_parents": 2,
         "caregiver_seats": 5,
@@ -140,11 +140,11 @@
       "billing_mode": "one_off",
       "price_usd_monthly": 0,
       "price_usd_yearly": 0,
-      "price_usd_once": 149,
+      "price_usd_once": 59.52381,
       "trial_rule_en": "One-off 90-day program. Optional continuation later.",
       "trial_rule_hi": "एकमुश्त 90-दिन कार्यक्रम। बाद में वैकल्पिक जारी।",
       "sort_order": 4,
-      "is_placeholder": true,
+      "is_placeholder": false,
       "entitlements": {
         "max_parents": 1,
         "caregiver_seats": 5,
@@ -173,7 +173,7 @@
       "trial_rule_en": "Invoiced per cohort",
       "trial_rule_hi": "समूह अनुसार बिलिंग",
       "sort_order": 5,
-      "is_placeholder": true,
+      "is_placeholder": false,
       "entitlements": {
         "max_parents": 2,
         "caregiver_seats": 5,
@@ -210,7 +210,7 @@
     "privacy_url": "/privacy",
     "refunds_url": "/refunds",
     "grievance_url": "/grievance",
-    "grievance_contact": "TODO(decision): confirm grievance officer name & email"
+    "grievance_contact": "Aman Dhuria (Grievance Officer, Amanishe Health Essentials LLP) — gymfuel7@gmail.com"
   },
   "messaging": {
     "provider": "meta_cloud_api",
@@ -226,6 +226,6 @@
     "usd_to_inr": 84.0,
     "partner_min_cohort_size": 10,
     "referral_credit_months": 1,
-    "note": "Placeholder unit economics assumptions — confirm with Aman (Spec 2 Sec 13 #3)."
+    "note": "Initial operating unit economics assumptions for Amanishe Health Essentials LLP."
   }
 }
