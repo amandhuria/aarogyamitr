@@ -219,5 +219,13 @@
     "sms_fallback_inr": 0.25,
     "free_service_messages_per_month": 1000,
     "daily_family_message_cap": 25
+  },
+  "economics": {
+    "care_partner_hourly_cost_inr": 600,
+    "avg_call_minutes": 25,
+    "usd_to_inr": 84.0,
+    "partner_min_cohort_size": 10,
+    "referral_credit_months": 1,
+    "note": "Placeholder unit economics assumptions — confirm with Aman (Spec 2 Sec 13 #3)."
   }
 }
