@@ -1464,8 +1464,21 @@ def init_db():
             pl.get("trial_rule_en", ""), pl.get("trial_rule_hi", ""),
             json.dumps(pl.get("entitlements", {})),
             int(pl.get("sort_order", 0)),
-            1 if pl.get("is_placeholder", True) else 0,
+            1 if pl.get("is_placeholder", False) else 0,
         ))
+        if not pl.get("is_placeholder", False):
+            cur.execute("""
+                UPDATE plan_configs SET
+                  price_usd_monthly = ?, price_usd_yearly = ?, price_usd_once = ?,
+                  trial_rule_en = ?, trial_rule_hi = ?, is_placeholder = 0
+                WHERE plan_key = ? AND is_placeholder = 1
+            """, (
+                float(pl.get("price_usd_monthly", 0)),
+                float(pl.get("price_usd_yearly", 0)),
+                float(pl.get("price_usd_once", 0)),
+                pl.get("trial_rule_en", ""), pl.get("trial_rule_hi", ""),
+                pl["plan_key"],
+            ))
 
     # Mark existing seeded Sharma demo family explicitly as demo data
     cur.execute("UPDATE families SET is_demo = 1 WHERE family_name = 'Sharma Family' AND invite_code = 'SHARMA-482'")
@@ -3003,7 +3016,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/health":
             self._send_json({
                 "status": "ok",
-                "version": "3.11.0-launch-ready",
+                "version": "3.12.0-launch-config",
                 "background_regulator": REGULATOR_ACTIVE,
                 "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
                 "gemini_model": _get_gemini_model(),
@@ -4605,7 +4618,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.11.0-launch-ready (WAL + Backups + Gemini 2.5 + Live Stripe/Meta Adapters) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.12.0-launch-config (Amanishe Health Essentials LLP — INR pricing) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 

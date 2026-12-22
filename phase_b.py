@@ -556,9 +556,10 @@ class StripeLiveBillingProvider(BillingProvider):
             return json.loads(resp.read().decode("utf-8"))
 
     def create_checkout(self, order_id, plan_row, currency, amount_cents, base_url):
+        plan_row = plan_row or {}
         plan_key = str(plan_row.get("plan_key") or "family")
         interval = str(plan_row.get("interval") or "month")
-        cur_code = str(currency or "USD").upper()
+        cur_code = str(currency or "INR").upper()
         base = (os.environ.get("APP_BASE_URL") or base_url or "https://web-production-cba1251b.up.railway.app").rstrip("/")
         mode = "payment" if plan_key == "program_90d" else "subscription"
         price_env = f"STRIPE_PRICE_{plan_key.upper()}_{interval.upper()}_{cur_code}"
@@ -1592,7 +1593,7 @@ def handle_post(handler, conn, user, path, data, ctx):
         if crole not in ("caregiver_primary", "platform_admin") and not is_admin:
             handler._send_json({"error": "Primary caregiver role required for billing"}, 403); return True
         plan_key = (data.get("plan_key") or "program_90d").strip()
-        currency = (data.get("currency") or "USD").upper()
+        currency = (data.get("currency") or "INR").upper()
         prow = cur.execute("SELECT plan_key, price_usd_once, price_usd_monthly, billing_mode FROM plan_configs WHERE plan_key = ?", (plan_key,)).fetchone()
         if not prow:
             handler._send_json({"error": "Plan not found"}, 404); return True

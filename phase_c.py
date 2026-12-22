@@ -574,7 +574,7 @@ def handle_post(handler, conn, user, path, data, ctx):
         if crole not in ("caregiver_primary", "platform_admin") and not is_admin:
             handler._send_json({"error": "Primary caregiver role required for billing"}, 403); return True
         plan_key = (data.get("plan_key") or "program_90d").strip()
-        currency = (data.get("currency") or "USD").upper()
+        currency = (data.get("currency") or "INR").upper()
         req_interval = (data.get("interval") or "month").lower()
         amount_cents, eff_interval = _calc_amount_cents(conn, bcfg, plan_key, req_interval, currency)
         if amount_cents is None:
@@ -587,7 +587,7 @@ def handle_post(handler, conn, user, path, data, ctx):
             VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
         """, (user["family_id"], user["id"], plan_key, currency, amount_cents, bmode, provider.name, json.dumps(meta), _utc_now_str()))
         oid = cur.lastrowid
-        sess = provider.create_checkout(oid, None, currency, amount_cents, "")
+        sess = provider.create_checkout(oid, {"plan_key": plan_key, "interval": eff_interval, "name_en": plan_key.replace("_", " ").title()}, currency, amount_cents, "")
         cur.execute("UPDATE billing_orders SET provider_session_id = ? WHERE id = ?", (sess["session_id"], oid))
         record_event(conn, "checkout_started", {"plan_key": plan_key, "currency": currency}, user, "")
         write_audit(conn, user, "checkout_started", "billing_order", oid, metadata={"plan_key": plan_key, "interval": eff_interval, "currency": currency})
@@ -617,7 +617,7 @@ def handle_post(handler, conn, user, path, data, ctx):
         plan_key = (data.get("plan_key") or "free").strip()
         if plan_key not in ("free", "family", "care_circle"):
             handler._send_json({"error": "Invalid plan_key for subscription change"}, 400); return True
-        currency = (data.get("currency") or "USD").upper()
+        currency = (data.get("currency") or "INR").upper()
         req_int = (data.get("interval") or "month").lower()
         amt, eff_int = _calc_amount_cents(conn, bcfg, plan_key, req_int, currency)
         if amt is None:
