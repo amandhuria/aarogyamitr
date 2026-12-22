@@ -313,7 +313,8 @@ def _get_gemini_lite_model():
     return (os.environ.get("GEMINI_LITE_MODEL") or "gemini-flash-lite-latest").strip()
 
 
-_GEMINI_MODEL_CACHE = {"ts": 0.0, "flash": None, "lite": None, "models": []}
+_GEMINI_MODEL_CACHE = {"ts": 0.0, "flash": None, "lite": None, "models": [], "lite_models": [], "gemma_models": []}
+_GEMINI_MODEL_COOLDOWN = {}  # model_id -> unix ts until which to skip (429/503/timeout)
 _GEMINI_CACHE_LOCK = threading.Lock()
 _GEMINI_MODEL_CACHE_TTL = 6 * 3600
 
@@ -369,9 +370,10 @@ def _discover_gemini_models(api_key, force=False):
     )
     excluded = (
         "embedding", "imagen", "veo", "tts", "audio", "robotics",
-        "computer-use", "aqa", "bisociative", "learnlm", "gemma",
+        "computer-use", "aqa", "bisociative", "learnlm",
     )
     candidates = []
+    gemma_candidates = []
     with urllib.request.urlopen(req, timeout=8) as r:
         data = json.loads(r.read().decode("utf-8"))
         for item in data.get("models") or []:
@@ -381,14 +383,22 @@ def _discover_gemini_models(api_key, force=False):
             name = str(item.get("name") or "")
             short_id = name[7:] if name.startswith("models/") else name
             low = short_id.lower()
-            if not low.startswith("gemini-"):
-                continue
             if any(tok in low for tok in excluded):
                 continue
             if "image" in low:
                 continue
+            if low.startswith("gemma-") and "it" in low:
+                gemma_candidates.append(short_id)
+                continue
+            if not low.startswith("gemini-"):
+                continue
             candidates.append(short_id)
 
+    def _gemma_key(mid):
+        m = re.search(r"(\d+)b", mid.lower())
+        return (int(m.group(1)) if m else 0, mid)
+
+    gemma_ranked = sorted(gemma_candidates, key=_gemma_key, reverse=True)
     lite_primary = sorted(
         [m for m in candidates if "flash-lite" in m.lower()],
         key=_gemini_version_key,
@@ -413,12 +423,15 @@ def _discover_gemini_models(api_key, force=False):
         "flash": flash_ranked[0] if flash_ranked else None,
         "models": flash_ranked,
         "lite_models": lite_ranked,
+        "gemma_models": gemma_ranked,
     }
     with _GEMINI_CACHE_LOCK:
         _GEMINI_MODEL_CACHE["ts"] = snap["ts"]
         _GEMINI_MODEL_CACHE["lite"] = snap["lite"]
         _GEMINI_MODEL_CACHE["flash"] = snap["flash"]
         _GEMINI_MODEL_CACHE["models"] = snap["models"]
+        _GEMINI_MODEL_CACHE["lite_models"] = snap["lite_models"]
+        _GEMINI_MODEL_CACHE["gemma_models"] = snap["gemma_models"]
     return snap
 
 
@@ -438,37 +451,78 @@ def _parse_gemini_json(raw_text):
         raise
 
 
-def _call_gemini_generate(parts, prefer_lite=False, timeout=22, json_mode=False):
-    """Call Gemini generateContent with auto-discovery, thought filtering, and optional JSON mode."""
+def _call_gemini_generate(parts, prefer_lite=False, timeout=12, json_mode=False):
+    """Call Gemini/Gemma generateContent with auto-discovery, cooldowns, thought filtering, and multi-model failover."""
     api_key = _get_gemini_key()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
 
-    role_key = "lite" if prefer_lite else "flash"
+    has_media = any(isinstance(p, dict) and "inline_data" in p for p in (parts or []))
+    use_lite_order = bool(prefer_lite or (json_mode and not has_media))
+    role_key = "lite" if use_lite_order else "flash"
+    now = time.time()
+
     queue = []
     with _GEMINI_CACHE_LOCK:
+        cache_fresh = (now - _GEMINI_MODEL_CACHE["ts"]) < _GEMINI_MODEL_CACHE_TTL
         cached_model = _GEMINI_MODEL_CACHE.get(role_key)
-        cache_fresh = (time.time() - _GEMINI_MODEL_CACHE["ts"]) < _GEMINI_MODEL_CACHE_TTL
+        cached_lite_list = list(_GEMINI_MODEL_CACHE.get("lite_models") or [])
+        cached_flash_list = list(_GEMINI_MODEL_CACHE.get("models") or [])
+        cached_gemma_list = list(_GEMINI_MODEL_CACHE.get("gemma_models") or [])
+        cooldown_copy = dict(_GEMINI_MODEL_COOLDOWN)
+
     if cached_model and cache_fresh:
         queue.append(cached_model)
-
-    configured = _get_gemini_lite_model() if prefer_lite else _get_gemini_model()
-    queue.append(configured)
+    configured = _get_gemini_lite_model() if use_lite_order else _get_gemini_model()
+    if configured not in queue:
+        queue.append(configured)
 
     fallbacks = (
-        ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.5-flash"]
-        if prefer_lite
-        else ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+        ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-2.0-flash"]
+        if use_lite_order
+        else ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
     )
-    for fb in fallbacks:
+    for fb in fallbacks + (cached_lite_list if use_lite_order else cached_flash_list):
         if fb and fb not in queue:
             queue.append(fb)
+    if not has_media:
+        for gm in cached_gemma_list:
+            if gm and gm not in queue:
+                queue.append(gm)
+
+    # Prefer models not on temporary cooldown; keep cooled models at the tail as last resort
+    ready_q = [m for m in queue if cooldown_copy.get(m, 0) <= now]
+    cooled_q = sorted([m for m in queue if cooldown_copy.get(m, 0) > now], key=lambda m: cooldown_copy.get(m, 0))
+    queue = ready_q + cooled_q
 
     tried = set()
     discovered_once = False
     attempts = 0
-    max_attempts = 5
+    max_attempts = 7
     last_err = "No compatible Gemini model available"
+    per_try_timeout = min(int(timeout or 12), 12)
+
+    def _inject_discovered():
+        nonlocal discovered_once, queue
+        if discovered_once:
+            return
+        discovered_once = True
+        try:
+            disc = _discover_gemini_models(api_key, force=True)
+            disc_gemini = [m for m in (disc.get("lite_models" if use_lite_order else "models") or []) if m and m not in tried]
+            disc_gemma = [m for m in (disc.get("gemma_models") or []) if m and m not in tried] if not has_media else []
+            if disc_gemini or disc_gemma:
+                now_d = time.time()
+                with _GEMINI_CACHE_LOCK:
+                    cd_d = dict(_GEMINI_MODEL_COOLDOWN)
+                g_ready = [m for m in disc_gemini if cd_d.get(m, 0) <= now_d]
+                g_cooled = [m for m in disc_gemini if cd_d.get(m, 0) > now_d]
+                m_ready = [m for m in disc_gemma if cd_d.get(m, 0) <= now_d]
+                m_cooled = [m for m in disc_gemma if cd_d.get(m, 0) > now_d]
+                # Replace stale hardcoded guesses with the actual models provisioned for this API key
+                queue = g_ready + m_ready + g_cooled + m_cooled
+        except Exception:
+            pass
 
     while queue and attempts < max_attempts:
         model = queue.pop(0)
@@ -476,14 +530,16 @@ def _call_gemini_generate(parts, prefer_lite=False, timeout=22, json_mode=False)
             continue
         tried.add(model)
         attempts += 1
+        is_gemma = model.lower().startswith("gemma-")
+        use_json_cfg = bool(json_mode and not is_gemma)
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model, safe='.-_')}:generateContent"
-        use_json_cfg = bool(json_mode)
         for cfg_attempt in range(2 if use_json_cfg else 1):
             body_obj = {"contents": [{"parts": parts}]}
             if use_json_cfg and cfg_attempt == 0:
                 body_obj["generationConfig"] = {
                     "responseMimeType": "application/json",
                     "temperature": 0.3,
+                    "maxOutputTokens": 1000,
                 }
             req = urllib.request.Request(
                 url,
@@ -491,7 +547,7 @@ def _call_gemini_generate(parts, prefer_lite=False, timeout=22, json_mode=False)
                 headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
             )
             try:
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                with urllib.request.urlopen(req, timeout=per_try_timeout) as resp:
                     body = json.loads(resp.read().decode("utf-8"))
                     c_parts = ((body.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
                     non_thought = [
@@ -508,32 +564,39 @@ def _call_gemini_generate(parts, prefer_lite=False, timeout=22, json_mode=False)
                     if not txt:
                         raise RuntimeError("Empty Gemini response")
                     with _GEMINI_CACHE_LOCK:
-                        _GEMINI_MODEL_CACHE[role_key] = model
+                        if not is_gemma:
+                            _GEMINI_MODEL_CACHE[role_key] = model
+                        _GEMINI_MODEL_COOLDOWN.pop(model, None)
                         if _GEMINI_MODEL_CACHE["ts"] == 0.0:
                             _GEMINI_MODEL_CACHE["ts"] = time.time()
                     return txt, model
             except urllib.error.HTTPError as exc:
                 last_err = _format_http_error(exc)
                 if exc.code == 400 and use_json_cfg and cfg_attempt == 0:
-                    # Retry same model once without generationConfig if model rejects responseMimeType
                     continue
-                if exc.code == 404:
-                    if not discovered_once:
-                        discovered_once = True
-                        try:
-                            disc = _discover_gemini_models(api_key, force=True)
-                            new_list = disc.get("lite_models" if prefer_lite else "models") or []
-                            prepend = [m for m in new_list if m not in tried]
-                            if prepend:
-                                queue = prepend + [m for m in queue if m not in prepend]
-                        except Exception:
-                            pass
-                    break
-                if exc.code in (429, 503):
+                if exc.code in (401, 403):
+                    raise RuntimeError(last_err) from None
+                if exc.code in (404, 429, 503, 500):
+                    if exc.code in (429, 503, 500):
+                        with _GEMINI_CACHE_LOCK:
+                            _GEMINI_MODEL_COOLDOWN[model] = time.time() + 120
+                    _inject_discovered()
                     break
                 raise RuntimeError(last_err) from None
+            except (TimeoutError, socket.timeout, urllib.error.URLError) as exc:
+                last_err = _format_http_error(exc)
+                with _GEMINI_CACHE_LOCK:
+                    _GEMINI_MODEL_COOLDOWN[model] = time.time() + 120
+                _inject_discovered()
+                break
             except Exception as exc:
-                raise RuntimeError(_format_http_error(exc)) from None
+                last_err = _format_http_error(exc)
+                if "timed out" in last_err.lower():
+                    with _GEMINI_CACHE_LOCK:
+                        _GEMINI_MODEL_COOLDOWN[model] = time.time() + 120
+                    _inject_discovered()
+                    break
+                raise RuntimeError(last_err) from None
 
     raise RuntimeError(last_err)
 
@@ -728,8 +791,8 @@ def _apply_medical_safety_text(text, lang="en"):
     return text
 
 
-def _run_regulator_for_member(member_id):
-    """Run closed-loop WHOOP/Bevel physiological regulator + optional Gemini AI coaching synthesis."""
+def _run_regulator_for_member(member_id, allow_gemini=False):
+    """Run closed-loop WHOOP/Bevel physiological regulator (reserves Gemini quota for interactive requests by default)."""
     try:
         conn = sqlite3.connect(DB_PATH)
         state = compute_member_state(conn, member_id)
@@ -743,7 +806,8 @@ def _run_regulator_for_member(member_id):
         briefing_hi = dict(state["briefing_hi"])
 
         gemini_key = _get_gemini_key()
-        if gemini_key and state.get("has_metrics_today"):
+        bg_enabled = allow_gemini and os.environ.get("ENABLE_BG_GEMINI") == "1"
+        if bg_enabled and gemini_key and state.get("has_metrics_today"):
             try:
                 sys_s = state["systems"]
                 lv = state["vitals"]["latest"]
@@ -755,7 +819,7 @@ def _run_regulator_for_member(member_id):
                     f"Remaining protein {state['deficit']['protein']}g, calcium {state['deficit']['calcium']}mg. "
                     "Return ONLY valid JSON with keys: headline_en, summary_en, headline_hi, summary_hi (keep English and Hindi strictly separate, max 1 sentence each)."
                 )
-                raw_t, _ = _call_gemini_generate([{"text": prompt}], prefer_lite=True, timeout=20, json_mode=True)
+                raw_t, _ = _call_gemini_generate([{"text": prompt}], prefer_lite=True, timeout=12, json_mode=True)
                 parsed = _parse_gemini_json(raw_t)
                 if parsed.get("headline_en"):
                     briefing_en["headline"] = _apply_medical_safety_text(parsed["headline_en"], "en")
@@ -781,10 +845,10 @@ def _run_regulator_for_member(member_id):
 
 
 def trigger_regulator(member_id):
-    """Fire-and-forget asynchronous regulator recompute after any user event."""
+    """Fire-and-forget asynchronous regulator recompute (preserves Gemini quota for interactive AI)."""
     if not member_id:
         return
-    threading.Thread(target=_run_regulator_for_member, args=(int(member_id),), daemon=True).start()
+    threading.Thread(target=_run_regulator_for_member, args=(int(member_id), False), daemon=True).start()
 
 
 def _background_regulator_loop():
@@ -796,7 +860,7 @@ def _background_regulator_loop():
             mids = [r[0] for r in conn.execute("SELECT id FROM family_members").fetchall()]
             conn.close()
             for mid in mids:
-                _run_regulator_for_member(mid)
+                _run_regulator_for_member(mid, allow_gemini=False)
             _backup_sqlite_daily(force=False)
         except Exception as exc:
             print(f"Background regulator loop error: {exc}")
@@ -2546,7 +2610,7 @@ def analyze_food_input(data, profile):
                 mime = image_base64.split(";")[0].split(":")[1] if "," in image_base64 else "image/jpeg"
                 raw_b64 = image_base64.split(",")[1] if "," in image_base64 else image_base64
                 parts.append({"inline_data": {"mime_type": mime, "data": raw_b64}})
-            raw_text, used_model = _call_gemini_generate(parts, prefer_lite=False, timeout=22, json_mode=True)
+            raw_text, used_model = _call_gemini_generate(parts, prefer_lite=(not bool(image_base64)), timeout=14, json_mode=True)
             parsed = _parse_gemini_json(raw_text)
             raw_tot = parsed.get("totals") if isinstance(parsed.get("totals"), dict) else {}
             def _fnum(val, dflt=0.0):
@@ -3135,7 +3199,7 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note=""):
                 "suitability_note_en (1 short sentence explaining if/how this fits the parent safely), suitability_note_hi. "
                 "Keep English and Hindi strictly separate."
             )
-            raw_txt, used_model = _call_gemini_generate([{"text": prompt}], prefer_lite=False, timeout=22, json_mode=True)
+            raw_txt, used_model = _call_gemini_generate([{"text": prompt}], prefer_lite=True, timeout=14, json_mode=True)
             parsed = _parse_gemini_json(raw_txt)
             if not parsed.get("name_en"):
                 parsed["name_en"] = ex_name.title()
@@ -3356,7 +3420,7 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
                     "slots ({breakfast, lunch, snack, dinner}, each with {time, name_en, name_hi, cal, p, c, f, fib, ca, na, k}), "
                     "caregiver_note_en, caregiver_note_hi, safety_note_en, safety_note_hi. Keep English and Hindi strictly separate."
                 )
-            raw_txt, used_model = _call_gemini_generate([{"text": prompt}], prefer_lite=False, timeout=22, json_mode=True)
+            raw_txt, used_model = _call_gemini_generate([{"text": prompt}], prefer_lite=True, timeout=14, json_mode=True)
             parsed = _parse_gemini_json(raw_txt)
             if plan_type == "fitness":
                 valid_ids = [eid for eid in (parsed.get("exercise_ids") or []) if any(e["id"] == eid for e in EXERCISES_DATABASE)]
@@ -3366,6 +3430,7 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
                     return {
                         "source": "gemini",
                         "model_used": used_model,
+                        "ai_error": "",
                         "suggestion": {
                             "plan_id": "ai_suggested",
                             "plan_name_en": _apply_medical_safety_text(str(parsed.get("plan_name_en") or "AI Senior Wellness Routine")[:90], "en"),
@@ -3387,6 +3452,7 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
                     return {
                         "source": "gemini",
                         "model_used": used_model,
+                        "ai_error": "",
                         "suggestion": {
                             "plan_id": "ai_suggested",
                             "plan_name_en": _apply_medical_safety_text(str(parsed.get("plan_name_en") or "AI Home-Style Indian Meal Plan")[:90], "en"),
@@ -3401,28 +3467,121 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
                         },
                     }
         except Exception as exc:
+            ai_err_msg = str(exc)[:140]
             print(f"AI plan suggestion fallback ({plan_type}): {exc}")
+    else:
+        ai_err_msg = "GEMINI_API_KEY not set"
 
-    # Deterministic senior-safe fallback
+    if "ai_err_msg" not in locals():
+        ai_err_msg = ""
+
+    # Goal-aware deterministic senior-safe fallback
+    gl = goal_clean.lower()
     if plan_type == "fitness":
-        ranked = rank_exercises(ailments, recovery_zone)
-        picked = [e["id"] for e in ranked[:4]]
-        cond_en = ", ".join(ailments) if ailments else "daily mobility"
+        custom_fb = []
+        if any(k in gl for k in ("back", "spine", "posture", "neck", "shoulder", "कमर", "पीठ")):
+            picked = ["chair_surya_namaskar", "seated_shoulder_rolls", "deep_belly_breathing", "wall_pushups"]
+            custom_fb = _sanitize_custom_exercises([{
+                "name_en": "Seated Cat-Cow Spine Stretch",
+                "name_hi": "कुर्सी पर हल्की रीढ़ लचीलापन मुद्रा",
+                "workout_type": "recovery",
+                "duration_en": "8 slow breath cycles (90s)",
+                "duration_hi": "8 धीमी सांस चक्र (90 सेकंड)",
+                "recommended_time_en": "Morning 7:30 AM or after sitting for 1 hour",
+                "recommended_time_hi": "सुबह 7:30 बजे या 1 घंटा बैठने के बाद",
+                "timer_seconds": 90,
+                "steps_en": ["Sit forward on a sturdy chair with hands on knees.", "Inhale, lift chest gently.", "Exhale, round upper back softly."],
+                "steps_hi": ["मजबूत कुर्सी पर बैठें और हाथ घुटनों पर रखें।", "सांस लें और सीना हल्का ऊपर उठाएं।", "सांस छोड़ते हुए पीठ हल्की गोल करें।"],
+                "precautions_en": "Move gently within comfort; stop if back pain sharpens.",
+                "precautions_hi": "आरामदायक दायरे में धीरे करें; तेज दर्द पर रुकें।",
+            }])
+            picked = [custom_fb[0]["id"]] + picked
+            pname_en = f"Gentle Back & Posture Routine ({profile.get('name')})"
+            pname_hi = f"कोमल कमर व रीढ़ दिनचर्या ({profile.get('name')})"
+            rat_en = f"Focused on spine mobility, upper-back release, and gentle posture support for '{goal_clean}'."
+            rat_hi = f"'{goal_clean}' के लिए रीढ़ के लचीलेपन और कमर आराम पर केंद्रित सुरक्षित व्यायाम।"
+        elif any(k in gl for k in ("knee", "joint", "arthritis", "घुटन", "जोड़")):
+            picked = ["chair_knee_extension", "ankle_pumps_circles", "calf_raises_chair", "chair_surya_namaskar"]
+            pname_en = f"Joint & Knee Comfort Routine ({profile.get('name')})"
+            pname_hi = f"जोड़ों व घुटनों के आराम की दिनचर्या ({profile.get('name')})"
+            rat_en = f"Low-impact seated and supported movements tailored for '{goal_clean}'."
+            rat_hi = f"'{goal_clean}' के लिए बिना दबाव वाले कुर्सी व्यायाम।"
+        elif any(k in gl for k in ("muscle", "strength", "strong", "power", "मजबूत")):
+            picked = ["chair_sit_to_stand", "wall_pushups", "seated_arm_raises", "calf_raises_chair"]
+            pname_en = f"Gentle Strength & Muscle Routine ({profile.get('name')})"
+            pname_hi = f"हल्की मजबूती व मांसपेशी दिनचर्या ({profile.get('name')})"
+            rat_en = f"Progressive bodyweight & supported strength movements tailored for '{goal_clean}'."
+            rat_hi = f"'{goal_clean}' के लिए सुरक्षित व सहारे वाले शक्ति व्यायाम।"
+        else:
+            ranked = rank_exercises(ailments, recovery_zone)
+            picked = [e["id"] for e in ranked[:4]]
+            cond_en = ", ".join(ailments) if ailments else "daily mobility"
+            pname_en = f"Personalized Gentle Routine ({profile.get('name')})"
+            pname_hi = f"अनुकूलित कोमल दिनचर्या ({profile.get('name')})"
+            rat_en = f"Selected 4 low-impact exercises matching {cond_en} and today's {recovery_zone} recovery status."
+            rat_hi = f"{cond_en} और आज की स्थिति के अनुसार 4 सुरक्षित व हल्के व्यायाम चुने गए हैं।"
         return {
             "source": "wellness_engine",
             "model_used": "wellness_engine",
+            "ai_error": ai_err_msg,
             "suggestion": {
                 "plan_id": "ai_suggested",
-                "plan_name_en": f"Personalized Gentle Routine ({profile.get('name')})",
-                "plan_name_hi": f"अनुकूलित कोमल दिनचर्या ({profile.get('name')})",
-                "rationale_en": f"Selected 4 low-impact exercises matching {cond_en} and today's {recovery_zone} recovery status.",
-                "rationale_hi": f"{cond_en} और आज की स्थिति के अनुसार 4 सुरक्षित व हल्के व्यायाम चुने गए हैं।",
+                "plan_name_en": pname_en,
+                "plan_name_hi": pname_hi,
+                "rationale_en": rat_en,
+                "rationale_hi": rat_hi,
                 "exercise_ids": picked,
-                "custom_exercises": [],
+                "custom_exercises": custom_fb,
                 "caregiver_note_en": goal_clean or "Take it gently and pause if anything feels uncomfortable.",
                 "caregiver_note_hi": goal_clean or "आराम से करें और किसी भी असुविधा पर रुक जाएं।",
                 "safety_note_en": "General wellness guidance — confirm with doctor or physiotherapist before starting.",
                 "safety_note_hi": "यह सामान्य स्वास्थ्य सुझाव है — शुरू करने से पहले डॉक्टर या फिजियोथेरेपिस्ट से पुष्टि करें।",
+            },
+        }
+    if any(k in gl for k in ("muscle", "protein", "strength", "weight gain", "body", "प्रोटीन", "मांसपेशी")):
+        return {
+            "source": "wellness_engine",
+            "model_used": "wellness_engine",
+            "ai_error": ai_err_msg,
+            "suggestion": {
+                "plan_id": "ai_suggested",
+                "plan_name_en": "High-Protein Muscle Support Plan",
+                "plan_name_hi": "उच्च प्रोटीन मांसपेशी आहार योजना",
+                "rationale_en": f"Higher-protein Indian home meals (~78g protein, ~1,600 kcal) tailored for '{goal_clean}' while staying gentle on digestion.",
+                "rationale_hi": f"'{goal_clean}' के लिए लगभग 78 ग्राम प्रोटीन वाला संतुलित घरेलू भारतीय आहार।",
+                "slots": {
+                    "breakfast": {"preset_id": None, "time": "08:30", "name_en": "Moong Dal & Paneer Chilla with Curd", "name_hi": "मूंग दाल व पनीर चीला और दही", "cal": 390, "p": 22.0, "c": 42.0, "f": 13.5, "fib": 6.5, "ca": 280, "na": 340, "k": 410, "image": "/sample_foods/paneer_paratha.jpg", "glycemic_impact": "low", "ai_source": "wellness_engine"},
+                    "lunch": {"preset_id": None, "time": "13:00", "name_en": "2 Rotis, Thick Dal, Soya/Paneer Bhurji & Dahi", "name_hi": "2 रोटी, गाढ़ी दाल, सोया/पनीर भुर्जी व दही", "cal": 560, "p": 28.0, "c": 62.0, "f": 18.0, "fib": 10.5, "ca": 340, "na": 490, "k": 680, "image": "/sample_foods/thali.jpg", "glycemic_impact": "moderate", "ai_source": "wellness_engine"},
+                    "snack": {"preset_id": None, "time": "17:00", "name_en": "Roasted Chana & Milk / Sattu Drink", "name_hi": "भुना चना व दूध / सत्तू", "cal": 250, "p": 12.5, "c": 30.0, "f": 6.5, "fib": 5.5, "ca": 220, "na": 110, "k": 340, "image": "/sample_foods/khichdi.jpg", "glycemic_impact": "low", "ai_source": "wellness_engine"},
+                    "dinner": {"preset_id": None, "time": "19:30", "name_en": "Palak Paneer (or 2 Eggs) & 2 Phulkas", "name_hi": "पालक पनीर (या 2 अंडे) व 2 फुलके", "cal": 400, "p": 18.0, "c": 40.0, "f": 15.0, "fib": 7.0, "ca": 290, "na": 360, "k": 510, "image": "/sample_foods/thepla.jpg", "glycemic_impact": "low", "ai_source": "wellness_engine"},
+                },
+                "caregiver_note_en": goal_clean or "Spread protein evenly across meals and stay well hydrated.",
+                "caregiver_note_hi": goal_clean or "हर भोजन में प्रोटीन संतुलित रखें और पर्याप्त पानी पिएं।",
+                "safety_note_en": "General wellness guidance — confirm protein targets with a doctor or dietitian (especially with kidney concerns).",
+                "safety_note_hi": "यह सामान्य स्वास्थ्य सुझाव है — किडनी या अन्य समस्या में प्रोटीन मात्रा डॉक्टर से पुष्टि करें।",
+            },
+        }
+    if any(k in gl for k in ("weight", "fat", "slim", "light", "lose", "वज़न", "हल्का")):
+        return {
+            "source": "wellness_engine",
+            "model_used": "wellness_engine",
+            "ai_error": ai_err_msg,
+            "suggestion": {
+                "plan_id": "ai_suggested",
+                "plan_name_en": "Light High-Fiber Indian Plan",
+                "plan_name_hi": "हल्की उच्च-फाइबर आहार योजना",
+                "rationale_en": f"Calorie-conscious (~1,180 kcal), high-fiber home meals tailored for '{goal_clean}'.",
+                "rationale_hi": f"'{goal_clean}' के लिए कम कैलोरी और उच्च फाइबर घरेलू भोजन।",
+                "slots": {
+                    "breakfast": {"preset_id": None, "time": "08:30", "name_en": "Vegetable Dalia or Poha with Sprouts", "name_hi": "सब्ज़ी दलिया या अंकुरित पोहा", "cal": 265, "p": 9.5, "c": 43.0, "f": 4.5, "fib": 7.5, "ca": 65, "na": 250, "k": 380, "image": "/sample_foods/poha.jpg", "glycemic_impact": "low", "ai_source": "wellness_engine"},
+                    "lunch": {"preset_id": None, "time": "13:00", "name_en": "1-2 Phulkas, Yellow Dal, Green Sabzi & Salad", "name_hi": "1-2 फुलके, पीली दाल, हरी सब्ज़ी व सलाद", "cal": 410, "p": 16.0, "c": 58.0, "f": 9.0, "fib": 12.0, "ca": 195, "na": 420, "k": 690, "image": "/sample_foods/thali.jpg", "glycemic_impact": "low", "ai_source": "wellness_engine"},
+                    "snack": {"preset_id": None, "time": "16:30", "name_en": "Roasted Makhana & Green Tea / Chaas", "name_hi": "भुना मखाना व छाछ", "cal": 145, "p": 4.5, "c": 22.0, "f": 3.0, "fib": 3.0, "ca": 120, "na": 120, "k": 240, "image": "/sample_foods/khichdi.jpg", "glycemic_impact": "low", "ai_source": "wellness_engine"},
+                    "dinner": {"preset_id": None, "time": "19:15", "name_en": "Light Moong Dal Khichdi & Cucumber Raita", "name_hi": "हल्की मूंग दाल खिचड़ी व खीरा रायता", "cal": 340, "p": 13.5, "c": 51.0, "f": 6.5, "fib": 7.5, "ca": 170, "na": 310, "k": 490, "image": "/sample_foods/khichdi.jpg", "glycemic_impact": "low", "ai_source": "wellness_engine"},
+                },
+                "caregiver_note_en": goal_clean or "Keep dinner light and finish 2 hours before sleep.",
+                "caregiver_note_hi": goal_clean or "रात का भोजन हल्का रखें।",
+                "safety_note_en": "General wellness guidance — confirm with doctor or dietitian.",
+                "safety_note_hi": "यह सामान्य स्वास्थ्य सुझाव है — डॉक्टर या आहार विशेषज्ञ से पुष्टि करें।",
             },
         }
     if "diabetes" in ailments:
@@ -3436,6 +3595,7 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
     return {
         "source": "wellness_engine",
         "model_used": "wellness_engine",
+        "ai_error": ai_err_msg,
         "suggestion": {
             "plan_id": "ai_suggested",
             "plan_name_en": tpl["name_en"],
@@ -4182,7 +4342,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/health":
             self._send_json({
                 "status": "ok",
-                "version": "3.15.0-ai-meal-exercise",
+                "version": "3.15.1-ai-resilient",
                 "background_regulator": REGULATOR_ACTIVE,
                 "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
                 "gemini_model": _get_gemini_model(),
@@ -5602,6 +5762,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "plan_type": plan_type,
                 "source": res["source"],
                 "model_used": res["model_used"],
+                "ai_error": res.get("ai_error", ""),
                 "suggestion": res["suggestion"],
                 "disclaimer_en": DISCLAIMER_EN,
                 "disclaimer_hi": DISCLAIMER_HI,
@@ -6056,7 +6217,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.15.0-ai-meal-exercise (Live AI Meals & Exercises) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.15.1-ai-resilient (Multi-Model AI Failover) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 
