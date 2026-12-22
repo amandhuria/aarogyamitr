@@ -422,8 +422,24 @@ def _discover_gemini_models(api_key, force=False):
     return snap
 
 
-def _call_gemini_generate(parts, prefer_lite=False, timeout=12):
-    """Call Gemini generateContent with automatic 404 model discovery and caching."""
+def _parse_gemini_json(raw_text):
+    """Parse JSON from Gemini output even if wrapped in markdown fences or prose."""
+    txt = str(raw_text or "").strip()
+    if txt.startswith("```"):
+        txt = re.sub(r"^```(?:json)?\s*", "", txt, flags=re.IGNORECASE)
+        txt = re.sub(r"\s*```$", "", txt).strip()
+    try:
+        return json.loads(txt)
+    except Exception:
+        start = txt.find("{")
+        end = txt.rfind("}")
+        if start != -1 and end > start:
+            return json.loads(txt[start:end + 1])
+        raise
+
+
+def _call_gemini_generate(parts, prefer_lite=False, timeout=22, json_mode=False):
+    """Call Gemini generateContent with auto-discovery, thought filtering, and optional JSON mode."""
     api_key = _get_gemini_key()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
@@ -448,11 +464,10 @@ def _call_gemini_generate(parts, prefer_lite=False, timeout=12):
         if fb and fb not in queue:
             queue.append(fb)
 
-    payload = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
     tried = set()
     discovered_once = False
     attempts = 0
-    max_attempts = 4
+    max_attempts = 5
     last_err = "No compatible Gemini model available"
 
     while queue and attempts < max_attempts:
@@ -462,37 +477,63 @@ def _call_gemini_generate(parts, prefer_lite=False, timeout=12):
         tried.add(model)
         attempts += 1
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model, safe='.-_')}:generateContent"
-        req = urllib.request.Request(
-            url,
-            data=payload,
-            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-                txt = body["candidates"][0]["content"]["parts"][0]["text"].strip()
-                with _GEMINI_CACHE_LOCK:
-                    _GEMINI_MODEL_CACHE[role_key] = model
-                    if _GEMINI_MODEL_CACHE["ts"] == 0.0:
-                        _GEMINI_MODEL_CACHE["ts"] = time.time()
-                return txt, model
-        except urllib.error.HTTPError as exc:
-            last_err = _format_http_error(exc)
-            if exc.code == 404:
-                if not discovered_once:
-                    discovered_once = True
-                    try:
-                        disc = _discover_gemini_models(api_key, force=True)
-                        new_list = disc.get("lite_models" if prefer_lite else "models") or []
-                        prepend = [m for m in new_list if m not in tried]
-                        if prepend:
-                            queue = prepend + [m for m in queue if m not in prepend]
-                    except Exception:
-                        pass
-                continue
-            raise RuntimeError(last_err) from None
-        except Exception as exc:
-            raise RuntimeError(_format_http_error(exc)) from None
+        use_json_cfg = bool(json_mode)
+        for cfg_attempt in range(2 if use_json_cfg else 1):
+            body_obj = {"contents": [{"parts": parts}]}
+            if use_json_cfg and cfg_attempt == 0:
+                body_obj["generationConfig"] = {
+                    "responseMimeType": "application/json",
+                    "temperature": 0.3,
+                }
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(body_obj).encode("utf-8"),
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+                    c_parts = ((body.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+                    non_thought = [
+                        str(p.get("text") or "")
+                        for p in c_parts
+                        if isinstance(p, dict) and p.get("text") and not p.get("thought")
+                    ]
+                    all_txt = non_thought or [
+                        str(p.get("text") or "")
+                        for p in c_parts
+                        if isinstance(p, dict) and p.get("text")
+                    ]
+                    txt = "\n".join(all_txt).strip()
+                    if not txt:
+                        raise RuntimeError("Empty Gemini response")
+                    with _GEMINI_CACHE_LOCK:
+                        _GEMINI_MODEL_CACHE[role_key] = model
+                        if _GEMINI_MODEL_CACHE["ts"] == 0.0:
+                            _GEMINI_MODEL_CACHE["ts"] = time.time()
+                    return txt, model
+            except urllib.error.HTTPError as exc:
+                last_err = _format_http_error(exc)
+                if exc.code == 400 and use_json_cfg and cfg_attempt == 0:
+                    # Retry same model once without generationConfig if model rejects responseMimeType
+                    continue
+                if exc.code == 404:
+                    if not discovered_once:
+                        discovered_once = True
+                        try:
+                            disc = _discover_gemini_models(api_key, force=True)
+                            new_list = disc.get("lite_models" if prefer_lite else "models") or []
+                            prepend = [m for m in new_list if m not in tried]
+                            if prepend:
+                                queue = prepend + [m for m in queue if m not in prepend]
+                        except Exception:
+                            pass
+                    break
+                if exc.code in (429, 503):
+                    break
+                raise RuntimeError(last_err) from None
+            except Exception as exc:
+                raise RuntimeError(_format_http_error(exc)) from None
 
     raise RuntimeError(last_err)
 
@@ -714,9 +755,8 @@ def _run_regulator_for_member(member_id):
                     f"Remaining protein {state['deficit']['protein']}g, calcium {state['deficit']['calcium']}mg. "
                     "Return ONLY valid JSON with keys: headline_en, summary_en, headline_hi, summary_hi (keep English and Hindi strictly separate, max 1 sentence each)."
                 )
-                raw_t, _ = _call_gemini_generate([{"text": prompt}], prefer_lite=True, timeout=10)
-                raw_t = raw_t.replace("```json", "").replace("```", "").strip()
-                parsed = json.loads(raw_t)
+                raw_t, _ = _call_gemini_generate([{"text": prompt}], prefer_lite=True, timeout=20, json_mode=True)
+                parsed = _parse_gemini_json(raw_t)
                 if parsed.get("headline_en"):
                     briefing_en["headline"] = _apply_medical_safety_text(parsed["headline_en"], "en")
                 if parsed.get("summary_en"):
@@ -2485,44 +2525,132 @@ def analyze_food_input(data, profile):
 
     # Optional Server-Side Gemini Multimodal / Text Analysis (env key only)
     gemini_key = _get_gemini_key()
+    ai_err_msg = ""
     if gemini_key and (image_base64 or dish_name):
         try:
             prompt = (
-                f"You are an Indian nutrition assistant. Profile: Age {profile.get('age')}, Sex {profile.get('sex')}, "
+                f"You are an Indian and global nutrition analyst. Profile: Age {profile.get('age')}, Sex {profile.get('sex')}, "
                 f"Ailments: {ailments}, Diet: {profile.get('dietary_preference')}. "
                 "STRICT SAFETY RULES: NEVER diagnose conditions, NEVER prescribe or change medications or doses (such as insulin, metformin, or BP tablets). Always state that guidance is general wellness information and to check with a doctor. "
-                f"Analyze this meal {'from the image' if image_base64 else 'described as: ' + dish_name}. "
-                "Return ONLY valid JSON: dish_name_en, dish_name_hi, subtitle_en, subtitle_hi, "
+                f"Accurately estimate realistic nutrition for this exact meal (whether Indian or international, such as chicken burger, pizza, oats, thali, pasta, smoothie, etc.) "
+                f"{'from the image' if image_base64 else 'described as: ' + dish_name}. "
+                "Return ONLY valid JSON with keys: "
+                "dish_name_en, dish_name_hi, subtitle_en, subtitle_hi, "
                 "items ([{name_en, name_hi, portion_en, portion_hi, cal, p, c, f, fib, ca, na, k}]), "
-                "totals ({calories, protein, carbs, fat, fiber, calcium, sodium, potassium}), "
-                "health_notes_en ([]), health_notes_hi ([]). Keep English and Hindi strictly separate."
+                "totals ({calories, protein, carbs, fat, fiber, calcium, sodium, potassium}) with numeric values, "
+                "health_notes_en (1-2 concise strings tailored to the parent's ailments), health_notes_hi (1-2 concise Hindi strings), "
+                "swap_en (1 healthier practical swap string), swap_hi (1 Hindi swap string). Keep English and Hindi strictly separate."
             )
             parts = [{"text": prompt}]
             if image_base64:
                 mime = image_base64.split(";")[0].split(":")[1] if "," in image_base64 else "image/jpeg"
                 raw_b64 = image_base64.split(",")[1] if "," in image_base64 else image_base64
                 parts.append({"inline_data": {"mime_type": mime, "data": raw_b64}})
-            raw_text, _ = _call_gemini_generate(parts, prefer_lite=False, timeout=12)
-            raw_text = raw_text.replace("```json", "").replace("```", "").strip()
-            parsed = json.loads(raw_text)
-            norm = parsed.get("totals", {})
+            raw_text, used_model = _call_gemini_generate(parts, prefer_lite=False, timeout=22, json_mode=True)
+            parsed = _parse_gemini_json(raw_text)
+            raw_tot = parsed.get("totals") if isinstance(parsed.get("totals"), dict) else {}
+            def _fnum(val, dflt=0.0):
+                try:
+                    m = re.search(r"-?\d+(?:\.\d+)?", str(val))
+                    return round(max(0.0, float(m.group(0))), 1) if m else float(dflt)
+                except Exception:
+                    return float(dflt)
+            norm = {
+                "calories": _fnum(raw_tot.get("calories", raw_tot.get("cal")), 300),
+                "protein": _fnum(raw_tot.get("protein", raw_tot.get("p")), 12),
+                "carbs": _fnum(raw_tot.get("carbs", raw_tot.get("c")), 35),
+                "fat": _fnum(raw_tot.get("fat", raw_tot.get("f")), 10),
+                "fiber": _fnum(raw_tot.get("fiber", raw_tot.get("fib")), 4),
+                "calcium": _fnum(raw_tot.get("calcium", raw_tot.get("ca")), 80),
+                "sodium": _fnum(raw_tot.get("sodium", raw_tot.get("na")), 400),
+                "potassium": _fnum(raw_tot.get("potassium", raw_tot.get("k")), 280),
+            }
             fq, gi = _score_meal_quality(norm, ailments)
-            parsed["health_notes_en"] = [_apply_medical_safety_text(n, "en") for n in parsed.get("health_notes_en", [])]
-            parsed["health_notes_hi"] = [_apply_medical_safety_text(n, "hi") for n in parsed.get("health_notes_hi", [])]
+            parsed["totals"] = norm
+            parsed["dish_name_en"] = str(parsed.get("dish_name_en") or dish_name.title() or "Logged Meal").strip()[:120]
+            parsed["dish_name_hi"] = str(parsed.get("dish_name_hi") or parsed["dish_name_en"]).strip()[:120]
+            parsed["health_notes_en"] = [_apply_medical_safety_text(str(n), "en") for n in (parsed.get("health_notes_en") or [])][:3]
+            parsed["health_notes_hi"] = [_apply_medical_safety_text(str(n), "hi") for n in (parsed.get("health_notes_hi") or [])][:3]
+            if not parsed["health_notes_en"]:
+                ne, nh = _build_ailment_notes(norm, ailments)
+                parsed["health_notes_en"], parsed["health_notes_hi"] = ne, nh
+            parsed["swap_en"] = _apply_medical_safety_text(str(parsed.get("swap_en") or ""), "en") if parsed.get("swap_en") else ""
+            parsed["swap_hi"] = _apply_medical_safety_text(str(parsed.get("swap_hi") or ""), "hi") if parsed.get("swap_hi") else ""
             parsed.update({
                 "meal_type": meal_type, "food_quality_score": fq, "glycemic_impact": gi,
-                "glucose_curve": _build_glucose_curve(baseline_sugar, norm.get("carbs", 35), norm.get("fiber", 5), norm.get("protein", 12), has_diabetes),
+                "glucose_curve": _build_glucose_curve(baseline_sugar, norm["carbs"], norm["fiber"], norm["protein"], has_diabetes),
                 "confidence": 0.94,
-                "data_source": "photo_ai",
+                "image": "/sample_foods/thali.jpg",
+                "data_source": "photo_ai" if image_base64 else "ai_estimate",
+                "ai_source": "gemini",
+                "model_used": used_model,
                 "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI,
             })
             return parsed
         except Exception as exc:
+            ai_err_msg = str(exc)[:140]
             print(f"Gemini fallback: {exc}")
 
-    # Rich built-in Indian meal analyzer
+    # Rich built-in Indian + international meal analyzer (preserves user's actual dish name!)
     nl = dish_name.lower()
-    if any(k in nl for k in ["idli", "dosa", "sambar", "uttapam", "इडली", "डोसा"]):
+    swap_en, swap_hi = "", ""
+    if "burger" in nl:
+        is_chicken = any(w in nl for w in ["chicken", "murgh", "tikka"])
+        is_veg = any(w in nl for w in ["veg", "aloo", "paneer", "bean"])
+        label = dish_name.title() if dish_name else ("Grilled Chicken Burger" if is_chicken else "Burger")
+        dish_en = label
+        dish_hi = "चिकन बर्गर" if is_chicken else ("वेज बर्गर" if is_veg else label)
+        img = "/sample_foods/thali.jpg"
+        if is_chicken:
+            items = [
+                {"name_en": "Burger Bun (refined flour)", "name_hi": "बर्गर बन", "portion_en": "1 bun (65g)", "portion_hi": "1 बन", "cal": 180, "p": 6.0, "c": 33.0, "f": 2.5, "fib": 1.8, "ca": 55, "na": 310, "k": 90},
+                {"name_en": "Chicken Patty (crispy/grilled avg)", "name_hi": "चिकन पैटी", "portion_en": "1 patty (100g)", "portion_hi": "1 पैटी", "cal": 215, "p": 18.0, "c": 10.0, "f": 11.5, "fib": 0.6, "ca": 18, "na": 430, "k": 240},
+                {"name_en": "Mayo, Cheese Slice & Lettuce", "name_hi": "मेयो, चीज़ व सलाद पत्ता", "portion_en": "1 serving", "portion_hi": "1 सर्विंग", "cal": 125, "p": 3.5, "c": 3.0, "f": 11.0, "fib": 0.5, "ca": 95, "na": 220, "k": 65},
+            ]
+            swap_en = "Try a whole-wheat bun, grilled chicken without mayo, and extra cucumber/lettuce to lower sodium and fat."
+            swap_hi = "नमक और वसा कम करने के लिए मल्टिग्रेन बन, ग्रिल्ड चिकन और कम मेयो चुनें।"
+        else:
+            items = [
+                {"name_en": "Burger Bun", "name_hi": "बर्गर बन", "portion_en": "1 bun", "portion_hi": "1 बन", "cal": 180, "p": 5.5, "c": 34.0, "f": 2.5, "fib": 1.8, "ca": 50, "na": 300, "k": 85},
+                {"name_en": "Patty & Sauce", "name_hi": "पैटी व सॉस", "portion_en": "1 serving", "portion_hi": "1 सर्विंग", "cal": 255, "p": 8.0, "c": 26.0, "f": 13.5, "fib": 2.5, "ca": 70, "na": 520, "k": 210},
+            ]
+            swap_en = "Choose a grilled patty with extra salad and less sauce for steadier sugar and lower salt."
+            swap_hi = "बेहतर शुगर और कम नमक के लिए ग्रिल्ड पैटी, अधिक सलाद और कम सॉस लें।"
+    elif "pizza" in nl:
+        dish_en, dish_hi, img = dish_name.title() or "Pizza (2 slices)", "पिज़्ज़ा (2 स्लाइस)", "/sample_foods/thali.jpg"
+        items = [{"name_en": "Pizza Slices (avg cheese/topping)", "name_hi": "पिज़्ज़ा स्लाइस", "portion_en": "2 medium slices", "portion_hi": "2 स्लाइस", "cal": 540, "p": 21.0, "c": 62.0, "f": 23.0, "fib": 3.5, "ca": 310, "na": 1080, "k": 260}]
+        swap_en = "Pair 1 thin-crust slice with a bowl of fresh salad instead of 2 thick slices."
+        swap_hi = "2 मोटे स्लाइस के बजाय 1 थिन-क्रस्ट स्लाइस और एक कटोरी सलाद लें।"
+    elif any(k in nl for k in ["chicken", "murgh", "tikka", "grill"]):
+        dish_en, dish_hi, img = dish_name.title(), dish_name.title(), "/sample_foods/thali.jpg"
+        items = [
+            {"name_en": "Cooked Chicken Portion", "name_hi": "पका हुआ चिकन", "portion_en": "1 bowl (150g)", "portion_hi": "1 कटोरी (150 ग्राम)", "cal": 240, "p": 28.0, "c": 4.0, "f": 12.0, "fib": 0.5, "ca": 22, "na": 380, "k": 320},
+            {"name_en": "Accompaniment / Veg Side", "name_hi": "सब्ज़ी / सलाद", "portion_en": "1 small bowl", "portion_hi": "1 छोटी कटोरी", "cal": 95, "p": 3.0, "c": 14.0, "f": 3.0, "fib": 3.5, "ca": 45, "na": 160, "k": 240},
+        ]
+        swap_en = "Prefer grilled or lightly curried chicken with green salad and minimal oil."
+        swap_hi = "ग्रिल्ड या हल्की करी वाला चिकन और हरा सलाद चुनें।"
+    elif any(k in nl for k in ["egg", "omelet", "bhurji", "अंडा"]):
+        dish_en, dish_hi, img = dish_name.title(), "अंडा / ऑमलेट", "/sample_foods/paneer_paratha.jpg"
+        items = [{"name_en": "2 Eggs (boiled or light oil omelette)", "name_hi": "2 अंडे", "portion_en": "2 eggs", "portion_hi": "2 अंडे", "cal": 180, "p": 13.0, "c": 2.0, "f": 13.0, "fib": 0.4, "ca": 56, "na": 210, "k": 140}]
+    elif any(k in nl for k in ["sandwich", "toast", "sub", "wrap", "roll"]):
+        dish_en, dish_hi, img = dish_name.title(), dish_name.title(), "/sample_foods/paneer_paratha.jpg"
+        items = [{"name_en": "Sandwich / Wrap (avg filling)", "name_hi": "सैंडविच / रैप", "portion_en": "1 serving", "portion_hi": "1 सर्विंग", "cal": 320, "p": 13.0, "c": 38.0, "f": 12.0, "fib": 3.8, "ca": 110, "na": 590, "k": 210}]
+    elif any(k in nl for k in ["biryani", "pulao", "rice", "fried rice"]):
+        dish_en, dish_hi, img = dish_name.title(), "बिरयानी / पुलाव", "/sample_foods/khichdi.jpg"
+        items = [{"name_en": "Rice Dish (1 plate)", "name_hi": "चावल व्यंजन", "portion_en": "1 plate (250g)", "portion_hi": "1 प्लेट", "cal": 420, "p": 12.0, "c": 64.0, "f": 12.5, "fib": 3.2, "ca": 65, "na": 640, "k": 280}]
+    elif any(k in nl for k in ["pasta", "noodle", "maggi", "chowmein"]):
+        dish_en, dish_hi, img = dish_name.title(), dish_name.title(), "/sample_foods/thali.jpg"
+        items = [{"name_en": "Noodles / Pasta Bowl", "name_hi": "नूडल्स / पास्ता", "portion_en": "1 bowl", "portion_hi": "1 कटोरा", "cal": 390, "p": 10.5, "c": 58.0, "f": 12.0, "fib": 3.0, "ca": 55, "na": 790, "k": 190}]
+    elif any(k in nl for k in ["fish", "salmon", "tuna", "मछली"]):
+        dish_en, dish_hi, img = dish_name.title(), "मछली व्यंजन", "/sample_foods/thali.jpg"
+        items = [{"name_en": "Cooked Fish Portion", "name_hi": "पकी हुई मछली", "portion_en": "1 fillet (140g)", "portion_hi": "140 ग्राम", "cal": 250, "p": 26.0, "c": 3.0, "f": 14.5, "fib": 0.4, "ca": 45, "na": 290, "k": 410}]
+    elif any(k in nl for k in ["salad", "fruit", "apple", "banana", "papaya", "सलाद", "फल"]):
+        dish_en, dish_hi, img = dish_name.title(), "ताज़ा फल / सलाद", "/sample_foods/thali.jpg"
+        items = [{"name_en": "Fresh Fruit / Vegetable Bowl", "name_hi": "फल या सलाद कटोरी", "portion_en": "1 bowl (180g)", "portion_hi": "1 कटोरी", "cal": 115, "p": 2.4, "c": 24.0, "f": 0.8, "fib": 4.8, "ca": 40, "na": 35, "k": 360}]
+    elif any(k in nl for k in ["milk", "shake", "smoothie", "lassi", "chaas", "दूध", "छाछ"]):
+        dish_en, dish_hi, img = dish_name.title(), dish_name.title(), "/sample_foods/khichdi.jpg"
+        items = [{"name_en": "Dairy Drink / Smoothie", "name_hi": "दूध / लस्सी / स्मूदी", "portion_en": "1 glass (250ml)", "portion_hi": "1 गिलास", "cal": 190, "p": 8.0, "c": 22.0, "f": 7.5, "fib": 1.0, "ca": 260, "na": 115, "k": 340}]
+    elif any(k in nl for k in ["idli", "dosa", "sambar", "uttapam", "इडली", "डोसा"]):
         dish_en, dish_hi, img = "South Indian Idli / Dosa Meal", "दक्षिण भारतीय इडली / डोसा", "/sample_foods/idli.jpg"
         items = [
             {"name_en": "Steamed Idli / Plain Dosa", "name_hi": "इडली / सादा डोसा", "portion_en": "2 medium", "portion_hi": "2 मध्यम", "cal": 165, "p": 5.2, "c": 33, "f": 1.2, "fib": 2.2, "ca": 28, "na": 150, "k": 130},
@@ -2547,9 +2675,14 @@ def analyze_food_input(data, profile):
             {"name_en": "Boiled Kala Chana", "name_hi": "उबला काला चना", "portion_en": "1/2 cup", "portion_hi": "आधा कप", "cal": 115, "p": 7.2, "c": 16, "f": 1.8, "fib": 5.4, "ca": 48, "na": 85, "k": 275},
         ]
     elif any(k in nl for k in ["samosa", "pakora", "jalebi", "sweet", "puri", "mithai", "समोसा", "मिठाई"]):
-        dish_en, dish_hi, img = "Fried / Sweet Indian Snack", "तला हुआ / मीठा नाश्ता", "/sample_foods/thali.jpg"
+        dish_en, dish_hi, img = dish_name.title() or "Fried / Sweet Indian Snack", "तला हुआ / मीठा नाश्ता", "/sample_foods/thali.jpg"
         items = [
             {"name_en": "Fried / Sweet Snack Portion", "name_hi": "तला हुआ या मीठा व्यंजन", "portion_en": "2 pieces", "portion_hi": "2 पीस", "cal": 360, "p": 5.0, "c": 46, "f": 17.5, "fib": 1.8, "ca": 25, "na": 520, "k": 120},
+        ]
+    elif dish_name:
+        dish_en, dish_hi, img = dish_name.title(), dish_name.title(), "/sample_foods/thali.jpg"
+        items = [
+            {"name_en": dish_name.title(), "name_hi": dish_name.title(), "portion_en": "1 regular serving", "portion_hi": "1 सामान्य सर्विंग", "cal": 310, "p": 11.0, "c": 42.0, "f": 10.0, "fib": 4.0, "ca": 85, "na": 420, "k": 260},
         ]
     else:
         dish_en, dish_hi, img = "Home Style Roti, Dal & Sabzi", "रोटी, दाल व हरी सब्ज़ी", "/sample_foods/thali.jpg"
@@ -2573,13 +2706,16 @@ def analyze_food_input(data, profile):
     fq, gi = _score_meal_quality(norm, ailments)
     return {
         "dish_name_en": dish_en, "dish_name_hi": dish_hi,
-        "subtitle_en": "AI Nutritional & Glycemic Analysis", "subtitle_hi": "AI पोषक तत्व व शुगर प्रभाव विश्लेषण",
+        "subtitle_en": "Nutritional & Glycemic Estimate", "subtitle_hi": "पोषक तत्व व शुगर प्रभाव अनुमान",
         "meal_type": meal_type, "items": items, "totals": norm,
         "health_notes_en": notes_en, "health_notes_hi": notes_hi,
+        "swap_en": swap_en, "swap_hi": swap_hi,
         "food_quality_score": fq, "glycemic_impact": gi,
         "glucose_curve": _build_glucose_curve(baseline_sugar, norm["carbs"], norm["fiber"], norm["protein"], has_diabetes),
-        "confidence": 0.92, "image": img,
+        "confidence": 0.78, "image": img,
         "data_source": "photo_ai" if image_base64 else "manual",
+        "ai_source": "wellness_engine",
+        "ai_error": ai_err_msg,
         "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI,
     }
 
@@ -2864,6 +3000,18 @@ def _sanitize_custom_exercises(raw_list):
         img = str(item.get("image_file") or img_map[wtype]).strip()
         if not img.startswith("/exercises/"):
             img = img_map[wtype]
+        try:
+            strain_pts = round(max(1.0, min(21.0, float(item.get("strain_points") or (5.0 if wtype == "recovery" else (10.0 if wtype == "strength" else 13.0))))), 1)
+        except Exception:
+            strain_pts = 5.0 if wtype == "recovery" else (10.0 if wtype == "strength" else 13.0)
+        try:
+            cals_b = int(round(max(5.0, min(600.0, float(item.get("calories_burned") or (20 if wtype == "recovery" else (35 if wtype == "strength" else 48)))))))
+        except Exception:
+            cals_b = 20 if wtype == "recovery" else (35 if wtype == "strength" else 48)
+        rec_time_en = _apply_medical_safety_text(str(item.get("recommended_time_en") or item.get("recommended_time") or "").strip()[:120], "en")
+        rec_time_hi = _apply_medical_safety_text(str(item.get("recommended_time_hi") or rec_time_en).strip()[:120], "hi")
+        suit_en = _apply_medical_safety_text(str(item.get("suitability_note_en") or "").strip()[:200], "en")
+        suit_hi = _apply_medical_safety_text(str(item.get("suitability_note_hi") or suit_en).strip()[:200], "hi")
         out.append({
             "id": raw_id,
             "name_en": name_en,
@@ -2874,12 +3022,16 @@ def _sanitize_custom_exercises(raw_list):
             "workout_type": wtype,
             "target_muscles_en": str(item.get("target_muscles_en") or "Gentle Full Body").strip()[:60],
             "target_muscles_hi": str(item.get("target_muscles_hi") or "कोमल व्यायाम").strip()[:60],
-            "strain_points": 5.0 if wtype == "recovery" else (10.0 if wtype == "strength" else 13.0),
-            "calories_burned": 20 if wtype == "recovery" else (35 if wtype == "strength" else 48),
+            "strain_points": strain_pts,
+            "calories_burned": cals_b,
             "difficulty_en": "Gentle" if wtype != "cardio" else "Moderate",
             "difficulty_hi": "सरल" if wtype != "cardio" else "मध्यम",
             "duration_en": dur_en,
             "duration_hi": dur_hi,
+            "recommended_time_en": rec_time_en,
+            "recommended_time_hi": rec_time_hi,
+            "suitability_note_en": suit_en,
+            "suitability_note_hi": suit_hi,
             "image_file": img,
             "description_en": _apply_medical_safety_text(str(item.get("description_en") or "Added by family caregiver.").strip()[:180], "en"),
             "description_hi": _apply_medical_safety_text(str(item.get("description_hi") or "परिवार द्वारा जोड़ा गया व्यायाम।").strip()[:180], "hi"),
@@ -2894,12 +3046,14 @@ def _sanitize_custom_exercises(raw_list):
 
 
 def _sanitize_meal_slots(raw_slots, fallback_slots):
-    """Validate and normalize editable meal slots while preserving fallback nutrition defaults."""
+    """Validate and normalize editable meal slots (4 standard + up to 4 custom extra slots)."""
     if not isinstance(raw_slots, dict):
         return dict(fallback_slots)
     default_times = {"breakfast": "08:30", "lunch": "13:00", "snack": "17:00", "dinner": "19:30"}
+    std_keys = ["breakfast", "lunch", "snack", "dinner"]
+    extra_keys = [k for k in raw_slots.keys() if k not in std_keys and re.match(r"^(extra|custom)_[a-z0-9_]{1,18}$", str(k))][:4]
     out = {}
-    for sk in ("breakfast", "lunch", "snack", "dinner"):
+    for sk in std_keys + extra_keys:
         s = raw_slots.get(sk)
         if not isinstance(s, dict):
             continue
@@ -2908,7 +3062,7 @@ def _sanitize_meal_slots(raw_slots, fallback_slots):
         if not name_en:
             continue
         name_hi = _apply_medical_safety_text(str(s.get("name_hi") or fb.get("name_hi") or name_en).strip()[:120], "hi")
-        time_str = str(s.get("time") or fb.get("time") or default_times[sk]).strip()[:10]
+        time_str = str(s.get("time") or fb.get("time") or default_times.get(sk, "16:00")).strip()[:10]
         def _num(k, default_val):
             try:
                 v = float(s.get(k)) if s.get(k) is not None and s.get(k) != "" else float(fb.get(k, default_val))
@@ -2918,7 +3072,7 @@ def _sanitize_meal_slots(raw_slots, fallback_slots):
         img = str(s.get("image") or fb.get("image") or "/sample_foods/thali.jpg").strip()
         if not (img.startswith("/sample_foods/") or img.startswith("/")):
             img = "/sample_foods/thali.jpg"
-        out[sk] = {
+        slot_obj = {
             "preset_id": s.get("preset_id") or fb.get("preset_id"),
             "time": time_str,
             "name_en": name_en,
@@ -2933,7 +3087,227 @@ def _sanitize_meal_slots(raw_slots, fallback_slots):
             "k": _num("k", 360),
             "image": img,
         }
+        if s.get("glycemic_impact") in ("low", "moderate", "high"):
+            slot_obj["glycemic_impact"] = s["glycemic_impact"]
+        if s.get("health_note_en"):
+            slot_obj["health_note_en"] = _apply_medical_safety_text(str(s["health_note_en"])[:200], "en")
+        if s.get("health_note_hi"):
+            slot_obj["health_note_hi"] = _apply_medical_safety_text(str(s["health_note_hi"])[:200], "hi")
+        if s.get("swap_en"):
+            slot_obj["swap_en"] = _apply_medical_safety_text(str(s["swap_en"])[:200], "en")
+        if s.get("swap_hi"):
+            slot_obj["swap_hi"] = _apply_medical_safety_text(str(s["swap_hi"])[:200], "hi")
+        if s.get("ai_source") in ("gemini", "wellness_engine", "manual"):
+            slot_obj["ai_source"] = s["ai_source"]
+        out[sk] = slot_obj
     return out if out else dict(fallback_slots)
+
+
+def _generate_exercise_with_ai(profile, state, exercise_name, goal_note=""):
+    """Generate senior-safe directions, duration, timer, best time of day, and precautions for ANY exercise."""
+    ex_name = str(exercise_name or "").strip()[:100]
+    goal_clean = str(goal_note or "").strip()[:200]
+    ailments = profile.get("ailments") or []
+    lv = ((state.get("vitals") or {}).get("latest") or {})
+    jp = ((state.get("journal") or {}).get("joint_pain_level"))
+    recovery_zone = ((state.get("systems") or {}).get("recovery") or {}).get("zone") or "green"
+    ai_err_msg = ""
+
+    gemini_key = _get_gemini_key()
+    if gemini_key and ex_name:
+        try:
+            prompt = (
+                f"You are a senior-safe fitness guidance assistant for {profile.get('name')} ({profile.get('age')}yo {profile.get('sex')}, "
+                f"ailments: {', '.join(ailments) if ailments else 'general wellness'}, BP: {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, "
+                f"fasting sugar: {lv.get('blood_sugar_fasting')} mg/dL, joint pain: {jp}/5, recovery zone: {recovery_zone}). "
+                "STRICT SAFETY RULES: NEVER diagnose conditions, NEVER prescribe or change medications or doses. "
+                "Always tailor the activity to be safe, gentle, and practical for an older Indian adult, and advise checking with a doctor/physiotherapist.\n"
+                f"Requested activity/exercise: {ex_name}. Extra caregiver note: {goal_clean or 'none'}.\n"
+                "Return ONLY valid JSON with keys: "
+                "name_en, name_hi, category_en, category_hi, "
+                "workout_type ('recovery'|'strength'|'cardio'), "
+                "duration_en (concrete time/reps, e.g. '15 mins easy flat pace'), duration_hi, "
+                "recommended_time_en (best time of day, e.g. 'Morning 7:30 AM or 45 mins after light breakfast'), recommended_time_hi, "
+                "timer_seconds (integer between 30 and 3600 matching duration), "
+                "calories_burned (integer), strain_points (number 1 to 21), "
+                "steps_en (array of 4 concise step-by-step directions), steps_hi (array of 4 Hindi directions), "
+                "precautions_en (1 clear safety precaution tailored to ailments), precautions_hi, "
+                "suitability_note_en (1 short sentence explaining if/how this fits the parent safely), suitability_note_hi. "
+                "Keep English and Hindi strictly separate."
+            )
+            raw_txt, used_model = _call_gemini_generate([{"text": prompt}], prefer_lite=False, timeout=22, json_mode=True)
+            parsed = _parse_gemini_json(raw_txt)
+            if not parsed.get("name_en"):
+                parsed["name_en"] = ex_name.title()
+            san = _sanitize_custom_exercises([parsed])
+            if san:
+                return {"source": "gemini", "model_used": used_model, "ai_error": "", "exercise": san[0]}
+        except Exception as exc:
+            ai_err_msg = str(exc)[:140]
+            print(f"AI exercise generation fallback ({ex_name}): {exc}")
+
+    # Smart activity-aware fallback (preserves user's actual requested exercise!)
+    el = ex_name.lower()
+    if any(k in el for k in ["cycl", "bike", "bicycle", "pedal", "साइकिल"]):
+        data_fb = {
+            "name_en": ex_name.title(),
+            "name_hi": "हल्की साइकिलिंग" if "cycl" in el or "bike" in el else ex_name,
+            "category_en": "Low-Impact Cardio", "category_hi": "हल्का कार्डियो",
+            "workout_type": "cardio",
+            "duration_en": "12 to 15 mins easy flat pace", "duration_hi": "12 से 15 मिनट धीमी गति",
+            "recommended_time_en": "Morning 7:00–8:30 AM or cool evening 5:30 PM (avoid right after heavy meals)",
+            "recommended_time_hi": "सुबह 7:00–8:30 बजे या शाम 5:30 बजे (भारी भोजन के तुरंत बाद न करें)",
+            "timer_seconds": 900, "calories_burned": 85, "strain_points": 12.0,
+            "steps_en": [
+                "Use a stationary cycle or flat, traffic-free path; adjust seat height so knee stays slightly bent at the bottom.",
+                "Start with 2 minutes of very slow warm-up pedaling to loosen knees and ankles.",
+                "Pedal smoothly for 8 to 10 minutes at a pace where you can still speak comfortably.",
+                "Cool down for 2 minutes of slow pedaling and sip water afterward.",
+            ],
+            "steps_hi": [
+                "स्टेशनरी साइकिल या समतल, सुरक्षित रास्ते का उपयोग करें; सीट इस तरह सेट करें कि घुटना थोड़ा मुड़ा रहे।",
+                "शुरुआत में 2 मिनट बहुत धीमी पैडलिंग करके घुटनों व टखनों को गर्म करें।",
+                "8 से 10 मिनट आरामदायक गति में चलाएं जिससे आप सहजता से बात कर सकें।",
+                "अंत में 2 मिनट धीरे-धीरे कूल-डाउन करें और बाद में पानी पिएं।",
+            ],
+            "precautions_en": "Prefer a stationary bike if balance is unsteady. Stop immediately if knee pain, chest tightness, or dizziness occurs.",
+            "precautions_hi": "संतुलन में समस्या हो तो स्टेशनरी साइकिल चुनें। घुटना दर्द, सीने में भारीपन या चक्कर आने पर तुरंत रुकें।",
+            "suitability_note_en": "Gentle cycling is easy on joints when resistance is low — confirm with your parent's doctor first.",
+            "suitability_note_hi": "कम प्रतिरोध पर हल्की साइकिलिंग जोड़ों के लिए सुरक्षित हो सकती है — पहले डॉक्टर से पुष्टि करें।",
+        }
+    elif any(k in el for k in ["swim", "pool", "water", "तैराकी"]):
+        data_fb = {
+            "name_en": ex_name.title(), "name_hi": "हल्की तैराकी / वॉटर वॉक",
+            "category_en": "Joint-Friendly Cardio", "category_hi": "जोड़ों हेतु कार्डियो",
+            "workout_type": "cardio",
+            "duration_en": "15 mins gentle laps or pool walking", "duration_hi": "15 मिनट हल्का पूल वॉक / तैराकी",
+            "recommended_time_en": "Mid-morning 8:30–10:30 AM in warm/moderate water",
+            "recommended_time_hi": "सुबह 8:30–10:30 बजे हल्के गुनगुने पानी में",
+            "timer_seconds": 900, "calories_burned": 95, "strain_points": 13.0,
+            "steps_en": [
+                "Warm up shoulders and ankles beside the pool rail for 2 minutes.",
+                "Walk slowly across waist-to-chest deep water or swim gentle strokes.",
+                "Rest at the wall for 30 seconds whenever breathing speeds up.",
+                "Exit carefully using handrails and dry off immediately.",
+            ],
+            "steps_hi": [
+                "पूल रेलिंग के सहारे 2 मिनट कंधे व टखनों का वार्म-अप करें।",
+                "कमर से सीने तक गहरे पानी में धीरे चलें या हल्की तैराकी करें।",
+                "सांस तेज होने पर दीवार के सहारे 30 सेकंड आराम करें।",
+                "रेलिंग पकड़कर सावधानी से बाहर निकलें और तुरंत सूख जाएं।",
+            ],
+            "precautions_en": "Never swim alone and avoid slippery pool decks.",
+            "precautions_hi": "अकेले तैराकी न करें और फिसलन भरे फर्श से बचें।",
+            "suitability_note_en": "Water supports body weight and reduces knee stress — confirm with doctor if BP or heart conditions exist.",
+            "suitability_note_hi": "पानी शरीर का वजन संभालकर घुटनों पर दबाव घटाता है — बीपी या हृदय रोग हो तो डॉक्टर से पूछें।",
+        }
+    elif any(k in el for k in ["walk", "jog", "treadmill", "सैर"]):
+        data_fb = {
+            "name_en": ex_name.title(), "name_hi": ex_name.title(),
+            "category_en": "Cardio & Sugar Support", "category_hi": "कार्डियो व शुगर नियंत्रण",
+            "workout_type": "cardio",
+            "duration_en": "15 mins comfortable steady pace", "duration_hi": "15 मिनट आरामदायक गति",
+            "recommended_time_en": "Morning 7:00 AM or 15 mins after lunch/dinner",
+            "recommended_time_hi": "सुबह 7:00 बजे या दोपहर/रात के भोजन के 15 मिनट बाद",
+            "timer_seconds": 900, "calories_burned": 70, "strain_points": 11.0,
+            "steps_en": [
+                "Wear cushioned non-slip walking shoes and carry a small water bottle.",
+                "Start slowly for 2 minutes keeping shoulders relaxed and posture upright.",
+                "Walk at a steady, talkable pace on a flat, well-lit surface.",
+                "Slow down gradually for the last 2 minutes and breathe deeply.",
+            ],
+            "steps_hi": [
+                "आरामदायक फिसलन-रहित जूते पहनें और साथ में पानी की बोतल रखें।",
+                "शुरुआत में 2 मिनट धीरे चलें और कंधे ढीले रखें।",
+                "समतल और सुरक्षित रास्ते पर सहज गति से चलें।",
+                "अंतिम 2 मिनट गति धीमी कर गहरी सांस लें।",
+            ],
+            "precautions_en": "Pause if dizzy, short of breath, or knees hurt sharply.",
+            "precautions_hi": "चक्कर, सांस फूलने या तेज घुटने दर्द पर रुक जाएं।",
+            "suitability_note_en": "Steady walking supports heart health and post-meal sugar balance.",
+            "suitability_note_hi": "नियमित सैर हृदय स्वास्थ्य और भोजन के बाद शुगर संतुलन में सहायक है।",
+        }
+    elif any(k in el for k in ["yoga", "stretch", "tai chi", "योग"]):
+        data_fb = {
+            "name_en": ex_name.title(), "name_hi": ex_name.title(),
+            "category_en": "Mobility & Calm", "category_hi": "लचीलापन व शांति",
+            "workout_type": "recovery",
+            "duration_en": "10 mins gentle flow", "duration_hi": "10 मिनट कोमल अभ्यास",
+            "recommended_time_en": "Morning 7:30 AM on a light stomach or evening before dinner",
+            "recommended_time_hi": "सुबह 7:30 बजे हल्के पेट या शाम भोजन से पहले",
+            "timer_seconds": 600, "calories_burned": 32, "strain_points": 6.0,
+            "steps_en": [
+                "Practice on a non-slip mat or beside a sturdy chair for support.",
+                "Keep movements slow and coordinate every stretch with steady nasal breathing.",
+                "Hold comfortable positions for 5 to 10 seconds without forcing range.",
+                "Finish seated with 1 minute of quiet slow breathing.",
+            ],
+            "steps_hi": [
+                "फिसलन-रहित चटाई पर या मजबूत कुर्सी के सहारे अभ्यास करें।",
+                "धीमी गति रखें और हर स्ट्रेच को शांत सांस के साथ जोड़ें।",
+                "आरामदायक मुद्रा में 5 से 10 सेकंड रुकें, जबरदस्ती न करें।",
+                "अंत में बैठकर 1 मिनट शांत सांस लें।",
+            ],
+            "precautions_en": "Avoid deep forward bends if dizzy or managing high BP.",
+            "precautions_hi": "चक्कर या उच्च बीपी में बहुत आगे झुकने से बचें।",
+            "suitability_note_en": "Gentle mobility helps ease morning stiffness and calm stress.",
+            "suitability_note_hi": "हल्का अभ्यास सुबह की जकड़न और तनाव कम करने में मदद करता है।",
+        }
+    elif any(k in el for k in ["weight", "dumbbell", "band", "strength", "squat", "push"]):
+        data_fb = {
+            "name_en": ex_name.title(), "name_hi": ex_name.title(),
+            "category_en": "Gentle Strength", "category_hi": "हल्की मजबूती",
+            "workout_type": "strength",
+            "duration_en": "8 to 10 slow reps, 2 sets (5 mins)", "duration_hi": "8 से 10 धीमे दोहराव, 2 सेट (5 मिनट)",
+            "recommended_time_en": "Late morning 9:30–11:00 AM when joints feel warmed up",
+            "recommended_time_hi": "सुबह 9:30–11:00 बजे जब जोड़ हल्के सक्रिय हों",
+            "timer_seconds": 300, "calories_burned": 40, "strain_points": 9.0,
+            "steps_en": [
+                "Start with very light resistance (empty hands, 0.5–1kg, or light band) while seated or supported.",
+                "Move slowly — 2 seconds up, 1 second pause, 3 seconds down.",
+                "Exhale during effort; never hold your breath.",
+                "Rest 60 seconds between sets and drink water.",
+            ],
+            "steps_hi": [
+                "बैठकर या सहारे के साथ बहुत हल्के वजन (0.5–1 किलो या बैंड) से शुरू करें।",
+                "धीमी गति रखें — 2 सेकंड ऊपर, 1 सेकंड रुकें, 3 सेकंड नीचे।",
+                "जोर लगाते समय सांस छोड़ें; सांस कभी न रोकें।",
+                "दोनों सेट के बीच 60 सेकंड आराम करें और पानी पिएं।",
+            ],
+            "precautions_en": "Stop if joints pinch sharply or BP spikes; confirm weight limits with a physiotherapist.",
+            "precautions_hi": "जोड़ों में तेज दर्द होने पर रुकें; वजन सीमा की पुष्टि फिजियोथेरेपिस्ट से करें।",
+            "suitability_note_en": "Light resistance supports muscle and bone strength safely.",
+            "suitability_note_hi": "हल्का शक्ति व्यायाम मांसपेशियों व हड्डियों की मजबूती के लिए सहायक है।",
+        }
+    else:
+        data_fb = {
+            "name_en": ex_name.title(), "name_hi": ex_name.title(),
+            "category_en": "Custom Care Activity", "category_hi": "कस्टम व्यायाम",
+            "workout_type": "recovery",
+            "duration_en": "10 mins gentle pace", "duration_hi": "10 मिनट आरामदायक गति",
+            "recommended_time_en": "Morning 7:30–9:00 AM or pleasant late afternoon 5:00 PM",
+            "recommended_time_hi": "सुबह 7:30–9:00 बजे या शाम 5:00 बजे",
+            "timer_seconds": 600, "calories_burned": 35, "strain_points": 7.0,
+            "steps_en": [
+                "Start with 2 minutes of easy warm-up movements and keep a sturdy support nearby.",
+                f"Perform {ex_name} slowly at a comfortable pace where you can talk easily.",
+                "Pause for 30 to 60 seconds whenever you feel tired.",
+                "Finish with calm breathing and a glass of water.",
+            ],
+            "steps_hi": [
+                "2 मिनट हल्के वार्म-अप से शुरू करें और पास में मजबूत सहारा रखें।",
+                f"{ex_name} को आरामदायक गति से करें जिससे आप सहजता से बात कर सकें।",
+                "थकान लगने पर 30 से 60 सेकंड आराम करें।",
+                "अंत में शांत सांस लें और पानी पिएं।",
+            ],
+            "precautions_en": "Stop immediately if you feel pain, shortness of breath, or dizziness.",
+            "precautions_hi": "दर्द, सांस फूलने या चक्कर महसूस होने पर तुरंत रुकें।",
+            "suitability_note_en": "General wellness guidance — confirm suitability and duration with your parent's doctor or physiotherapist.",
+            "suitability_note_hi": "यह सामान्य स्वास्थ्य सुझाव है — समय और सुरक्षा की पुष्टि डॉक्टर या फिजियोथेरेपिस्ट से करें।",
+        }
+
+    san = _sanitize_custom_exercises([data_fb])[0]
+    return {"source": "wellness_engine", "model_used": "wellness_engine", "ai_error": ai_err_msg, "exercise": san}
 
 
 def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
@@ -2982,9 +3356,8 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
                     "slots ({breakfast, lunch, snack, dinner}, each with {time, name_en, name_hi, cal, p, c, f, fib, ca, na, k}), "
                     "caregiver_note_en, caregiver_note_hi, safety_note_en, safety_note_hi. Keep English and Hindi strictly separate."
                 )
-            raw_txt, used_model = _call_gemini_generate([{"text": prompt}], prefer_lite=False, timeout=14)
-            raw_txt = raw_txt.replace("```json", "").replace("```", "").strip()
-            parsed = json.loads(raw_txt)
+            raw_txt, used_model = _call_gemini_generate([{"text": prompt}], prefer_lite=False, timeout=22, json_mode=True)
+            parsed = _parse_gemini_json(raw_txt)
             if plan_type == "fitness":
                 valid_ids = [eid for eid in (parsed.get("exercise_ids") or []) if any(e["id"] == eid for e in EXERCISES_DATABASE)]
                 custom_ex = _sanitize_custom_exercises(parsed.get("custom_exercises") or [])
@@ -3227,7 +3600,9 @@ def compute_member_state(conn, member_id):
     if amp_row:
         raw_slots = json.loads(amp_row[4]) if amp_row[4] else {}
         slots_out = {}
-        for sk in ("breakfast", "lunch", "snack", "dinner"):
+        std_keys = ["breakfast", "lunch", "snack", "dinner"]
+        extra_keys = [k for k in raw_slots.keys() if k not in std_keys]
+        for sk in std_keys + extra_keys:
             if sk in raw_slots:
                 slots_out[sk] = {**raw_slots[sk], "slot_key": sk, "completed": sk in completed_slots}
         done_cnt = sum(1 for v in slots_out.values() if v["completed"])
@@ -3807,7 +4182,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/health":
             self._send_json({
                 "status": "ok",
-                "version": "3.14.0-plan-editor-ai",
+                "version": "3.15.0-ai-meal-exercise",
                 "background_regulator": REGULATOR_ACTIVE,
                 "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
                 "gemini_model": _get_gemini_model(),
@@ -5084,6 +5459,113 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             self._send_json({"success": True, "deleted": True})
             return
 
+        # AI Meal Nutrient Estimator: POST /api/member/<id>/estimate-meal
+        if path.startswith("/api/member/") and path.endswith("/estimate-meal"):
+            try:
+                mid = int(path.split("/")[3])
+            except Exception:
+                conn.close()
+                self._send_json({"error": "Invalid member ID"}, 400)
+                return
+            ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=True)
+            if not ok:
+                conn.close()
+                self._send_json({"error": err_msg}, err_code)
+                return
+            u_ok, u_retry = _check_rate_limit(f"ai_user:{user['id']}", 20, 600)
+            f_ok, f_retry = _check_rate_limit(f"ai_fam:{user['family_id']}", 40, 600)
+            if not u_ok or not f_ok:
+                conn.close()
+                self._send_json({"error": f"AI limit reached. Try again in {max(u_retry, f_retry)}s."}, 429)
+                return
+            dish_name = str(data.get("dish_name") or "").strip()[:140]
+            if len(dish_name) < 2:
+                conn.close()
+                self._send_json({"error": "Please enter a meal or dish name."}, 400)
+                return
+            slot_key = str(data.get("slot_key") or "lunch").strip()
+            profile = _fetch_member(cur, mid)
+            conn.close()
+            if not profile:
+                self._send_json({"error": "Member not found"}, 404)
+                return
+            res = analyze_food_input({"dish_name": dish_name, "meal_type": slot_key}, profile)
+            tot = res.get("totals") or {}
+            notes_en = res.get("health_notes_en") or []
+            notes_hi = res.get("health_notes_hi") or []
+            self._send_json({
+                "ok": True,
+                "source": res.get("ai_source", "wellness_engine"),
+                "model_used": res.get("model_used", ""),
+                "ai_error": res.get("ai_error", ""),
+                "slot": {
+                    "name_en": res.get("dish_name_en") or dish_name,
+                    "name_hi": res.get("dish_name_hi") or dish_name,
+                    "cal": int(round(float(tot.get("calories", 0) or 0))),
+                    "p": round(float(tot.get("protein", 0) or 0), 1),
+                    "c": round(float(tot.get("carbs", 0) or 0), 1),
+                    "f": round(float(tot.get("fat", 0) or 0), 1),
+                    "fib": round(float(tot.get("fiber", 0) or 0), 1),
+                    "ca": round(float(tot.get("calcium", 0) or 0), 1),
+                    "na": round(float(tot.get("sodium", 0) or 0), 1),
+                    "k": round(float(tot.get("potassium", 0) or 0), 1),
+                    "glycemic_impact": res.get("glycemic_impact", "moderate"),
+                    "food_quality_score": res.get("food_quality_score", 70),
+                    "health_note_en": notes_en[0] if notes_en else "",
+                    "health_note_hi": notes_hi[0] if notes_hi else "",
+                    "swap_en": res.get("swap_en", ""),
+                    "swap_hi": res.get("swap_hi", ""),
+                    "image": res.get("image") or "/sample_foods/thali.jpg",
+                    "ai_source": res.get("ai_source", "wellness_engine"),
+                },
+                "disclaimer_en": DISCLAIMER_EN,
+                "disclaimer_hi": DISCLAIMER_HI,
+            })
+            return
+
+        # AI Exercise Generator (any activity): POST /api/member/<id>/generate-exercise
+        if path.startswith("/api/member/") and path.endswith("/generate-exercise"):
+            try:
+                mid = int(path.split("/")[3])
+            except Exception:
+                conn.close()
+                self._send_json({"error": "Invalid member ID"}, 400)
+                return
+            ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=True)
+            if not ok:
+                conn.close()
+                self._send_json({"error": err_msg}, err_code)
+                return
+            u_ok, u_retry = _check_rate_limit(f"ai_user:{user['id']}", 20, 600)
+            f_ok, f_retry = _check_rate_limit(f"ai_fam:{user['family_id']}", 40, 600)
+            if not u_ok or not f_ok:
+                conn.close()
+                self._send_json({"error": f"AI limit reached. Try again in {max(u_retry, f_retry)}s."}, 429)
+                return
+            ex_name = str(data.get("exercise_name") or "").strip()[:100]
+            if len(ex_name) < 2:
+                conn.close()
+                self._send_json({"error": "Please enter an exercise or activity name."}, 400)
+                return
+            goal_note = str(data.get("goal_note") or "").strip()[:200]
+            profile = _fetch_member(cur, mid)
+            state = compute_member_state(conn, mid)
+            conn.close()
+            if not profile or not state:
+                self._send_json({"error": "Member not found"}, 404)
+                return
+            res = _generate_exercise_with_ai(profile, state, ex_name, goal_note)
+            self._send_json({
+                "ok": True,
+                "source": res["source"],
+                "model_used": res["model_used"],
+                "ai_error": res.get("ai_error", ""),
+                "exercise": res["exercise"],
+                "disclaimer_en": DISCLAIMER_EN,
+                "disclaimer_hi": DISCLAIMER_HI,
+            })
+            return
+
         # AI Plan Suggestion: POST /api/member/<id>/suggest-plan
         if path.startswith("/api/member/") and path.endswith("/suggest-plan"):
             try:
@@ -5574,7 +6056,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.14.0-plan-editor-ai (Editable Plans & AI Advisor) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.15.0-ai-meal-exercise (Live AI Meals & Exercises) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 
