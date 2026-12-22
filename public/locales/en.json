@@ -473,5 +473,17 @@
   "pe.appt_when": "Date and time",
   "pe.appt_questions": "Questions to ask",
   "pe.add_appt": "Add visit",
-  "pe.appts_empty": "No doctor visits scheduled yet."
+  "pe.appts_empty": "No doctor visits scheduled yet.",
+  "pf.partner_code_title": "Redeem partner code",
+  "pf.partner_code_sub": "Sponsored by an employer, bank or community group? Enter your code to unlock your plan with no card needed.",
+  "pf.redeem_btn": "Redeem",
+  "pf.ref_title": "Refer a family",
+  "pf.ref_sub": "When a referred family subscribes, both families receive one complimentary month.",
+  "pf.copy_ref": "Copy link",
+  "pf.copied_ref": "Referral link copied",
+  "pf.prov_title": "Independent providers near your parent",
+  "pf.prov_notice": "Providers are independent. AarogyaMitr does not provide medical treatment.",
+  "pf.request_btn": "Request intro",
+  "pf.request_sent": "Request sent to our ops team",
+  "pf.prov_empty": "No providers found for that city."
 }
