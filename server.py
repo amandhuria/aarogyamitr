@@ -24,6 +24,7 @@ import phase_b
 import phase_c
 import phase_d
 import phase_e
+import phase_f
 
 PORT = int(os.environ.get("PORT", "8080"))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1354,6 +1355,7 @@ def init_db():
     phase_c.init_phase_c_db(conn)
     phase_d.init_phase_d_db(conn)
     phase_e.init_phase_e_db(conn, hash_password)
+    phase_f.init_phase_f_db(conn, hash_password)
     conn.close()
 
 
@@ -2814,7 +2816,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("Permissions-Policy", "geolocation=(), payment=()")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; img-src 'self' data: blob:; "
+            "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "script-src 'self' 'unsafe-inline'; connect-src 'self'; "
             "font-src 'self' data: https://fonts.gstatic.com; frame-ancestors 'none'",
@@ -2865,7 +2867,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
-            self._send_json({"status": "ok", "version": "3.9.0-phaseE", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
+            self._send_json({"status": "ok", "version": "3.10.0-phaseF", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
             return
 
         if path == "/robots.txt":
@@ -2915,6 +2917,18 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/whatsapp/webhook":
             phase_d.handle_public_webhook_get(self, qs)
             return
+
+        if path == "/partner":
+            self.path = "/partner.html"
+            super().do_GET()
+            return
+
+        if path.startswith("/p/"):
+            conn_pf = sqlite3.connect(DB_PATH)
+            handled = phase_f.handle_public_get(self, conn_pf, path, qs, _is_flag_enabled)
+            conn_pf.close()
+            if handled:
+                return
 
         if path == "/care-partner":
             self.path = "/care_partner.html"
@@ -3038,6 +3052,12 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 return
 
             if path == "/api/family/overview":
+                if _canonical_role(user.get("role")) == "partner_admin":
+                    _write_audit(conn, user, "access_denied_partner_admin", "family_overview", user.get("family_id"))
+                    conn.commit()
+                    conn.close()
+                    self._send_json({"error": "Partner admins cannot access family health data"}, 403)
+                    return
                 cur = conn.cursor()
                 if user.get("role") == "parent":
                     mids = [user["linked_member_id"]] if user.get("linked_member_id") else []
@@ -3268,6 +3288,9 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "analyze_food": analyze_food_input,
                 "symptom_red_flag_re": SYMPTOM_RED_FLAG_RE,
             }
+            if phase_f.handle_get(self, conn, user, path, qs, pb_ctx):
+                conn.close()
+                return
             if phase_e.handle_get(self, conn, user, path, qs, pb_ctx):
                 conn.close()
                 return
@@ -3626,6 +3649,8 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 target_email = "meera.partner@aarogyamitr.demo"
             elif role == "clinical_reviewer":
                 target_email = "dr.kavita@aarogyamitr.demo"
+            elif role == "partner_admin":
+                target_email = "partner@nribank.demo"
             elif role == "contributor":
                 target_email = "neha.sibling@sharma.family"
             elif role == "viewer":
@@ -3699,6 +3724,9 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             "analyze_food": analyze_food_input,
             "symptom_red_flag_re": SYMPTOM_RED_FLAG_RE,
         }
+        if phase_f.handle_post(self, conn, user, path, data, pb_ctx):
+            conn.close()
+            return
         if phase_e.handle_post(self, conn, user, path, data, pb_ctx):
             conn.close()
             return
@@ -4417,7 +4445,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.9.0-phaseE (Spec 2 Phase E Circle, Records & Fasting) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.10.0-phaseF (Spec 2 Phase F Partners, Directory & Economics) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 

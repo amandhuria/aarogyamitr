@@ -562,6 +562,8 @@ def handle_get(handler, conn, user, path, qs, ctx):
     if path == "/api/whatsapp/threads":
         if not is_flag(conn, "whatsapp"):
             handler._send_json({"error": "Feature disabled (whatsapp)"}, 403); return True
+        if crole == "partner_admin":
+            handler._send_json({"error": "Partner admins cannot access family messaging"}, 403); return True
         if is_admin or crole == "clinical_reviewer":
             rows = conn.execute("SELECT t.id, t.family_id, t.member_id, fm.name, t.phone_e164, t.ai_paused, t.taken_over_by_name, t.last_message_at FROM message_threads t JOIN family_members fm ON t.member_id = fm.id ORDER BY t.last_message_at DESC").fetchall()
         elif crole == "care_partner":
