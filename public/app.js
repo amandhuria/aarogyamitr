@@ -1532,7 +1532,8 @@ async function generateExerciseWithAi(sourceInput) {
       const srcBadge = res.source === "gemini" ? t("care.ai_source_gemini") : t("care.ai_source_engine");
       const note = isHi ? (ex.suitability_note_hi || ex.suitability_note_en || "") : (ex.suitability_note_en || "");
       suitBox.style.display = "block";
-      suitBox.innerHTML = `<strong>${escapeHtml(srcBadge)}:</strong> ${escapeHtml(note || t("care.ex_generated_ready"))}`;
+      suitBox.title = res.model_used || res.ai_error || "";
+      suitBox.innerHTML = `<strong>${escapeHtml(srcBadge)}:</strong> ${escapeHtml(note || t("care.ex_generated_ready"))}${res.source !== "gemini" && res.ai_error ? `<div class="meta-txt" style="margin-top:0.2rem;">${escapeHtml(res.ai_error)}</div>` : ""}`;
     }
     if (sourceInput === "quick" && srcEl) srcEl.value = "";
     const formBox = document.getElementById("custom-ex-form-box");
@@ -1700,11 +1701,12 @@ function renderAiSuggestionCard(planType) {
     <div class="ai-suggest-result">
       <div class="row-between wrap">
         <strong>${escapeHtml(isHi ? s.plan_name_hi : s.plan_name_en)}</strong>
-        <span class="badge badge-neem">${window.iconSvg("sparkles", 14)} ${escapeHtml(srcLbl)}</span>
+        <span class="badge badge-neem" title="${escapeHtml(data.model_used || data.ai_error || "")}">${window.iconSvg("sparkles", 14)} ${escapeHtml(srcLbl)}</span>
       </div>
       <p class="body-txt" style="font-size:0.95rem;"><strong>${escapeHtml(t("care.ai_why"))}:</strong> ${escapeHtml(isHi ? s.rationale_hi : s.rationale_en)}</p>
       ${previewHtml}
       <p class="meta-txt">${escapeHtml(isHi ? (s.safety_note_hi || t("disclaimer.plans")) : (s.safety_note_en || t("disclaimer.plans")))}</p>
+      ${data.source !== "gemini" && data.ai_error ? `<p class="meta-txt" style="opacity:0.85;">${escapeHtml(data.ai_error)}</p>` : ""}
       <div class="row-gap wrap">
         <button type="button" class="btn btn-primary" onclick="applyAiSuggestion('${planType}')">${window.iconSvg("check", 16)} ${escapeHtml(t("care.ai_apply"))}</button>
       </div>
