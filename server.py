@@ -2308,18 +2308,20 @@ def calculate_daily_targets(profile):
     ailments = profile.get("ailments", [])
 
     if sex == "male":
-        base_calories = 1850 if age < 65 else 1700
-        calcium_target = 1100
+        base_calories = 2200 if age < 45 else (1850 if age < 65 else 1700)
+        calcium_target = 1000 if age < 50 else 1100
     else:
-        base_calories = 1550 if age < 65 else 1450
-        calcium_target = 1200
+        base_calories = 1850 if age < 45 else (1550 if age < 65 else 1450)
+        calcium_target = 1000 if age < 50 else 1200
 
     if activity == "sedentary":
         base_calories -= 150
     elif activity == "moderate":
         base_calories += 200
+    elif activity == "active":
+        base_calories += 350
 
-    target_protein = round(weight * 0.95, 1)
+    target_protein = round(weight * (1.25 if activity == "active" else (1.05 if activity == "moderate" else 0.95)), 1)
     target_fiber = 28
     target_carbs = round((base_calories * 0.55) / 4)
     target_fat = round((base_calories * 0.25) / 9)
@@ -3167,36 +3169,74 @@ def _sanitize_meal_slots(raw_slots, fallback_slots):
     return out if out else dict(fallback_slots)
 
 
-def _generate_exercise_with_ai(profile, state, exercise_name, goal_note=""):
-    """Generate senior-safe directions, duration, timer, best time of day, and precautions for ANY exercise."""
+def _resolve_fitness_tier(profile, requested_level=None):
+    """Resolve exercise tier ('athletic'|'moderate'|'gentle') from explicit override or age, fitness & ailments."""
+    req = str(requested_level or "auto").strip().lower()
+    if req in ("athletic", "moderate", "gentle"):
+        return req
+    try:
+        age = int(profile.get("age") or 60)
+    except Exception:
+        age = 60
+    activity = str(profile.get("activity_level") or "light").strip().lower()
+    ailments = set(profile.get("ailments") or [])
+    if (age < 45 and activity != "sedentary" and not (ailments & {"heart", "osteoporosis", "joint_pain"})) or (activity == "active" and "heart" not in ailments):
+        return "athletic"
+    if (age < 60 and "heart" not in ailments) or (activity == "moderate" and "heart" not in ailments):
+        return "moderate"
+    return "gentle"
+
+
+def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", intensity_level="auto"):
+    """Generate age- and fitness-appropriate directions, duration, timer, best time of day, and precautions for ANY exercise."""
     ex_name = str(exercise_name or "").strip()[:100]
     goal_clean = str(goal_note or "").strip()[:200]
     ailments = profile.get("ailments") or []
+    age = int(profile.get("age") or 60)
+    activity = str(profile.get("activity_level") or "light")
+    tier = _resolve_fitness_tier(profile, intensity_level)
     lv = ((state.get("vitals") or {}).get("latest") or {})
     jp = ((state.get("journal") or {}).get("joint_pain_level"))
     recovery_zone = ((state.get("systems") or {}).get("recovery") or {}).get("zone") or "green"
     ai_err_msg = ""
 
+    if tier == "athletic":
+        tier_guidance = (
+            f"Design a FULL, real-world {exercise_name} workout appropriate for a {age}-year-old with '{activity}' fitness level. "
+            "Do NOT default to chair or senior-gentle modifications — give authentic duration, intensity/cadence/sets, and proper warm-up/cool-down."
+        )
+    elif tier == "moderate":
+        tier_guidance = (
+            f"Design a balanced, moderate-intensity {exercise_name} workout appropriate for a {age}-year-old with '{activity}' fitness level. "
+            "Use normal real-world form (not chair-bound unless requested) with sensible pacing and safety cues."
+        )
+    else:
+        tier_guidance = (
+            f"Design a gentle, joint-safe, low-impact adaptation of {exercise_name} appropriate for a {age}-year-old with '{activity}' fitness level "
+            f"and health considerations ({', '.join(ailments) if ailments else 'general comfort'})."
+        )
+
     gemini_key = _get_gemini_key()
     if gemini_key and ex_name:
         try:
             prompt = (
-                f"You are a senior-safe fitness guidance assistant for {profile.get('name')} ({profile.get('age')}yo {profile.get('sex')}, "
-                f"ailments: {', '.join(ailments) if ailments else 'general wellness'}, BP: {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, "
+                f"You are a personalized fitness guidance assistant for {profile.get('name')} ({age}yo {profile.get('sex')}, "
+                f"fitness/activity level: {activity}, target intensity tier: {tier}, "
+                f"ailments: {', '.join(ailments) if ailments else 'none listed'}, BP: {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, "
                 f"fasting sugar: {lv.get('blood_sugar_fasting')} mg/dL, joint pain: {jp}/5, recovery zone: {recovery_zone}). "
                 "STRICT SAFETY RULES: NEVER diagnose conditions, NEVER prescribe or change medications or doses. "
-                "Always tailor the activity to be safe, gentle, and practical for an older Indian adult, and advise checking with a doctor/physiotherapist.\n"
-                f"Requested activity/exercise: {ex_name}. Extra caregiver note: {goal_clean or 'none'}.\n"
+                f"{tier_guidance}\n"
+                f"Requested activity/exercise: {ex_name}. Extra goal note: {goal_clean or 'none'}.\n"
                 "Return ONLY valid JSON with keys: "
                 "name_en, name_hi, category_en, category_hi, "
                 "workout_type ('recovery'|'strength'|'cardio'), "
-                "duration_en (concrete time/reps, e.g. '15 mins easy flat pace'), duration_hi, "
-                "recommended_time_en (best time of day, e.g. 'Morning 7:30 AM or 45 mins after light breakfast'), recommended_time_hi, "
+                "duration_en (concrete time/reps matching fitness tier), duration_hi, "
+                "recommended_time_en (best time of day), recommended_time_hi, "
                 "timer_seconds (integer between 30 and 3600 matching duration), "
-                "calories_burned (integer), strain_points (number 1 to 21), "
+                "calories_burned (integer realistic for tier), strain_points (number 1 to 21), "
                 "steps_en (array of 4 concise step-by-step directions), steps_hi (array of 4 Hindi directions), "
-                "precautions_en (1 clear safety precaution tailored to ailments), precautions_hi, "
-                "suitability_note_en (1 short sentence explaining if/how this fits the parent safely), suitability_note_hi. "
+                "precautions_en (1 clear safety precaution tailored to tier and ailments), precautions_hi, "
+                "suitability_note_en (1 short sentence explaining how this matches their age & fitness level), suitability_note_hi. "
                 "Keep English and Hindi strictly separate."
             )
             raw_txt, used_model = _call_gemini_generate([{"text": prompt}], prefer_lite=True, timeout=14, json_mode=True)
@@ -3205,180 +3245,269 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note=""):
                 parsed["name_en"] = ex_name.title()
             san = _sanitize_custom_exercises([parsed])
             if san:
-                return {"source": "gemini", "model_used": used_model, "ai_error": "", "exercise": san[0]}
+                return {"source": "gemini", "model_used": used_model, "ai_error": "", "fitness_tier": tier, "exercise": san[0]}
         except Exception as exc:
             ai_err_msg = str(exc)[:140]
-            print(f"AI exercise generation fallback ({ex_name}): {exc}")
+            print(f"AI exercise generation fallback ({ex_name}, {tier}): {exc}")
 
-    # Smart activity-aware fallback (preserves user's actual requested exercise!)
+    # Tier-aware activity fallback (reads age, fitness level, and explicit intensity override!)
     el = ex_name.lower()
     if any(k in el for k in ["cycl", "bike", "bicycle", "pedal", "साइकिल"]):
-        data_fb = {
-            "name_en": ex_name.title(),
-            "name_hi": "हल्की साइकिलिंग" if "cycl" in el or "bike" in el else ex_name,
-            "category_en": "Low-Impact Cardio", "category_hi": "हल्का कार्डियो",
-            "workout_type": "cardio",
-            "duration_en": "12 to 15 mins easy flat pace", "duration_hi": "12 से 15 मिनट धीमी गति",
-            "recommended_time_en": "Morning 7:00–8:30 AM or cool evening 5:30 PM (avoid right after heavy meals)",
-            "recommended_time_hi": "सुबह 7:00–8:30 बजे या शाम 5:30 बजे (भारी भोजन के तुरंत बाद न करें)",
-            "timer_seconds": 900, "calories_burned": 85, "strain_points": 12.0,
-            "steps_en": [
-                "Use a stationary cycle or flat, traffic-free path; adjust seat height so knee stays slightly bent at the bottom.",
-                "Start with 2 minutes of very slow warm-up pedaling to loosen knees and ankles.",
-                "Pedal smoothly for 8 to 10 minutes at a pace where you can still speak comfortably.",
-                "Cool down for 2 minutes of slow pedaling and sip water afterward.",
-            ],
-            "steps_hi": [
-                "स्टेशनरी साइकिल या समतल, सुरक्षित रास्ते का उपयोग करें; सीट इस तरह सेट करें कि घुटना थोड़ा मुड़ा रहे।",
-                "शुरुआत में 2 मिनट बहुत धीमी पैडलिंग करके घुटनों व टखनों को गर्म करें।",
-                "8 से 10 मिनट आरामदायक गति में चलाएं जिससे आप सहजता से बात कर सकें।",
-                "अंत में 2 मिनट धीरे-धीरे कूल-डाउन करें और बाद में पानी पिएं।",
-            ],
-            "precautions_en": "Prefer a stationary bike if balance is unsteady. Stop immediately if knee pain, chest tightness, or dizziness occurs.",
-            "precautions_hi": "संतुलन में समस्या हो तो स्टेशनरी साइकिल चुनें। घुटना दर्द, सीने में भारीपन या चक्कर आने पर तुरंत रुकें।",
-            "suitability_note_en": "Gentle cycling is easy on joints when resistance is low — confirm with your parent's doctor first.",
-            "suitability_note_hi": "कम प्रतिरोध पर हल्की साइकिलिंग जोड़ों के लिए सुरक्षित हो सकती है — पहले डॉक्टर से पुष्टि करें।",
-        }
+        if tier == "athletic":
+            data_fb = {
+                "name_en": f"Road / Tempo {ex_name.title()}" if "road" not in el and "tempo" not in el else ex_name.title(),
+                "name_hi": "रोड / टेम्पो साइकिलिंग",
+                "category_en": "Endurance & Cardio", "category_hi": "स्टैमिना व कार्डियो",
+                "workout_type": "cardio",
+                "duration_en": "35 to 45 mins road or indoor tempo cycling", "duration_hi": "35 से 45 मिनट रोड या इंडोर टेम्पो साइकिलिंग",
+                "recommended_time_en": "Early morning 6:00–8:00 AM or evening 5:00–6:30 PM",
+                "recommended_time_hi": "सुबह 6:00–8:00 बजे या शाम 5:00–6:30 बजे",
+                "timer_seconds": 2100, "calories_burned": 340, "strain_points": 16.0,
+                "steps_en": [
+                    "Check helmet, brakes, tire pressure, and adjust saddle so your knee has a slight bend at bottom of the pedal stroke.",
+                    "Warm up for 5 minutes at an easy cadence (70–75 RPM) in a light gear.",
+                    "Ride 25–30 minutes steady aerobic pace at 80–90 RPM (or alternate 3 min brisk effort with 2 min easy spin).",
+                    "Cool down for 5 minutes of easy spinning, then stretch quads, hamstrings, and calves.",
+                ],
+                "steps_hi": [
+                    "हेलमेट, ब्रेक और टायर प्रेशर जांचें; सीट ऐसे सेट करें कि पैडल नीचे होने पर घुटना हल्का मुड़ा रहे।",
+                    "हल्के गियर में 5 मिनट आसान कैडेंस (70–75 RPM) पर वार्म-अप करें।",
+                    "25–30 मिनट 80–90 RPM पर निरंतर गति रखें (या 3 मिनट तेज व 2 मिनट हल्के अंतराल करें)।",
+                    "अंत में 5 मिनट धीरे पैडल चलाकर कूल-डाउन करें और जांघ व पिंडलियों की स्ट्रेचिंग करें।",
+                ],
+                "precautions_en": "Wear a properly fitted helmet, use front/rear lights in traffic, and drink water every 15 minutes.",
+                "precautions_hi": "हमेशा हेलमेट पहनें, ट्रैफिक में लाइट्स का उपयोग करें और हर 15 मिनट पर पानी पिएं।",
+                "suitability_note_en": f"Built as a full {age}yo / {tier}-level cycling session (change intensity selector anytime if you want a lighter ride).",
+                "suitability_note_hi": f"{age} वर्ष व {tier} स्तर के लिए पूर्ण साइकिलिंग सत्र तैयार किया गया है।",
+            }
+        elif tier == "moderate":
+            data_fb = {
+                "name_en": ex_name.title(),
+                "name_hi": "मध्यम साइकिलिंग",
+                "category_en": "Cardio Fitness", "category_hi": "कार्डियो फिटनेस",
+                "workout_type": "cardio",
+                "duration_en": "25 mins steady outdoor or indoor cycling", "duration_hi": "25 मिनट नियमित आउटडोर या इंडोर साइकिलिंग",
+                "recommended_time_en": "Morning 6:30–8:30 AM or cool evening 5:15 PM",
+                "recommended_time_hi": "सुबह 6:30–8:30 बजे या शाम 5:15 बजे",
+                "timer_seconds": 1500, "calories_burned": 210, "strain_points": 13.0,
+                "steps_en": [
+                    "Check helmet and saddle height on a safe cycle path or stationary bike.",
+                    "Warm up with 3 minutes of light, smooth pedaling.",
+                    "Ride 19 minutes at a brisk yet conversational cadence using flat/moderate gears.",
+                    "Cool down with 3 minutes of easy spinning and hydrate well.",
+                ],
+                "steps_hi": [
+                    "सुरक्षित रास्ते या स्टेशनरी साइकिल पर हेलमेट व सीट की ऊंचाई जांचें।",
+                    "3 मिनट हल्की पैडलिंग से वार्म-अप करें।",
+                    "19 मिनट मध्यम व नियमित गति से चलाएं।",
+                    "अंत में 3 मिनट धीमा कूल-डाउन करें और पानी पिएं।",
+                ],
+                "precautions_en": "Wear a helmet outdoors and ease resistance if knees feel strained or breathing gets too heavy.",
+                "precautions_hi": "बाहर हेलमेट पहनें; घुटनों में खिंचाव या अधिक सांस फूलने पर गति घटाएं।",
+                "suitability_note_en": f"Balanced moderate cycling session matched to age {age} and '{activity}' fitness.",
+                "suitability_note_hi": f"उम्र {age} और '{activity}' स्तर के अनुकूल मध्यम साइकिलिंग सत्र।",
+            }
+        else:
+            data_fb = {
+                "name_en": ex_name.title(),
+                "name_hi": "हल्की साइकिलिंग",
+                "category_en": "Low-Impact Cardio", "category_hi": "हल्का कार्डियो",
+                "workout_type": "cardio",
+                "duration_en": "12 to 15 mins easy flat pace", "duration_hi": "12 से 15 मिनट धीमी गति",
+                "recommended_time_en": "Morning 7:00–8:30 AM or cool evening 5:30 PM (avoid right after heavy meals)",
+                "recommended_time_hi": "सुबह 7:00–8:30 बजे या शाम 5:30 बजे (भारी भोजन के तुरंत बाद न करें)",
+                "timer_seconds": 900, "calories_burned": 85, "strain_points": 10.0,
+                "steps_en": [
+                    "Use a stationary cycle or flat, traffic-free path; adjust seat height so knee stays slightly bent at the bottom.",
+                    "Start with 2 minutes of very slow warm-up pedaling to loosen knees and ankles.",
+                    "Pedal smoothly for 8 to 10 minutes at a pace where you can still speak comfortably.",
+                    "Cool down for 2 minutes of slow pedaling and sip water afterward.",
+                ],
+                "steps_hi": [
+                    "स्टेशनरी साइकिल या समतल, सुरक्षित रास्ते का उपयोग करें; सीट इस तरह सेट करें कि घुटना थोड़ा मुड़ा रहे।",
+                    "शुरुआत में 2 मिनट बहुत धीमी पैडलिंग करके घुटनों व टखनों को गर्म करें।",
+                    "8 से 10 मिनट आरामदायक गति में चलाएं जिससे आप सहजता से बात कर सकें।",
+                    "अंत में 2 मिनट धीरे-धीरे कूल-डाउन करें और बाद में पानी पिएं।",
+                ],
+                "precautions_en": "Prefer a stationary bike if balance is unsteady. Stop immediately if knee pain, chest tightness, or dizziness occurs.",
+                "precautions_hi": "संतुलन में समस्या हो तो स्टेशनरी साइकिल चुनें। घुटना दर्द, सीने में भारीपन या चक्कर आने पर तुरंत रुकें।",
+                "suitability_note_en": "Gentle cycling adaptation based on age/fitness/ailments — switch intensity to Moderate or Active if desired.",
+                "suitability_note_hi": "उम्र व स्वास्थ्य के अनुसार हल्की साइकिलिंग — चाहें तो तीव्रता बदल सकते हैं।",
+            }
     elif any(k in el for k in ["swim", "pool", "water", "तैराकी"]):
+        if tier == "athletic":
+            dur_en, dur_hi, tsec, cals, stp = "30 mins continuous laps & drills", "30 मिनट निरंतर तैराकी लैप्स", 1800, 290, 15.0
+        elif tier == "moderate":
+            dur_en, dur_hi, tsec, cals, stp = "20 mins steady freestyle/breaststroke", "20 मिनट नियमित तैराकी", 1200, 185, 13.0
+        else:
+            dur_en, dur_hi, tsec, cals, stp = "15 mins gentle laps or pool walking", "15 मिनट हल्का पूल वॉक / तैराकी", 900, 95, 10.0
         data_fb = {
-            "name_en": ex_name.title(), "name_hi": "हल्की तैराकी / वॉटर वॉक",
-            "category_en": "Joint-Friendly Cardio", "category_hi": "जोड़ों हेतु कार्डियो",
+            "name_en": ex_name.title(), "name_hi": "तैराकी",
+            "category_en": "Full-Body Cardio", "category_hi": "फुल-बॉडी कार्डियो",
             "workout_type": "cardio",
-            "duration_en": "15 mins gentle laps or pool walking", "duration_hi": "15 मिनट हल्का पूल वॉक / तैराकी",
-            "recommended_time_en": "Mid-morning 8:30–10:30 AM in warm/moderate water",
-            "recommended_time_hi": "सुबह 8:30–10:30 बजे हल्के गुनगुने पानी में",
-            "timer_seconds": 900, "calories_burned": 95, "strain_points": 13.0,
+            "duration_en": dur_en, "duration_hi": dur_hi,
+            "recommended_time_en": "Morning 6:30–9:00 AM or evening 5:00–6:30 PM",
+            "recommended_time_hi": "सुबह 6:30–9:00 बजे या शाम 5:00–6:30 बजे",
+            "timer_seconds": tsec, "calories_burned": cals, "strain_points": stp,
             "steps_en": [
-                "Warm up shoulders and ankles beside the pool rail for 2 minutes.",
-                "Walk slowly across waist-to-chest deep water or swim gentle strokes.",
-                "Rest at the wall for 30 seconds whenever breathing speeds up.",
-                "Exit carefully using handrails and dry off immediately.",
+                "Warm up shoulders, neck, and ankles beside the pool for 3 minutes.",
+                "Swim at a controlled rhythm with steady bilateral breathing and smooth kicks.",
+                "Take brief 20–30 second wall rests between sets as needed.",
+                "Finish with 2–3 easy cool-down laps and hydrate afterward.",
             ],
             "steps_hi": [
-                "पूल रेलिंग के सहारे 2 मिनट कंधे व टखनों का वार्म-अप करें।",
-                "कमर से सीने तक गहरे पानी में धीरे चलें या हल्की तैराकी करें।",
-                "सांस तेज होने पर दीवार के सहारे 30 सेकंड आराम करें।",
-                "रेलिंग पकड़कर सावधानी से बाहर निकलें और तुरंत सूख जाएं।",
+                "पूल के पास 3 मिनट कंधों, गर्दन व टखनों का वार्म-अप करें।",
+                "संतुलित सांस और सहज किक के साथ लय में तैराकी करें।",
+                "आवश्यकता अनुसार सेट्स के बीच दीवार पर 20–30 सेकंड रुकें।",
+                "अंत में 2–3 हल्के कूल-डाउन लैप करें और पानी पिएं।",
             ],
-            "precautions_en": "Never swim alone and avoid slippery pool decks.",
-            "precautions_hi": "अकेले तैराकी न करें और फिसलन भरे फर्श से बचें।",
-            "suitability_note_en": "Water supports body weight and reduces knee stress — confirm with doctor if BP or heart conditions exist.",
-            "suitability_note_hi": "पानी शरीर का वजन संभालकर घुटनों पर दबाव घटाता है — बीपी या हृदय रोग हो तो डॉक्टर से पूछें।",
+            "precautions_en": "Swim in supervised lanes and avoid slippery decks.",
+            "precautions_hi": "सुरक्षित पूल में ही तैरें और फिसलन से बचें।",
+            "suitability_note_en": f"Matched to {tier} intensity for age {age} and '{activity}' fitness.",
+            "suitability_note_hi": f"उम्र {age} और '{activity}' स्तर के अनुसार {tier} तीव्रता।",
         }
-    elif any(k in el for k in ["walk", "jog", "treadmill", "सैर"]):
+    elif any(k in el for k in ["run", "jog", "sprint", "walk", "treadmill", "दौड़", "सैर"]):
+        is_run = any(k in el for k in ["run", "jog", "sprint", "दौड़"])
+        if tier == "athletic":
+            dur_en, dur_hi, tsec, cals, stp = ("30 mins steady run / intervals", "30 मिनट नियमित दौड़ / इंटरवल", 1800, 320, 16.0) if is_run else ("35 mins brisk power walk", "35 मिनट तेज सैर", 2100, 210, 13.0)
+        elif tier == "moderate":
+            dur_en, dur_hi, tsec, cals, stp = ("20 mins easy jog-walk intervals", "20 मिनट हल्की जॉग-वॉक", 1200, 180, 13.0) if is_run else ("25 mins brisk steady walk", "25 मिनट तेज नियमित सैर", 1500, 135, 11.0)
+        else:
+            dur_en, dur_hi, tsec, cals, stp = "15 mins comfortable steady pace", "15 मिनट आरामदायक गति", 900, 70, 9.0
         data_fb = {
             "name_en": ex_name.title(), "name_hi": ex_name.title(),
-            "category_en": "Cardio & Sugar Support", "category_hi": "कार्डियो व शुगर नियंत्रण",
+            "category_en": "Cardio & Stamina", "category_hi": "कार्डियो व स्टैमिना",
             "workout_type": "cardio",
-            "duration_en": "15 mins comfortable steady pace", "duration_hi": "15 मिनट आरामदायक गति",
-            "recommended_time_en": "Morning 7:00 AM or 15 mins after lunch/dinner",
-            "recommended_time_hi": "सुबह 7:00 बजे या दोपहर/रात के भोजन के 15 मिनट बाद",
-            "timer_seconds": 900, "calories_burned": 70, "strain_points": 11.0,
+            "duration_en": dur_en, "duration_hi": dur_hi,
+            "recommended_time_en": "Morning 6:00–8:00 AM or cool evening 5:30 PM",
+            "recommended_time_hi": "सुबह 6:00–8:00 बजे या शाम 5:30 बजे",
+            "timer_seconds": tsec, "calories_burned": cals, "strain_points": stp,
             "steps_en": [
-                "Wear cushioned non-slip walking shoes and carry a small water bottle.",
-                "Start slowly for 2 minutes keeping shoulders relaxed and posture upright.",
-                "Walk at a steady, talkable pace on a flat, well-lit surface.",
-                "Slow down gradually for the last 2 minutes and breathe deeply.",
+                "Wear cushioned running/walking shoes and warm up with 3 minutes of light walking and leg swings.",
+                f"Maintain a {'strong rhythmic stride' if tier == 'athletic' and is_run else 'steady comfortable pace'} with relaxed shoulders.",
+                "Keep breathing rhythmic and hydrate briefly if going past 20 minutes.",
+                "Cool down with 3 minutes of easy walking and calf/quad stretches.",
             ],
             "steps_hi": [
-                "आरामदायक फिसलन-रहित जूते पहनें और साथ में पानी की बोतल रखें।",
-                "शुरुआत में 2 मिनट धीरे चलें और कंधे ढीले रखें।",
-                "समतल और सुरक्षित रास्ते पर सहज गति से चलें।",
-                "अंतिम 2 मिनट गति धीमी कर गहरी सांस लें।",
+                "अच्छे जूते पहनें और 3 मिनट हल्की चाल से वार्म-अप करें।",
+                "कंधे ढीले रखकर नियमित व सहज गति बनाए रखें।",
+                "सांस की लय बनाए रखें और बीच-बीच में पानी लें।",
+                "अंत में 3 मिनट धीमी चाल और हल्की स्ट्रेचिंग करें।",
             ],
-            "precautions_en": "Pause if dizzy, short of breath, or knees hurt sharply.",
-            "precautions_hi": "चक्कर, सांस फूलने या तेज घुटने दर्द पर रुक जाएं।",
-            "suitability_note_en": "Steady walking supports heart health and post-meal sugar balance.",
-            "suitability_note_hi": "नियमित सैर हृदय स्वास्थ्य और भोजन के बाद शुगर संतुलन में सहायक है।",
+            "precautions_en": "Pause if dizzy, chest feels tight, or sharp joint pain develops.",
+            "precautions_hi": "चक्कर, सीने में भारीपन या तेज जोड़ों के दर्द पर तुरंत रुकें।",
+            "suitability_note_en": f"Calibrated for {tier} fitness tier (age {age}, activity: {activity}).",
+            "suitability_note_hi": f"उम्र {age} व '{activity}' स्तर के लिए {tier} तीव्रता।",
         }
     elif any(k in el for k in ["yoga", "stretch", "tai chi", "योग"]):
+        if tier == "athletic":
+            dur_en, dur_hi, tsec, cals, stp = "30 mins dynamic vinyasa flow", "30 मिनट सक्रिय विन्यास योग", 1800, 145, 11.0
+        elif tier == "moderate":
+            dur_en, dur_hi, tsec, cals, stp = "20 mins full-body mobility & yoga flow", "20 मिनट संपूर्ण योग अभ्यास", 1200, 90, 8.5
+        else:
+            dur_en, dur_hi, tsec, cals, stp = "10 mins gentle flow", "10 मिनट कोमल अभ्यास", 600, 32, 6.0
         data_fb = {
             "name_en": ex_name.title(), "name_hi": ex_name.title(),
             "category_en": "Mobility & Calm", "category_hi": "लचीलापन व शांति",
             "workout_type": "recovery",
-            "duration_en": "10 mins gentle flow", "duration_hi": "10 मिनट कोमल अभ्यास",
-            "recommended_time_en": "Morning 7:30 AM on a light stomach or evening before dinner",
-            "recommended_time_hi": "सुबह 7:30 बजे हल्के पेट या शाम भोजन से पहले",
-            "timer_seconds": 600, "calories_burned": 32, "strain_points": 6.0,
+            "duration_en": dur_en, "duration_hi": dur_hi,
+            "recommended_time_en": "Morning 6:30–8:00 AM on a light stomach or evening before dinner",
+            "recommended_time_hi": "सुबह 6:30–8:00 बजे या शाम भोजन से पहले",
+            "timer_seconds": tsec, "calories_burned": cals, "strain_points": stp,
             "steps_en": [
-                "Practice on a non-slip mat or beside a sturdy chair for support.",
-                "Keep movements slow and coordinate every stretch with steady nasal breathing.",
-                "Hold comfortable positions for 5 to 10 seconds without forcing range.",
-                "Finish seated with 1 minute of quiet slow breathing.",
+                "Practice on a non-slip mat (or beside a chair if extra balance support is needed).",
+                "Flow smoothly with steady nasal breathing through mobility and core postures.",
+                "Hold key stretches comfortably for 10 to 30 seconds without straining.",
+                "Finish with 2 minutes of quiet relaxation and slow breathing.",
             ],
             "steps_hi": [
-                "फिसलन-रहित चटाई पर या मजबूत कुर्सी के सहारे अभ्यास करें।",
-                "धीमी गति रखें और हर स्ट्रेच को शांत सांस के साथ जोड़ें।",
-                "आरामदायक मुद्रा में 5 से 10 सेकंड रुकें, जबरदस्ती न करें।",
-                "अंत में बैठकर 1 मिनट शांत सांस लें।",
+                "फिसलन-रहित चटाई पर (या जरूरत हो तो कुर्सी के सहारे) अभ्यास करें।",
+                "शांत सांस के साथ सहज प्रवाह में योग मुद्राएं करें।",
+                "मुख्य स्ट्रेच को बिना जोर लगाए 10 से 30 सेकंड तक रोकें।",
+                "अंत में 2 मिनट शांत विश्राम व गहरी सांस लें।",
             ],
-            "precautions_en": "Avoid deep forward bends if dizzy or managing high BP.",
-            "precautions_hi": "चक्कर या उच्च बीपी में बहुत आगे झुकने से बचें।",
-            "suitability_note_en": "Gentle mobility helps ease morning stiffness and calm stress.",
-            "suitability_note_hi": "हल्का अभ्यास सुबह की जकड़न और तनाव कम करने में मदद करता है।",
+            "precautions_en": "Modify deep bends if dizzy, pregnant, or managing high BP.",
+            "precautions_hi": "चक्कर या उच्च बीपी होने पर बहुत आगे झुकने से बचें।",
+            "suitability_note_en": f"Scaled for {tier} tier (age {age}, activity: {activity}).",
+            "suitability_note_hi": f"उम्र {age} व '{activity}' स्तर के अनुकूल।",
         }
-    elif any(k in el for k in ["weight", "dumbbell", "band", "strength", "squat", "push"]):
+    elif any(k in el for k in ["weight", "dumbbell", "band", "strength", "squat", "push", "gym", "deadlift", "bench", "plank"]):
+        if tier == "athletic":
+            dur_en, dur_hi, tsec, cals, stp = "10 to 12 reps, 3–4 sets (30 mins)", "10 से 12 दोहराव, 3–4 सेट (30 मिनट)", 1800, 220, 15.0
+        elif tier == "moderate":
+            dur_en, dur_hi, tsec, cals, stp = "10 reps, 3 sets (15 mins)", "10 दोहराव, 3 सेट (15 मिनट)", 900, 110, 11.5
+        else:
+            dur_en, dur_hi, tsec, cals, stp = "8 to 10 slow reps, 2 sets (5 mins)", "8 से 10 धीमे दोहराव, 2 सेट (5 मिनट)", 300, 40, 8.5
         data_fb = {
             "name_en": ex_name.title(), "name_hi": ex_name.title(),
-            "category_en": "Gentle Strength", "category_hi": "हल्की मजबूती",
+            "category_en": "Strength Training", "category_hi": "शक्ति व्यायाम",
             "workout_type": "strength",
-            "duration_en": "8 to 10 slow reps, 2 sets (5 mins)", "duration_hi": "8 से 10 धीमे दोहराव, 2 सेट (5 मिनट)",
-            "recommended_time_en": "Late morning 9:30–11:00 AM when joints feel warmed up",
-            "recommended_time_hi": "सुबह 9:30–11:00 बजे जब जोड़ हल्के सक्रिय हों",
-            "timer_seconds": 300, "calories_burned": 40, "strain_points": 9.0,
+            "duration_en": dur_en, "duration_hi": dur_hi,
+            "recommended_time_en": "Morning 7:00–10:00 AM or late afternoon 4:30–6:30 PM",
+            "recommended_time_hi": "सुबह 7:00–10:00 बजे या शाम 4:30–6:30 बजे",
+            "timer_seconds": tsec, "calories_burned": cals, "strain_points": stp,
             "steps_en": [
-                "Start with very light resistance (empty hands, 0.5–1kg, or light band) while seated or supported.",
-                "Move slowly — 2 seconds up, 1 second pause, 3 seconds down.",
-                "Exhale during effort; never hold your breath.",
-                "Rest 60 seconds between sets and drink water.",
+                "Complete 3–5 minutes of dynamic warm-up before loading muscles.",
+                "Use controlled full-range form (2 seconds lifting, brief pause, 2–3 seconds lowering).",
+                "Exhale during exertion and never hold your breath.",
+                "Rest 60–90 seconds between sets and hydrate well.",
             ],
             "steps_hi": [
-                "बैठकर या सहारे के साथ बहुत हल्के वजन (0.5–1 किलो या बैंड) से शुरू करें।",
-                "धीमी गति रखें — 2 सेकंड ऊपर, 1 सेकंड रुकें, 3 सेकंड नीचे।",
+                "वजन उठाने से पहले 3–5 मिनट हल्का वार्म-अप करें।",
+                "संतुलित और नियंत्रित तरीके से पूरा दोहराव करें।",
                 "जोर लगाते समय सांस छोड़ें; सांस कभी न रोकें।",
-                "दोनों सेट के बीच 60 सेकंड आराम करें और पानी पिएं।",
+                "सेट्स के बीच 60–90 सेकंड आराम करें और पानी पिएं।",
             ],
-            "precautions_en": "Stop if joints pinch sharply or BP spikes; confirm weight limits with a physiotherapist.",
-            "precautions_hi": "जोड़ों में तेज दर्द होने पर रुकें; वजन सीमा की पुष्टि फिजियोथेरेपिस्ट से करें।",
-            "suitability_note_en": "Light resistance supports muscle and bone strength safely.",
-            "suitability_note_hi": "हल्का शक्ति व्यायाम मांसपेशियों व हड्डियों की मजबूती के लिए सहायक है।",
+            "precautions_en": "Prioritize clean form over heavy load; stop immediately if joints pinch sharply.",
+            "precautions_hi": "अधिक वजन से अधिक सही मुद्रा पर ध्यान दें; तेज दर्द पर रुकें।",
+            "suitability_note_en": f"Calibrated to {tier} strength tier for age {age} ({activity}).",
+            "suitability_note_hi": f"उम्र {age} ({activity}) के लिए {tier} शक्ति स्तर।",
         }
     else:
+        if tier == "athletic":
+            dur_en, dur_hi, tsec, cals, stp = "30 mins active session", "30 मिनट सक्रिय अभ्यास", 1800, 230, 14.0
+        elif tier == "moderate":
+            dur_en, dur_hi, tsec, cals, stp = "20 mins steady pace", "20 मिनट नियमित गति", 1200, 130, 11.0
+        else:
+            dur_en, dur_hi, tsec, cals, stp = "10 mins gentle pace", "10 मिनट आरामदायक गति", 600, 35, 7.0
         data_fb = {
             "name_en": ex_name.title(), "name_hi": ex_name.title(),
-            "category_en": "Custom Care Activity", "category_hi": "कस्टम व्यायाम",
-            "workout_type": "recovery",
-            "duration_en": "10 mins gentle pace", "duration_hi": "10 मिनट आरामदायक गति",
-            "recommended_time_en": "Morning 7:30–9:00 AM or pleasant late afternoon 5:00 PM",
-            "recommended_time_hi": "सुबह 7:30–9:00 बजे या शाम 5:00 बजे",
-            "timer_seconds": 600, "calories_burned": 35, "strain_points": 7.0,
+            "category_en": "Custom Activity", "category_hi": "कस्टम व्यायाम",
+            "workout_type": "cardio" if tier != "gentle" else "recovery",
+            "duration_en": dur_en, "duration_hi": dur_hi,
+            "recommended_time_en": "Morning 6:30–8:30 AM or pleasant late afternoon 5:00 PM",
+            "recommended_time_hi": "सुबह 6:30–8:30 बजे या शाम 5:00 बजे",
+            "timer_seconds": tsec, "calories_burned": cals, "strain_points": stp,
             "steps_en": [
-                "Start with 2 minutes of easy warm-up movements and keep a sturdy support nearby.",
-                f"Perform {ex_name} slowly at a comfortable pace where you can talk easily.",
-                "Pause for 30 to 60 seconds whenever you feel tired.",
-                "Finish with calm breathing and a glass of water.",
+                "Start with 3–5 minutes of light warm-up movements.",
+                f"Perform {ex_name} with steady form and pace suited to your {tier} fitness level.",
+                "Take short hydration breaks whenever needed.",
+                "Finish with 2–3 minutes of easy cool-down and light stretching.",
             ],
             "steps_hi": [
-                "2 मिनट हल्के वार्म-अप से शुरू करें और पास में मजबूत सहारा रखें।",
-                f"{ex_name} को आरामदायक गति से करें जिससे आप सहजता से बात कर सकें।",
-                "थकान लगने पर 30 से 60 सेकंड आराम करें।",
-                "अंत में शांत सांस लें और पानी पिएं।",
+                "3–5 मिनट हल्के वार्म-अप से शुरुआत करें।",
+                f"{ex_name} को अपने {tier} फिटनेस स्तर के अनुसार सही मुद्रा में करें।",
+                "जरूरत पड़ने पर पानी पीने के लिए छोटा विराम लें।",
+                "अंत में 2–3 मिनट कूल-डाउन व हल्की स्ट्रेचिंग करें।",
             ],
-            "precautions_en": "Stop immediately if you feel pain, shortness of breath, or dizziness.",
-            "precautions_hi": "दर्द, सांस फूलने या चक्कर महसूस होने पर तुरंत रुकें।",
-            "suitability_note_en": "General wellness guidance — confirm suitability and duration with your parent's doctor or physiotherapist.",
-            "suitability_note_hi": "यह सामान्य स्वास्थ्य सुझाव है — समय और सुरक्षा की पुष्टि डॉक्टर या फिजियोथेरेपिस्ट से करें।",
+            "precautions_en": "Stop immediately if you feel sharp pain, chest tightness, or dizziness.",
+            "precautions_hi": "तेज दर्द, सीने में भारीपन या चक्कर आने पर तुरंत रुकें।",
+            "suitability_note_en": f"Adapted to {tier} fitness tier (age {age}, activity: {activity}).",
+            "suitability_note_hi": f"उम्र {age} व '{activity}' स्तर के अनुसार {tier} तीव्रता।",
         }
 
     san = _sanitize_custom_exercises([data_fb])[0]
-    return {"source": "wellness_engine", "model_used": "wellness_engine", "ai_error": ai_err_msg, "exercise": san}
+    return {"source": "wellness_engine", "model_used": "wellness_engine", "ai_error": ai_err_msg, "fitness_tier": tier, "exercise": san}
 
 
-def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
-    """Generate AI-suggested fitness or meal plan with strict safety rules and deterministic fallback."""
+def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note="", intensity_level="auto"):
+    """Generate age- and fitness-aware AI fitness or meal plan with strict safety rules and smart fallback."""
     plan_type = "meal" if str(plan_type).strip().lower() == "meal" else "fitness"
     goal_clean = str(goal_note or "").strip()[:240]
     ailments = profile.get("ailments") or []
+    age = int(profile.get("age") or 60)
+    activity = str(profile.get("activity_level") or "light")
+    tier = _resolve_fitness_tier(profile, intensity_level)
     recovery_zone = ((state.get("systems") or {}).get("recovery") or {}).get("zone") or "green"
     lv = ((state.get("vitals") or {}).get("latest") or {})
     slp = ((state.get("systems") or {}).get("sleep") or {}).get("hours")
@@ -3389,33 +3518,45 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
         try:
             safety_rule = (
                 "STRICT SAFETY RULES: NEVER diagnose medical conditions, NEVER prescribe, suggest, or adjust any medications or doses "
-                "(such as insulin, metformin, or BP tablets). Suggest ONLY gentle senior-safe wellness activities or balanced home-style Indian foods, "
-                "and remind the family to confirm with the parent's doctor/physiotherapist/dietitian."
+                "(such as insulin, metformin, or BP tablets). Match intensity honestly to the person's age, fitness level, and conditions, "
+                "and remind the family to confirm with a doctor/physiotherapist/dietitian if medical conditions exist."
             )
             ctx = (
-                f"Parent profile: {profile.get('name')} ({profile.get('age')}yo {profile.get('sex')}), "
-                f"conditions/ailments: {', '.join(ailments) if ailments else 'general wellness'}, "
+                f"Member profile: {profile.get('name')} ({age}yo {profile.get('sex')}, "
+                f"height: {profile.get('height_cm')}cm, weight: {profile.get('weight_kg')}kg, "
+                f"fitness/activity level: {activity}, target intensity tier: {tier}, "
+                f"conditions/ailments: {', '.join(ailments) if ailments else 'none listed'}, "
                 f"diet: {profile.get('dietary_preference')}, latest BP: {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, "
                 f"fasting sugar: {lv.get('blood_sugar_fasting')} mg/dL, sleep: {slp}h, joint pain: {jp}/5, "
-                f"recovery zone: {recovery_zone}. Caregiver goal note: {goal_clean or 'steady daily wellness'}."
+                f"recovery zone: {recovery_zone}. Goal note: {goal_clean or 'balanced daily fitness'}."
             )
             if plan_type == "fitness":
-                catalog_lines = "\n".join(
-                    f"- {e['id']}: {e['name_en']} ({e['workout_type']}, {e['duration_en']}, helps: {', '.join(e['primary_ailments'])})"
-                    for e in EXERCISES_DATABASE
-                )
-                prompt = (
-                    f"You are an Indian senior wellness fitness planner. {safety_rule}\n{ctx}\n"
-                    f"Choose 3 to 5 suitable exercise IDs from this catalog:\n{catalog_lines}\n"
-                    "Optionally add 0 to 2 gentle custom seated/supported exercises in custom_exercises if the caregiver goal asks for something specific.\n"
-                    "Return ONLY valid JSON with keys: plan_name_en, plan_name_hi, rationale_en, rationale_hi, "
-                    "exercise_ids (array of catalog IDs), custom_exercises (array of {name_en, name_hi, workout_type ('recovery'|'strength'|'cardio'), duration_en, duration_hi, timer_seconds, steps_en, steps_hi, precautions_en, precautions_hi}), "
-                    "caregiver_note_en, caregiver_note_hi, safety_note_en, safety_note_hi. Keep English and Hindi strictly separate."
-                )
+                if tier in ("athletic", "moderate"):
+                    prompt = (
+                        f"You are a personalized fitness planner. {safety_rule}\n{ctx}\n"
+                        f"Build a real, age-appropriate {tier}-level workout routine with 3 to 5 exercises in custom_exercises "
+                        "(e.g., Road/Outdoor Cycling, Running, Push-ups, Squats, Planks, Dumbbell Training, Vinyasa Yoga — do NOT restrict to chair or senior-gentle movements unless the goal asks for it!).\n"
+                        "Return ONLY valid JSON with keys: plan_name_en, plan_name_hi, rationale_en, rationale_hi, "
+                        "exercise_ids ([]), custom_exercises (array of {name_en, name_hi, workout_type ('recovery'|'strength'|'cardio'), duration_en, duration_hi, recommended_time_en, recommended_time_hi, timer_seconds, calories_burned, steps_en, steps_hi, precautions_en, precautions_hi}), "
+                        "caregiver_note_en, caregiver_note_hi, safety_note_en, safety_note_hi. Keep English and Hindi strictly separate."
+                    )
+                else:
+                    catalog_lines = "\n".join(
+                        f"- {e['id']}: {e['name_en']} ({e['workout_type']}, {e['duration_en']}, helps: {', '.join(e['primary_ailments'])})"
+                        for e in EXERCISES_DATABASE
+                    )
+                    prompt = (
+                        f"You are a personalized gentle fitness planner. {safety_rule}\n{ctx}\n"
+                        f"Choose 3 to 5 suitable exercise IDs from this catalog:\n{catalog_lines}\n"
+                        "Optionally add 0 to 2 gentle custom exercises in custom_exercises if the goal asks for something specific.\n"
+                        "Return ONLY valid JSON with keys: plan_name_en, plan_name_hi, rationale_en, rationale_hi, "
+                        "exercise_ids (array of catalog IDs), custom_exercises (array of {name_en, name_hi, workout_type ('recovery'|'strength'|'cardio'), duration_en, duration_hi, recommended_time_en, recommended_time_hi, timer_seconds, steps_en, steps_hi, precautions_en, precautions_hi}), "
+                        "caregiver_note_en, caregiver_note_hi, safety_note_en, safety_note_hi. Keep English and Hindi strictly separate."
+                    )
             else:
                 prompt = (
-                    f"You are an Indian senior wellness meal planner. {safety_rule}\n{ctx}\n"
-                    "Build a practical, home-style Indian 1-day meal plan tailored to the parent's profile and goal.\n"
+                    f"You are an Indian and global nutrition meal planner. {safety_rule}\n{ctx}\n"
+                    "Build a practical 1-day meal plan matched honestly to the person's age, weight, fitness level, diet, and goal.\n"
                     "Return ONLY valid JSON with keys: plan_name_en, plan_name_hi, rationale_en, rationale_hi, "
                     "slots ({breakfast, lunch, snack, dinner}, each with {time, name_en, name_hi, cal, p, c, f, fib, ca, na, k}), "
                     "caregiver_note_en, caregiver_note_hi, safety_note_en, safety_note_hi. Keep English and Hindi strictly separate."
@@ -3431,18 +3572,19 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
                         "source": "gemini",
                         "model_used": used_model,
                         "ai_error": "",
+                        "fitness_tier": tier,
                         "suggestion": {
                             "plan_id": "ai_suggested",
-                            "plan_name_en": _apply_medical_safety_text(str(parsed.get("plan_name_en") or "AI Senior Wellness Routine")[:90], "en"),
-                            "plan_name_hi": _apply_medical_safety_text(str(parsed.get("plan_name_hi") or "एआई वरिष्ठ स्वास्थ्य दिनचर्या")[:90], "hi"),
+                            "plan_name_en": _apply_medical_safety_text(str(parsed.get("plan_name_en") or "AI Personalized Routine")[:90], "en"),
+                            "plan_name_hi": _apply_medical_safety_text(str(parsed.get("plan_name_hi") or "एआई अनुकूलित दिनचर्या")[:90], "hi"),
                             "rationale_en": _apply_medical_safety_text(str(parsed.get("rationale_en") or "")[:360], "en"),
                             "rationale_hi": _apply_medical_safety_text(str(parsed.get("rationale_hi") or "")[:360], "hi"),
                             "exercise_ids": all_ids[:8],
                             "custom_exercises": custom_ex,
                             "caregiver_note_en": _apply_medical_safety_text(str(parsed.get("caregiver_note_en") or "")[:200], "en"),
                             "caregiver_note_hi": _apply_medical_safety_text(str(parsed.get("caregiver_note_hi") or "")[:200], "hi"),
-                            "safety_note_en": _apply_medical_safety_text(str(parsed.get("safety_note_en") or "General wellness guidance — confirm with doctor or physiotherapist before starting.")[:220], "en"),
-                            "safety_note_hi": _apply_medical_safety_text(str(parsed.get("safety_note_hi") or "यह सामान्य स्वास्थ्य सुझाव है — शुरू करने से पहले डॉक्टर या फिजियोथेरेपिस्ट से पुष्टि करें।")[:220], "hi"),
+                            "safety_note_en": _apply_medical_safety_text(str(parsed.get("safety_note_en") or "General wellness guidance — confirm with a doctor or physiotherapist if needed.")[:220], "en"),
+                            "safety_note_hi": _apply_medical_safety_text(str(parsed.get("safety_note_hi") or "यह सामान्य स्वास्थ्य सुझाव है — आवश्यकता होने पर डॉक्टर या फिजियोथेरेपिस्ट से पुष्टि करें।")[:220], "hi"),
                         },
                     }
             else:
@@ -3453,32 +3595,75 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
                         "source": "gemini",
                         "model_used": used_model,
                         "ai_error": "",
+                        "fitness_tier": tier,
                         "suggestion": {
                             "plan_id": "ai_suggested",
-                            "plan_name_en": _apply_medical_safety_text(str(parsed.get("plan_name_en") or "AI Home-Style Indian Meal Plan")[:90], "en"),
-                            "plan_name_hi": _apply_medical_safety_text(str(parsed.get("plan_name_hi") or "एआई घरेलू भारतीय आहार योजना")[:90], "hi"),
+                            "plan_name_en": _apply_medical_safety_text(str(parsed.get("plan_name_en") or "AI Personalized Meal Plan")[:90], "en"),
+                            "plan_name_hi": _apply_medical_safety_text(str(parsed.get("plan_name_hi") or "एआई अनुकूलित आहार योजना")[:90], "hi"),
                             "rationale_en": _apply_medical_safety_text(str(parsed.get("rationale_en") or "")[:360], "en"),
                             "rationale_hi": _apply_medical_safety_text(str(parsed.get("rationale_hi") or "")[:360], "hi"),
                             "slots": slots,
                             "caregiver_note_en": _apply_medical_safety_text(str(parsed.get("caregiver_note_en") or "")[:200], "en"),
                             "caregiver_note_hi": _apply_medical_safety_text(str(parsed.get("caregiver_note_hi") or "")[:200], "hi"),
-                            "safety_note_en": _apply_medical_safety_text(str(parsed.get("safety_note_en") or "General wellness guidance — confirm with doctor or dietitian before changing diet.")[:220], "en"),
-                            "safety_note_hi": _apply_medical_safety_text(str(parsed.get("safety_note_hi") or "यह सामान्य स्वास्थ्य सुझाव है — बदलाव से पहले डॉक्टर या आहार विशेषज्ञ से पुष्टि करें।")[:220], "hi"),
+                            "safety_note_en": _apply_medical_safety_text(str(parsed.get("safety_note_en") or "General wellness guidance — confirm with a doctor or dietitian before major diet changes.")[:220], "en"),
+                            "safety_note_hi": _apply_medical_safety_text(str(parsed.get("safety_note_hi") or "यह सामान्य स्वास्थ्य सुझाव है — बड़े बदलाव से पहले डॉक्टर या आहार विशेषज्ञ से पुष्टि करें।")[:220], "hi"),
                         },
                     }
         except Exception as exc:
             ai_err_msg = str(exc)[:140]
-            print(f"AI plan suggestion fallback ({plan_type}): {exc}")
+            print(f"AI plan suggestion fallback ({plan_type}, {tier}): {exc}")
     else:
         ai_err_msg = "GEMINI_API_KEY not set"
 
     if "ai_err_msg" not in locals():
         ai_err_msg = ""
 
-    # Goal-aware deterministic senior-safe fallback
+    # Tier- and goal-aware deterministic fallback
     gl = goal_clean.lower()
     if plan_type == "fitness":
         custom_fb = []
+        if tier in ("athletic", "moderate") and not any(k in gl for k in ("gentle", "chair", "senior")):
+            if any(k in gl for k in ("back", "spine", "posture", "कमर", "पीठ")):
+                custom_fb = _sanitize_custom_exercises([
+                    {"name_en": "Cat-Cow & Thoracic Mobility", "name_hi": "कैट-काउ व पीठ मोबिलिटी", "workout_type": "recovery", "duration_en": "10 slow cycles (5 mins)", "duration_hi": "10 धीमे चक्र (5 मिनट)", "recommended_time_en": "Morning or post-work", "timer_seconds": 300, "steps_en": ["Start on hands and knees on a mat.", "Inhale arch gently, exhale round spine smoothly.", "Repeat 10 controlled cycles."], "precautions_en": "Stop if sharp lower-back pain occurs."},
+                    {"name_en": "Glute Bridges", "name_hi": "ग्लूट ब्रिज", "workout_type": "strength", "duration_en": "12 reps, 3 sets (8 mins)", "duration_hi": "12 दोहराव, 3 सेट (8 मिनट)", "recommended_time_en": "Morning or evening", "timer_seconds": 480, "steps_en": ["Lie on back with knees bent, feet flat.", "Lift hips smoothly squeezing glutes.", "Pause 2 seconds and lower slowly."], "precautions_en": "Keep lower back neutral; avoid over-arching."},
+                    {"name_en": "Forearm / High Plank", "name_hi": "कोर प्लैंक", "workout_type": "strength", "duration_en": "30–45s hold, 3 sets", "duration_hi": "30–45 सेकंड, 3 सेट", "recommended_time_en": "Any active session", "timer_seconds": 180, "steps_en": ["Keep body in one straight line from head to heels.", "Brace core and breathe steadily."], "precautions_en": "Drop to knees if hips sag or back aches."},
+                    {"name_en": "Brisk Walk or Easy Cycling", "name_hi": "तेज सैर या हल्की साइकिलिंग", "workout_type": "cardio", "duration_en": "25 mins steady pace", "duration_hi": "25 मिनट नियमित गति", "recommended_time_en": "Morning 6:30 AM or evening 5:30 PM", "timer_seconds": 1500, "calories_burned": 190, "steps_en": ["Warm up 3 mins, keep steady rhythmic pace, cool down 2 mins."], "precautions_en": "Wear supportive shoes / helmet."},
+                ])
+                pname_en = f"Active Back Strength & Mobility ({profile.get('name')})"
+                pname_hi = f"सक्रिय कमर मजबूती व मोबिलिटी ({profile.get('name')})"
+            else:
+                is_ath = tier == "athletic"
+                custom_fb = _sanitize_custom_exercises([
+                    {"name_en": "Road / Outdoor Cycling" if is_ath else "Steady Cycling or Brisk Walk", "name_hi": "रोड साइकिलिंग" if is_ath else "नियमित साइकिलिंग / तेज सैर", "workout_type": "cardio", "duration_en": "35 mins tempo" if is_ath else "25 mins steady", "duration_hi": "35 मिनट" if is_ath else "25 मिनट", "recommended_time_en": "Morning 6:00–8:00 AM", "timer_seconds": 2100 if is_ath else 1500, "calories_burned": 320 if is_ath else 190, "steps_en": ["Check helmet/gear and warm up 5 mins.", "Hold steady aerobic pace.", "Cool down 5 mins & stretch."], "precautions_en": "Wear a helmet and hydrate every 15 mins."},
+                    {"name_en": "Bodyweight Squats & Lunges", "name_hi": "स्क्वैट्स व लंजेस", "workout_type": "strength", "duration_en": "12 reps, 3 sets (12 mins)", "duration_hi": "12 दोहराव, 3 सेट", "recommended_time_en": "Morning or evening", "timer_seconds": 720, "calories_burned": 110, "steps_en": ["Keep chest tall, lower hips back smoothly.", "Drive through heels back up.", "Rest 60s between sets."], "precautions_en": "Keep knees aligned over toes."},
+                    {"name_en": "Push-ups & Core Plank", "name_hi": "पुश-अप्स व प्लैंक", "workout_type": "strength", "duration_en": "10–15 push-ups + 45s plank, 3 sets", "duration_hi": "3 सेट पुश-अप्स व प्लैंक", "recommended_time_en": "Any active session", "timer_seconds": 600, "calories_burned": 95, "steps_en": ["Keep core braced and back straight.", "Lower chest with control and press up.", "Follow with a 45s plank hold."], "precautions_en": "Scale to incline/knees if form breaks."},
+                    {"name_en": "Dynamic Mobility & Stretch", "name_hi": "डायनामिक स्ट्रेचिंग", "workout_type": "recovery", "duration_en": "10 mins full body", "duration_hi": "10 मिनट संपूर्ण स्ट्रेच", "recommended_time_en": "Post-workout cool-down", "timer_seconds": 600, "calories_burned": 40, "steps_en": ["Stretch hamstrings, quads, hips, chest, and shoulders for 30s each."], "precautions_en": "Never bounce during stretches."},
+                ])
+                pname_en = f"{'Active Athletic' if is_ath else 'Moderate Fitness'} Plan ({profile.get('name')})"
+                pname_hi = f"{'सक्रिय एथलेटिक' if is_ath else 'मध्यम फिटनेस'} योजना ({profile.get('name')})"
+            picked = [c["id"] for c in custom_fb]
+            rat_en = f"Built as a real {tier}-tier workout for age {age} ({activity}) — not senior chair exercises."
+            rat_hi = f"उम्र {age} ({activity}) के लिए वास्तविक {tier} स्तर की व्यायाम योजना।"
+            return {
+                "source": "wellness_engine",
+                "model_used": "wellness_engine",
+                "ai_error": ai_err_msg,
+                "fitness_tier": tier,
+                "suggestion": {
+                    "plan_id": "ai_suggested",
+                    "plan_name_en": pname_en,
+                    "plan_name_hi": pname_hi,
+                    "rationale_en": rat_en,
+                    "rationale_hi": rat_hi,
+                    "exercise_ids": picked,
+                    "custom_exercises": custom_fb,
+                    "caregiver_note_en": goal_clean or "Warm up properly and hydrate throughout.",
+                    "caregiver_note_hi": goal_clean or "सही वार्म-अप करें और पर्याप्त पानी पिएं।",
+                    "safety_note_en": "General fitness guidance — adjust intensity to comfort and consult a professional if you have pain or medical conditions.",
+                    "safety_note_hi": "यह सामान्य फिटनेस सुझाव है — दर्द या चिकित्सा समस्या होने पर विशेषज्ञ से पूछें।",
+                },
+            }
         if any(k in gl for k in ("back", "spine", "posture", "neck", "shoulder", "कमर", "पीठ")):
             picked = ["chair_surya_namaskar", "seated_shoulder_rolls", "deep_belly_breathing", "wall_pushups"]
             custom_fb = _sanitize_custom_exercises([{
@@ -4342,7 +4527,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/health":
             self._send_json({
                 "status": "ok",
-                "version": "3.15.1-ai-resilient",
+                "version": "3.16.0-age-fitness-ai",
                 "background_regulator": REGULATOR_ACTIVE,
                 "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
                 "gemini_model": _get_gemini_model(),
@@ -5273,11 +5458,14 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             rel_en = data.get("relation_en") or ("Father" if sex == "male" else "Mother")
             rel_hi = data.get("relation_hi") or ("पिता जी" if sex == "male" else "माता जी")
             age = int(data.get("age", 64))
+            act_lvl = str(data.get("activity_level") or ("moderate" if age < 45 else "light")).strip().lower()
+            if act_lvl not in ("sedentary", "light", "moderate", "active"):
+                act_lvl = "moderate" if age < 45 else "light"
             ailments = data.get("ailments", [])
             cur.execute("""
-                INSERT INTO family_members (family_id, name, relation_en, relation_hi, age, sex, weight_kg, height_cm, dietary_preference, ailments, wearable_source, data_source_mode, is_demo, last_sync_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Manual entry', 'manual', 0, '')
-            """, (user["family_id"], name, rel_en, rel_hi, age, sex, float(data.get("weight_kg", 66)), float(data.get("height_cm", 162)), data.get("dietary_preference", "vegetarian"), json.dumps(ailments)))
+                INSERT INTO family_members (family_id, name, relation_en, relation_hi, age, sex, weight_kg, height_cm, activity_level, dietary_preference, ailments, wearable_source, data_source_mode, is_demo, last_sync_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Manual entry', 'manual', 0, '')
+            """, (user["family_id"], name, rel_en, rel_hi, age, sex, float(data.get("weight_kg", 66)), float(data.get("height_cm", 162)), act_lvl, data.get("dietary_preference", "vegetarian"), json.dumps(ailments)))
             mid = cur.lastrowid
             cur.execute("INSERT OR IGNORE INTO member_sharing_preferences (member_id, share_medicines, share_meals, share_vitals, share_mood) VALUES (?, 1, 1, 1, 1)", (mid,))
             cur.execute("INSERT OR IGNORE INTO member_alert_thresholds (member_id) VALUES (?)", (mid,))
@@ -5708,18 +5896,20 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 self._send_json({"error": "Please enter an exercise or activity name."}, 400)
                 return
             goal_note = str(data.get("goal_note") or "").strip()[:200]
+            intensity_level = str(data.get("intensity_level") or "auto").strip().lower()
             profile = _fetch_member(cur, mid)
             state = compute_member_state(conn, mid)
             conn.close()
             if not profile or not state:
                 self._send_json({"error": "Member not found"}, 404)
                 return
-            res = _generate_exercise_with_ai(profile, state, ex_name, goal_note)
+            res = _generate_exercise_with_ai(profile, state, ex_name, goal_note, intensity_level=intensity_level)
             self._send_json({
                 "ok": True,
                 "source": res["source"],
                 "model_used": res["model_used"],
                 "ai_error": res.get("ai_error", ""),
+                "fitness_tier": res.get("fitness_tier", "gentle"),
                 "exercise": res["exercise"],
                 "disclaimer_en": DISCLAIMER_EN,
                 "disclaimer_hi": DISCLAIMER_HI,
@@ -5756,13 +5946,14 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             _write_audit(conn, user, "plan_ai_suggest", target_type="member", target_id=str(mid), metadata={"plan_type": plan_type})
             conn.commit()
             conn.close()
-            res = _suggest_plan_for_member(profile, state, plan_type=plan_type, goal_note=goal_note)
+            res = _suggest_plan_for_member(profile, state, plan_type=plan_type, goal_note=goal_note, intensity_level=str(data.get("intensity_level") or "auto"))
             self._send_json({
                 "ok": True,
                 "plan_type": plan_type,
                 "source": res["source"],
                 "model_used": res["model_used"],
                 "ai_error": res.get("ai_error", ""),
+                "fitness_tier": res.get("fitness_tier", "gentle"),
                 "suggestion": res["suggestion"],
                 "disclaimer_en": DISCLAIMER_EN,
                 "disclaimer_hi": DISCLAIMER_HI,
@@ -6217,7 +6408,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.15.1-ai-resilient (Multi-Model AI Failover) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.16.0-age-fitness-ai (Age & Fitness Aware AI) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 
