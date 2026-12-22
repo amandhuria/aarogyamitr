@@ -81,8 +81,12 @@
           <div class="card stack-sm" id="adm-readiness-card">
             <div class="row-between wrap">
               <h2 class="card-title">Launch readiness</h2>
-              <button class="btn btn-secondary" onclick="admBackupNow()" type="button">Run DB backup</button>
+              <div class="row-gap wrap">
+                <button class="btn btn-primary" onclick="admRunSmokeTest()" type="button">Run live smoke test</button>
+                <button class="btn btn-secondary" onclick="admBackupNow()" type="button">Run DB backup</button>
+              </div>
             </div>
+            <div id="adm-smoke-result" class="list-group" style="display:none;"></div>
             <div id="adm-readiness-list" class="list-group"></div>
           </div>
           <div class="card admin-table-wrap">
@@ -100,6 +104,15 @@
         <section id="adm-tab-flags" class="cg-pane">
           <h1 class="page-title">Feature flags</h1>
           <p class="muted-txt">Unfinished modules stay hidden from customers until enabled here. Changes are audit-logged.</p>
+          <div class="card stack-sm">
+            <h2 class="card-title">Quick rollout presets</h2>
+            <div class="row-gap wrap">
+              <button class="btn btn-secondary" onclick="admApplyFlagPreset('pilot_site')" type="button">1. Pilot site</button>
+              <button class="btn btn-secondary" onclick="admApplyFlagPreset('paid_core')" type="button">2. Paid core</button>
+              <button class="btn btn-primary" onclick="admApplyFlagPreset('full_platform')" type="button">3. Full platform</button>
+              <button class="btn btn-danger" onclick="admApplyFlagPreset('all_off')" type="button">Turn all off</button>
+            </div>
+          </div>
           <div id="adm-flags-list" class="card list-group"></div>
         </section>
 
@@ -119,6 +132,27 @@
             </table>
           </div>
           <div id="adm-phi-result" class="consent-box" style="display:none;"></div>
+          <div class="card stack-sm">
+            <h2 class="card-title">Staff accounts and Care Partner assignments</h2>
+            <div id="adm-staff-list" class="list-group"></div>
+            <form class="stack-sm" onsubmit="admCreateStaff(event)" style="margin-top:0.5rem;">
+              <div class="grid-2">
+                <div class="field"><label for="adm-st-name">Full name</label><input id="adm-st-name" class="input" required placeholder="Dr. Kavita Rao"></div>
+                <div class="field"><label for="adm-st-email">Email</label><input id="adm-st-email" class="input" type="email" required placeholder="staff@amanishe.in"></div>
+                <div class="field"><label for="adm-st-role">Role</label><select id="adm-st-role" class="input"><option value="care_partner">Care Partner</option><option value="clinical_reviewer">Clinical Reviewer</option><option value="partner_admin">Partner Admin</option></select></div>
+                <div class="field"><label for="adm-st-pass">Temp password (8+ chars)</label><input id="adm-st-pass" class="input" type="password" minlength="8" required></div>
+              </div>
+              <button class="btn btn-primary" type="submit">Create staff account</button>
+            </form>
+            <div id="adm-assign-list" class="list-group" style="margin-top:0.5rem;"></div>
+            <form class="inline-form" onsubmit="admAssignCp(event)">
+              <label for="adm-as-fam" class="sr-only">Family ID</label>
+              <input id="adm-as-fam" class="input" type="number" placeholder="Family ID" required style="max-width:130px;">
+              <label for="adm-as-cp" class="sr-only">Care Partner user ID</label>
+              <input id="adm-as-cp" class="input" type="number" placeholder="Care Partner ID" required style="max-width:160px;">
+              <button class="btn btn-secondary" type="submit">Assign Care Partner</button>
+            </form>
+          </div>
         </section>
 
         <section id="adm-tab-clinical" class="cg-pane">

@@ -211,6 +211,24 @@ async function loadAdminOverview() {
       }
     } catch (_) {}
 
+    // Staff accounts & Care Partner assignments
+    try {
+      const sf = await admFetch("/api/admin/staff");
+      const sBox = document.getElementById("adm-staff-list");
+      if (sBox) {
+        sBox.innerHTML = (sf.staff || []).map((u) => `
+          <div class="list-row">
+            <div><strong>${esc(u.full_name)} (#${u.id})</strong><div class="meta-txt">${esc(u.email)}${u.is_demo ? " · Demo" : ""}</div></div>
+            <span class="badge badge-neem">${esc(u.role)}</span>
+          </div>`).join("") || `<p class="muted-txt">No staff accounts yet.</p>`;
+      }
+      const aBox = document.getElementById("adm-assign-list");
+      if (aBox) {
+        aBox.innerHTML = (sf.assignments || []).map((a) => `
+          <div class="list-row"><span>${esc(a.family_name)} (#${a.family_id}) &rarr; <strong>${esc(a.care_partner_name)}</strong></span><span class="badge ${a.status === "active" ? "badge-good" : "badge-neutral"}">${esc(a.status)}</span></div>`).join("");
+      }
+    } catch (_) {}
+
     // Spec 2 Phase F Partners, Directory & Unit Economics
     try {
       const prt = await admFetch("/api/admin/partners");
@@ -418,6 +436,69 @@ async function admBackupNow() {
   try {
     const res = await admFetch("/api/admin/backup-now", { method: "POST" });
     admToast(res.ok ? `Backup created: ${res.filename}` : "Backup skipped");
+    loadAdminOverview();
+  } catch (err) { admToast(err.message); }
+}
+
+async function admRunSmokeTest() {
+  const box = document.getElementById("adm-smoke-result");
+  if (box) { box.style.display = "block"; box.innerHTML = `<div class="list-row"><span>Running live checks against Gemini 2.5, Stripe, and Meta WhatsApp...</span></div>`; }
+  try {
+    const res = await admFetch("/api/admin/smoke-test", { method: "POST" });
+    const rows = Object.entries(res.results || {}).map(([k, v]) => `
+      <div class="list-row">
+        <div><strong>${esc(k)}</strong><div class="meta-txt">${esc(v.detail || "")}</div></div>
+        <span class="badge ${v.ok ? "badge-good" : "badge-urgent"}">${v.ok ? "PASS" : "FAIL"}</span>
+      </div>`).join("");
+    if (box) box.innerHTML = rows;
+    admToast("Live smoke test complete");
+  } catch (err) {
+    if (box) box.innerHTML = `<div class="urgent-box">${esc(err.message)}</div>`;
+  }
+}
+
+async function admApplyFlagPreset(preset) {
+  try {
+    const res = await admFetch("/api/admin/flags/preset", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset }),
+    });
+    admToast(`Applied preset: ${res.preset} (${res.enabled.length} ON)`);
+    loadAdminOverview();
+  } catch (err) { admToast(err.message); }
+}
+
+async function admCreateStaff(e) {
+  e.preventDefault();
+  try {
+    const res = await admFetch("/api/admin/staff", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        full_name: document.getElementById("adm-st-name").value.trim(),
+        email: document.getElementById("adm-st-email").value.trim(),
+        role: document.getElementById("adm-st-role").value,
+        password: document.getElementById("adm-st-pass").value,
+      }),
+    });
+    document.getElementById("adm-st-name").value = "";
+    document.getElementById("adm-st-email").value = "";
+    document.getElementById("adm-st-pass").value = "";
+    admToast(`Created ${res.role} account (#${res.id})`);
+    loadAdminOverview();
+  } catch (err) { admToast(err.message); }
+}
+
+async function admAssignCp(e) {
+  e.preventDefault();
+  try {
+    await admFetch("/api/admin/assignments", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        family_id: +document.getElementById("adm-as-fam").value,
+        care_partner_user_id: +document.getElementById("adm-as-cp").value,
+      }),
+    });
+    admToast("Care Partner assigned");
     loadAdminOverview();
   } catch (err) { admToast(err.message); }
 }
