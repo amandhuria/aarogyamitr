@@ -1132,6 +1132,286 @@ EXERCISES_DATABASE = [
         "precautions_hi": "संतुलन हेतु हमेशा दोनों हाथों से कुर्सी पकड़े रहें।",
         "timer_seconds": 60,
     },
+    {
+        "id": "ankle_pumps_circles",
+        "name_en": "Seated Ankle Pumps & Circles",
+        "name_hi": "कुर्सी पर टखने घुमाना व पंप",
+        "category_en": "Circulation & Swelling Relief",
+        "category_hi": "रक्त संचार व सूजन राहत",
+        "primary_ailments": ["hypertension", "diabetes", "joint_pain", "sedentary"],
+        "workout_type": "recovery",
+        "target_muscles_en": "Ankles, Shins & Calves",
+        "target_muscles_hi": "टखने व पिंडलियां",
+        "strain_points": 4.0,
+        "calories_burned": 18,
+        "difficulty_en": "Very Gentle",
+        "difficulty_hi": "बेहद आसान",
+        "duration_en": "12 pumps + 8 circles each foot",
+        "duration_hi": "प्रत्येक पैर 12 पंप व 8 गोले",
+        "image_file": "/exercises/calf_raise.png",
+        "description_en": "Boosts lower-leg blood flow and eases ankle stiffness from long sitting.",
+        "description_hi": "लंबे समय तक बैठने से हुई टखनों की जकड़न और सूजन कम करने में सहायक।",
+        "steps_en": [
+            "Sit tall on a sturdy chair with one leg gently lifted a few inches.",
+            "Point your toes slowly away, then pull them gently back toward you.",
+            "Do 12 slow pumps, then draw 8 small circles each way with the ankle.",
+            "Repeat smoothly with the other foot.",
+        ],
+        "steps_hi": [
+            "मजबूत कुर्सी पर सीधे बैठें और एक पैर हल्का ऊपर उठाएं।",
+            "पंजे को धीरे-धीरे आगे की ओर करें और फिर अपनी ओर खींचें।",
+            "12 बार पंप करें, फिर टखने से 8 छोटे गोले दोनों दिशाओं में बनाएं।",
+            "यही अभ्यास दूसरे पैर से दोहराएं।",
+        ],
+        "precautions_en": "Move slowly within a comfortable range; stop if cramping occurs.",
+        "precautions_hi": "आरामदायक दायरे में धीरे-धीरे करें; ऐंठन होने पर रुक जाएं।",
+        "timer_seconds": 60,
+    },
+    {
+        "id": "seated_shoulder_rolls",
+        "name_en": "Gentle Shoulder Rolls & Neck Release",
+        "name_hi": "हल्के कंधे घुमाना व गर्दन आराम",
+        "category_en": "Posture & Upper Back",
+        "category_hi": "कंधे व ऊपरी पीठ आराम",
+        "primary_ailments": ["joint_pain", "thyroid", "sedentary", "hypertension"],
+        "workout_type": "recovery",
+        "target_muscles_en": "Shoulders, Upper Back & Neck",
+        "target_muscles_hi": "कंधे, ऊपरी पीठ व गर्दन",
+        "strain_points": 5.0,
+        "calories_burned": 20,
+        "difficulty_en": "Very Gentle",
+        "difficulty_hi": "सुरक्षित व आसान",
+        "duration_en": "10 rolls each direction (90s)",
+        "duration_hi": "दोनों दिशाओं में 10 बार (90 सेकंड)",
+        "image_file": "/exercises/chair_yoga.png",
+        "description_en": "Releases tension in shoulders and upper neck while improving posture.",
+        "description_hi": "कंधों व गर्दन के तनाव को कम करता है और बैठने की मुद्रा सुधारता है।",
+        "steps_en": [
+            "Sit comfortably with arms relaxed by your sides or hands on thighs.",
+            "Inhale and lift both shoulders gently up toward your ears.",
+            "Exhale and roll them slowly backward and down.",
+            "Repeat 10 times backward, then 10 gentle rolls forward.",
+        ],
+        "steps_hi": [
+            "आराम से बैठें और दोनों हाथ जांघों पर या शरीर के पास ढीले रखें।",
+            "सांस लेते हुए दोनों कंधों को धीरे से कानों की ओर उठाएं।",
+            "सांस छोड़ते हुए उन्हें पीछे और नीचे की ओर घुमाएं।",
+            "10 बार पीछे और फिर 10 बार आगे की ओर हल्के से घुमाएं।",
+        ],
+        "precautions_en": "Do not force the neck backward or hold your breath.",
+        "precautions_hi": "गर्दन को जबरदस्ती पीछे न मोड़ें और सांस न रोकें।",
+        "timer_seconds": 90,
+    },
+    {
+        "id": "chair_sit_to_stand",
+        "name_en": "Supported Chair Sit-to-Stand",
+        "name_hi": "सहारे से कुर्सी से उठना-बैठना",
+        "category_en": "Leg Strength & Independence",
+        "category_hi": "पैरों की मजबूती व संतुलन",
+        "primary_ailments": ["osteoporosis", "diabetes", "sedentary", "joint_pain"],
+        "workout_type": "strength",
+        "target_muscles_en": "Thighs, Glutes & Core",
+        "target_muscles_hi": "जांघ, कूल्हे व कोर",
+        "strain_points": 14.0,
+        "calories_burned": 48,
+        "difficulty_en": "Mild Strength",
+        "difficulty_hi": "हल्का शक्ति व्यायाम",
+        "duration_en": "6 to 8 slow reps, 2 sets",
+        "duration_hi": "6 से 8 धीमे दोहराव, 2 सेट",
+        "image_file": "/exercises/knee_strengthen.png",
+        "description_en": "Builds everyday strength for standing up safely from chairs and beds.",
+        "description_hi": "कुर्सी या बिस्तर से सुरक्षित उठने के लिए दैनिक मजबूती बढ़ाता है।",
+        "steps_en": [
+            "Use a sturdy armchair placed firmly against a wall.",
+            "Place feet hip-width apart and lean slightly forward.",
+            "Use armrests lightly if needed and stand up smoothly while exhaling.",
+            "Pause for 2 seconds, then sit back down slowly with control.",
+        ],
+        "steps_hi": [
+            "दीवार के सहारे टिकी मजबूत हत्थे वाली कुर्सी का उपयोग करें।",
+            "दोनों पैर कंधे की चौड़ाई पर रखें और थोड़ा आगे झुकें।",
+            "जरूरत हो तो हत्थों का सहारा लेकर सांस छोड़ते हुए धीरे उठें।",
+            "2 सेकंड रुकें और फिर नियंत्रण के साथ धीरे-धीरे बैठ जाएं।",
+        ],
+        "precautions_en": "Keep chair steady against a wall. Stop if dizzy or knees ache sharply.",
+        "precautions_hi": "कुर्सी दीवार के सहारे स्थिर रखें। चक्कर या तेज दर्द होने पर रुकें।",
+        "timer_seconds": 90,
+    },
+    {
+        "id": "deep_belly_breathing",
+        "name_en": "Slow Belly Breathing (Bhramari Calm)",
+        "name_hi": "गहरी उदर श्वास व भ्रामरी शांति",
+        "category_en": "Blood Pressure & Stress",
+        "category_hi": "रक्तचाप व तनाव शांति",
+        "primary_ailments": ["hypertension", "heart", "acidity", "thyroid"],
+        "workout_type": "recovery",
+        "target_muscles_en": "Diaphragm & Relaxation Response",
+        "target_muscles_hi": "डायाफ्राम व शांति तंत्र",
+        "strain_points": 3.0,
+        "calories_burned": 15,
+        "difficulty_en": "Easy & Calming",
+        "difficulty_hi": "सरल व शांतकारी",
+        "duration_en": "4 minutes",
+        "duration_hi": "4 मिनट",
+        "image_file": "/exercises/pranayama.png",
+        "description_en": "Slow nasal breathing with gentle humming settles heart rate and evening stress.",
+        "description_hi": "धीमी नासिका श्वास और हल्की गुंजन दिल की धड़कन व शाम का तनाव शांत करती है।",
+        "steps_en": [
+            "Rest one palm lightly on your belly and sit comfortably upright.",
+            "Inhale gently through your nose for 4 counts, feeling the belly rise.",
+            "Exhale slowly for 6 counts with a soft humming sound if comfortable.",
+            "Continue calmly for 4 minutes with relaxed jaw and shoulders.",
+        ],
+        "steps_hi": [
+            "एक हाथ हल्के से पेट पर रखें और सीधी पीठ के साथ आराम से बैठें।",
+            "नाक से 4 गिनती तक धीरे सांस लें और पेट को हल्का फूलने दें।",
+            "6 गिनती तक धीरे सांस छोड़ें (आरामदायक लगे तो हल्की भ्रामरी गुंजन करें)।",
+            "जबड़े व कंधे ढीले रखकर 4 मिनट शांत भाव से करें।",
+        ],
+        "precautions_en": "Never force breath retention; breathe naturally if lightheaded.",
+        "precautions_hi": "सांस जबरदस्ती न रोकें; हल्कापन या चक्कर लगने पर सामान्य सांस लें।",
+        "timer_seconds": 240,
+    },
+    {
+        "id": "seated_arm_raises",
+        "name_en": "Light Overhead Arm Raises",
+        "name_hi": "बैठकर हल्के हाथ ऊपर उठाना",
+        "category_en": "Arms & Shoulder Mobility",
+        "category_hi": "हाथ व कंधों की मजबूती",
+        "primary_ailments": ["osteoporosis", "sedentary", "diabetes", "thyroid"],
+        "workout_type": "strength",
+        "target_muscles_en": "Shoulders, Upper Arms & Chest",
+        "target_muscles_hi": "कंधे, भुजाएं व ऊपरी सीना",
+        "strain_points": 8.0,
+        "calories_burned": 28,
+        "difficulty_en": "Gentle Strength",
+        "difficulty_hi": "हल्की मजबूती",
+        "duration_en": "10 slow reps, 2 sets",
+        "duration_hi": "10 धीमे दोहराव, 2 सेट",
+        "image_file": "/exercises/wall_pushup.png",
+        "description_en": "Maintains shoulder reach for dressing, bathing, and daily household tasks.",
+        "description_hi": "कंधों का लचीलापन बनाए रखता है जिससे दैनिक कार्य आसानी से हों।",
+        "steps_en": [
+            "Sit tall with feet flat; use empty hands or very light water bottles.",
+            "Inhale and raise both arms slowly forward to shoulder height or comfortable overhead.",
+            "Hold for 2 seconds without shrugging your shoulders.",
+            "Exhale and lower both arms smoothly back down.",
+        ],
+        "steps_hi": [
+            "सीधे बैठें; खाली हाथ या बहुत हल्की पानी की बोतल लें।",
+            "सांस लेते हुए दोनों हाथ कंधे की ऊंचाई या आरामदायक सीमा तक ऊपर उठाएं।",
+            "कंधे उचकाए बिना 2 सेकंड रुकें।",
+            "सांस छोड़ते हुए हाथ धीरे-धीरे नीचे लाएं।",
+        ],
+        "precautions_en": "Only lift as high as comfortable; avoid weights if shoulders are sore.",
+        "precautions_hi": "आरामदायक ऊंचाई तक ही उठाएं; कंधे में दर्द हो तो वजन न लें।",
+        "timer_seconds": 60,
+    },
+    {
+        "id": "standing_heel_toe_walk",
+        "name_en": "Supported Heel-to-Toe Balance Walk",
+        "name_hi": "दीवार सहारे संतुलन चाल",
+        "category_en": "Balance & Fall Prevention",
+        "category_hi": "संतुलन व गिरने से बचाव",
+        "primary_ailments": ["osteoporosis", "sedentary", "joint_pain", "diabetes"],
+        "workout_type": "cardio",
+        "target_muscles_en": "Stabilizers, Calves & Ankles",
+        "target_muscles_hi": "संतुलन मांसपेशियां व पैर",
+        "strain_points": 11.0,
+        "calories_burned": 38,
+        "difficulty_en": "Steady Balance",
+        "difficulty_hi": "हल्का संतुलन अभ्यास",
+        "duration_en": "2 minutes near wall/counter",
+        "duration_hi": "दीवार के पास 2 मिनट",
+        "image_file": "/exercises/brisk_walk.png",
+        "description_en": "Improves walking steadiness and foot placement when done beside a wall or kitchen counter.",
+        "description_hi": "दीवार या रसोई काउंटर के सहारे करने पर चाल का संतुलन बेहतर होता है।",
+        "steps_en": [
+            "Stand beside a steady wall or kitchen counter with one hand lightly touching it.",
+            "Look forward, not straight down, and place one foot slightly ahead of the other.",
+            "Take 8 to 10 very slow, controlled steps forward.",
+            "Turn carefully with both hands steady and walk back.",
+        ],
+        "steps_hi": [
+            "स्थिर दीवार या काउंटर के बगल में खड़े हों और एक हाथ हल्का टिकाए रखें।",
+            "सामने देखते हुए एक पैर को दूसरे के थोड़ा आगे धीरे रखें।",
+            "8 से 10 बहुत धीमे और सधे हुए कदम चलें।",
+            "सावधानी से मुड़ें और वापस चलें।",
+        ],
+        "precautions_en": "Always stay beside a sturdy support; wear non-slip flat footwear.",
+        "precautions_hi": "हमेशा मजबूत सहारे के पास रहें और फिसलन-रहित जूते पहनें।",
+        "timer_seconds": 120,
+    },
+    {
+        "id": "wrist_finger_mobility",
+        "name_en": "Gentle Wrist & Finger Stretches",
+        "name_hi": "कलाई व उंगलियों का हल्का व्यायाम",
+        "category_en": "Arthritis & Hand Ease",
+        "category_hi": "गठिया व हाथों की सुविधा",
+        "primary_ailments": ["joint_pain", "sedentary", "diabetes"],
+        "workout_type": "recovery",
+        "target_muscles_en": "Hands, Fingers & Wrists",
+        "target_muscles_hi": "हाथ, उंगलियां व कलाइयां",
+        "strain_points": 3.0,
+        "calories_burned": 12,
+        "difficulty_en": "Very Gentle",
+        "difficulty_hi": "बेहद आसान",
+        "duration_en": "10 gentle opens + wrist turns",
+        "duration_hi": "10 बार मुट्ठी खोलना व कलाई घुमाना",
+        "image_file": "/exercises/chair_yoga.png",
+        "description_en": "Eases morning finger stiffness and supports comfortable grip.",
+        "description_hi": "सुबह उंगलियों की जकड़न कम करता है और पकड़ को मजबूत बनाता है।",
+        "steps_en": [
+            "Sit comfortably and rest elbows loosely near your waist.",
+            "Spread all fingers wide gently, hold 2 seconds, then make a soft fist.",
+            "Repeat 10 times smoothly without squeezing tightly.",
+            "Finish with 6 slow wrist circles in each direction.",
+        ],
+        "steps_hi": [
+            "आराम से बैठें और कोहनियों को शरीर के पास ढीला रखें।",
+            "उंगलियों को धीरे पूरा खोलें, 2 सेकंड रुकें और हल्की मुट्ठी बनाएं।",
+            "जोर से दबाए बिना 10 बार दोहराएं।",
+            "अंत में दोनों कलाइयों को धीरे-धीरे 6 बार दोनों दिशाओं में घुमाएं।",
+        ],
+        "precautions_en": "Keep movements soft if joints are swollen or warm.",
+        "precautions_hi": "जोड़ों में सूजन होने पर अभ्यास बिल्कुल हल्का रखें।",
+        "timer_seconds": 60,
+    },
+    {
+        "id": "seated_marching",
+        "name_en": "Seated Marching in Place",
+        "name_hi": "कुर्सी पर बैठे-बैठे हल्का मार्च",
+        "category_en": "Cardio & Warm-Up",
+        "category_hi": "हल्का कार्डियो व गर्माहट",
+        "primary_ailments": ["diabetes", "hypertension", "heart", "weight", "sedentary"],
+        "workout_type": "cardio",
+        "target_muscles_en": "Hip Flexors, Legs & Heart",
+        "target_muscles_hi": "कमर, पैर व हृदय",
+        "strain_points": 12.0,
+        "calories_burned": 45,
+        "difficulty_en": "Light Cardio",
+        "difficulty_hi": "हल्का गतिशील व्यायाम",
+        "duration_en": "2 minutes comfortable pace",
+        "duration_hi": "आरामदायक गति से 2 मिनट",
+        "image_file": "/exercises/knee_strengthen.png",
+        "description_en": "Safe indoor walking alternative for hot, rainy, or polluted days.",
+        "description_hi": "गर्मी, बारिश या प्रदूषण वाले दिनों में घर के अंदर सैर का सुरक्षित विकल्प।",
+        "steps_en": [
+            "Sit tall toward the front half of a sturdy chair with hands holding the seat sides.",
+            "Lift your right knee gently a few inches, then set the foot down softly.",
+            "Alternate with the left knee in a steady, talkable rhythm.",
+            "Breathe normally and keep your back upright throughout.",
+        ],
+        "steps_hi": [
+            "मजबूत कुर्सी पर सीधे बैठें और हाथों से सीट के किनारे पकड़ें।",
+            "दाएं घुटने को धीरे थोड़ा ऊपर उठाएं और वापस आराम से रखें।",
+            "अब बाएं पैर से यही दोहराते हुए लयबद्ध मार्च करें।",
+            "पूरी क्रिया के दौरान सामान्य सांस लें और पीठ सीधी रखें।",
+        ],
+        "precautions_en": "Keep pace gentle; pause if short of breath or uncomfortable.",
+        "precautions_hi": "गति हल्की रखें; सांस फूलने या असुविधा पर तुरंत रुकें।",
+        "timer_seconds": 120,
+    },
 ]
 
 MEAL_PLAN_TEMPLATES = [
@@ -1562,6 +1842,7 @@ def init_db():
         "ALTER TABLE family_members ADD COLUMN is_demo INTEGER DEFAULT 0",
         "ALTER TABLE member_vitals_logs ADD COLUMN data_source TEXT DEFAULT 'manual'",
         "ALTER TABLE member_meal_logs ADD COLUMN data_source TEXT DEFAULT 'manual'",
+        "ALTER TABLE assigned_fitness_plans ADD COLUMN custom_exercises_json TEXT DEFAULT '[]'",
     ]
     for sql in migrations:
         try:
@@ -2535,6 +2816,268 @@ def _evaluate_urgent_vitals(cur, member_id, bp_sys, bp_dia, fbs, ppbs, spo2):
     return found
 
 
+def _sanitize_custom_exercises(raw_list):
+    """Validate and normalize caregiver/AI custom exercises with safety filtering."""
+    if not isinstance(raw_list, list):
+        return []
+    out = []
+    seen = set()
+    img_map = {
+        "recovery": "/exercises/chair_yoga.png",
+        "cardio": "/exercises/brisk_walk.png",
+        "strength": "/exercises/knee_strengthen.png",
+    }
+    for item in raw_list[:12]:
+        if not isinstance(item, dict):
+            continue
+        name_en = _apply_medical_safety_text(str(item.get("name_en") or item.get("name") or "").strip()[:90], "en")
+        name_hi = _apply_medical_safety_text(str(item.get("name_hi") or name_en).strip()[:90], "hi")
+        if not name_en:
+            continue
+        raw_id = str(item.get("id") or "").strip()
+        if not raw_id or not re.match(r"^[a-zA-Z0-9_-]{4,48}$", raw_id) or any(e["id"] == raw_id for e in EXERCISES_DATABASE):
+            raw_id = f"custom_{secrets.token_hex(4)}"
+        if raw_id in seen:
+            raw_id = f"custom_{secrets.token_hex(4)}"
+        seen.add(raw_id)
+        wtype = str(item.get("workout_type") or "recovery").strip().lower()
+        if wtype not in ("recovery", "strength", "cardio"):
+            wtype = "recovery"
+        try:
+            tsec = max(15, min(3600, int(item.get("timer_seconds") or 60)))
+        except Exception:
+            tsec = 60
+        dur_en = str(item.get("duration_en") or item.get("duration") or f"{max(1, round(tsec / 60))} min").strip()[:60]
+        dur_hi = str(item.get("duration_hi") or dur_en).strip()[:60]
+        steps_en = item.get("steps_en") or item.get("steps") or []
+        if isinstance(steps_en, str):
+            steps_en = [s.strip() for s in steps_en.splitlines() if s.strip()]
+        steps_en = [_apply_medical_safety_text(str(s).strip()[:180], "en") for s in steps_en if str(s).strip()][:6]
+        if not steps_en:
+            steps_en = ["Move gently with steady support and breathe naturally."]
+        steps_hi = item.get("steps_hi") or steps_en
+        if isinstance(steps_hi, str):
+            steps_hi = [s.strip() for s in steps_hi.splitlines() if s.strip()]
+        steps_hi = [_apply_medical_safety_text(str(s).strip()[:180], "hi") for s in steps_hi if str(s).strip()][:6]
+        prec_en = _apply_medical_safety_text(str(item.get("precautions_en") or item.get("precautions") or "Stop immediately if you feel pain or dizziness.").strip()[:180], "en")
+        prec_hi = _apply_medical_safety_text(str(item.get("precautions_hi") or "दर्द या चक्कर महसूस होने पर तुरंत रुक जाएं।").strip()[:180], "hi")
+        img = str(item.get("image_file") or img_map[wtype]).strip()
+        if not img.startswith("/exercises/"):
+            img = img_map[wtype]
+        out.append({
+            "id": raw_id,
+            "name_en": name_en,
+            "name_hi": name_hi,
+            "category_en": str(item.get("category_en") or "Custom Care Routine").strip()[:60],
+            "category_hi": str(item.get("category_hi") or "कस्टम अभ्यास").strip()[:60],
+            "primary_ailments": [],
+            "workout_type": wtype,
+            "target_muscles_en": str(item.get("target_muscles_en") or "Gentle Full Body").strip()[:60],
+            "target_muscles_hi": str(item.get("target_muscles_hi") or "कोमल व्यायाम").strip()[:60],
+            "strain_points": 5.0 if wtype == "recovery" else (10.0 if wtype == "strength" else 13.0),
+            "calories_burned": 20 if wtype == "recovery" else (35 if wtype == "strength" else 48),
+            "difficulty_en": "Gentle" if wtype != "cardio" else "Moderate",
+            "difficulty_hi": "सरल" if wtype != "cardio" else "मध्यम",
+            "duration_en": dur_en,
+            "duration_hi": dur_hi,
+            "image_file": img,
+            "description_en": _apply_medical_safety_text(str(item.get("description_en") or "Added by family caregiver.").strip()[:180], "en"),
+            "description_hi": _apply_medical_safety_text(str(item.get("description_hi") or "परिवार द्वारा जोड़ा गया व्यायाम।").strip()[:180], "hi"),
+            "steps_en": steps_en,
+            "steps_hi": steps_hi,
+            "precautions_en": prec_en,
+            "precautions_hi": prec_hi,
+            "timer_seconds": tsec,
+            "is_custom": True,
+        })
+    return out
+
+
+def _sanitize_meal_slots(raw_slots, fallback_slots):
+    """Validate and normalize editable meal slots while preserving fallback nutrition defaults."""
+    if not isinstance(raw_slots, dict):
+        return dict(fallback_slots)
+    default_times = {"breakfast": "08:30", "lunch": "13:00", "snack": "17:00", "dinner": "19:30"}
+    out = {}
+    for sk in ("breakfast", "lunch", "snack", "dinner"):
+        s = raw_slots.get(sk)
+        if not isinstance(s, dict):
+            continue
+        fb = (fallback_slots or {}).get(sk) or {}
+        name_en = _apply_medical_safety_text(str(s.get("name_en") or s.get("name") or fb.get("name_en") or "").strip()[:120], "en")
+        if not name_en:
+            continue
+        name_hi = _apply_medical_safety_text(str(s.get("name_hi") or fb.get("name_hi") or name_en).strip()[:120], "hi")
+        time_str = str(s.get("time") or fb.get("time") or default_times[sk]).strip()[:10]
+        def _num(k, default_val):
+            try:
+                v = float(s.get(k)) if s.get(k) is not None and s.get(k) != "" else float(fb.get(k, default_val))
+                return round(max(0.0, min(5000.0, v)), 1)
+            except Exception:
+                return round(float(fb.get(k, default_val)), 1)
+        img = str(s.get("image") or fb.get("image") or "/sample_foods/thali.jpg").strip()
+        if not (img.startswith("/sample_foods/") or img.startswith("/")):
+            img = "/sample_foods/thali.jpg"
+        out[sk] = {
+            "preset_id": s.get("preset_id") or fb.get("preset_id"),
+            "time": time_str,
+            "name_en": name_en,
+            "name_hi": name_hi,
+            "cal": int(round(_num("cal", 280))),
+            "p": _num("p", 10),
+            "c": _num("c", 38),
+            "f": _num("f", 8),
+            "fib": _num("fib", 5),
+            "ca": _num("ca", 150),
+            "na": _num("na", 320),
+            "k": _num("k", 360),
+            "image": img,
+        }
+    return out if out else dict(fallback_slots)
+
+
+def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note=""):
+    """Generate AI-suggested fitness or meal plan with strict safety rules and deterministic fallback."""
+    plan_type = "meal" if str(plan_type).strip().lower() == "meal" else "fitness"
+    goal_clean = str(goal_note or "").strip()[:240]
+    ailments = profile.get("ailments") or []
+    recovery_zone = ((state.get("systems") or {}).get("recovery") or {}).get("zone") or "green"
+    lv = ((state.get("vitals") or {}).get("latest") or {})
+    slp = ((state.get("systems") or {}).get("sleep") or {}).get("hours")
+    jp = ((state.get("journal") or {}).get("joint_pain_level"))
+
+    gemini_key = _get_gemini_key()
+    if gemini_key:
+        try:
+            safety_rule = (
+                "STRICT SAFETY RULES: NEVER diagnose medical conditions, NEVER prescribe, suggest, or adjust any medications or doses "
+                "(such as insulin, metformin, or BP tablets). Suggest ONLY gentle senior-safe wellness activities or balanced home-style Indian foods, "
+                "and remind the family to confirm with the parent's doctor/physiotherapist/dietitian."
+            )
+            ctx = (
+                f"Parent profile: {profile.get('name')} ({profile.get('age')}yo {profile.get('sex')}), "
+                f"conditions/ailments: {', '.join(ailments) if ailments else 'general wellness'}, "
+                f"diet: {profile.get('dietary_preference')}, latest BP: {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, "
+                f"fasting sugar: {lv.get('blood_sugar_fasting')} mg/dL, sleep: {slp}h, joint pain: {jp}/5, "
+                f"recovery zone: {recovery_zone}. Caregiver goal note: {goal_clean or 'steady daily wellness'}."
+            )
+            if plan_type == "fitness":
+                catalog_lines = "\n".join(
+                    f"- {e['id']}: {e['name_en']} ({e['workout_type']}, {e['duration_en']}, helps: {', '.join(e['primary_ailments'])})"
+                    for e in EXERCISES_DATABASE
+                )
+                prompt = (
+                    f"You are an Indian senior wellness fitness planner. {safety_rule}\n{ctx}\n"
+                    f"Choose 3 to 5 suitable exercise IDs from this catalog:\n{catalog_lines}\n"
+                    "Optionally add 0 to 2 gentle custom seated/supported exercises in custom_exercises if the caregiver goal asks for something specific.\n"
+                    "Return ONLY valid JSON with keys: plan_name_en, plan_name_hi, rationale_en, rationale_hi, "
+                    "exercise_ids (array of catalog IDs), custom_exercises (array of {name_en, name_hi, workout_type ('recovery'|'strength'|'cardio'), duration_en, duration_hi, timer_seconds, steps_en, steps_hi, precautions_en, precautions_hi}), "
+                    "caregiver_note_en, caregiver_note_hi, safety_note_en, safety_note_hi. Keep English and Hindi strictly separate."
+                )
+            else:
+                prompt = (
+                    f"You are an Indian senior wellness meal planner. {safety_rule}\n{ctx}\n"
+                    "Build a practical, home-style Indian 1-day meal plan tailored to the parent's profile and goal.\n"
+                    "Return ONLY valid JSON with keys: plan_name_en, plan_name_hi, rationale_en, rationale_hi, "
+                    "slots ({breakfast, lunch, snack, dinner}, each with {time, name_en, name_hi, cal, p, c, f, fib, ca, na, k}), "
+                    "caregiver_note_en, caregiver_note_hi, safety_note_en, safety_note_hi. Keep English and Hindi strictly separate."
+                )
+            raw_txt, used_model = _call_gemini_generate([{"text": prompt}], prefer_lite=False, timeout=14)
+            raw_txt = raw_txt.replace("```json", "").replace("```", "").strip()
+            parsed = json.loads(raw_txt)
+            if plan_type == "fitness":
+                valid_ids = [eid for eid in (parsed.get("exercise_ids") or []) if any(e["id"] == eid for e in EXERCISES_DATABASE)]
+                custom_ex = _sanitize_custom_exercises(parsed.get("custom_exercises") or [])
+                all_ids = valid_ids + [c["id"] for c in custom_ex]
+                if len(all_ids) >= 2:
+                    return {
+                        "source": "gemini",
+                        "model_used": used_model,
+                        "suggestion": {
+                            "plan_id": "ai_suggested",
+                            "plan_name_en": _apply_medical_safety_text(str(parsed.get("plan_name_en") or "AI Senior Wellness Routine")[:90], "en"),
+                            "plan_name_hi": _apply_medical_safety_text(str(parsed.get("plan_name_hi") or "एआई वरिष्ठ स्वास्थ्य दिनचर्या")[:90], "hi"),
+                            "rationale_en": _apply_medical_safety_text(str(parsed.get("rationale_en") or "")[:360], "en"),
+                            "rationale_hi": _apply_medical_safety_text(str(parsed.get("rationale_hi") or "")[:360], "hi"),
+                            "exercise_ids": all_ids[:8],
+                            "custom_exercises": custom_ex,
+                            "caregiver_note_en": _apply_medical_safety_text(str(parsed.get("caregiver_note_en") or "")[:200], "en"),
+                            "caregiver_note_hi": _apply_medical_safety_text(str(parsed.get("caregiver_note_hi") or "")[:200], "hi"),
+                            "safety_note_en": _apply_medical_safety_text(str(parsed.get("safety_note_en") or "General wellness guidance — confirm with doctor or physiotherapist before starting.")[:220], "en"),
+                            "safety_note_hi": _apply_medical_safety_text(str(parsed.get("safety_note_hi") or "यह सामान्य स्वास्थ्य सुझाव है — शुरू करने से पहले डॉक्टर या फिजियोथेरेपिस्ट से पुष्टि करें।")[:220], "hi"),
+                        },
+                    }
+            else:
+                fb_tpl = MEAL_PLAN_TEMPLATES[0]["slots"]
+                slots = _sanitize_meal_slots(parsed.get("slots"), fb_tpl)
+                if len(slots) >= 2:
+                    return {
+                        "source": "gemini",
+                        "model_used": used_model,
+                        "suggestion": {
+                            "plan_id": "ai_suggested",
+                            "plan_name_en": _apply_medical_safety_text(str(parsed.get("plan_name_en") or "AI Home-Style Indian Meal Plan")[:90], "en"),
+                            "plan_name_hi": _apply_medical_safety_text(str(parsed.get("plan_name_hi") or "एआई घरेलू भारतीय आहार योजना")[:90], "hi"),
+                            "rationale_en": _apply_medical_safety_text(str(parsed.get("rationale_en") or "")[:360], "en"),
+                            "rationale_hi": _apply_medical_safety_text(str(parsed.get("rationale_hi") or "")[:360], "hi"),
+                            "slots": slots,
+                            "caregiver_note_en": _apply_medical_safety_text(str(parsed.get("caregiver_note_en") or "")[:200], "en"),
+                            "caregiver_note_hi": _apply_medical_safety_text(str(parsed.get("caregiver_note_hi") or "")[:200], "hi"),
+                            "safety_note_en": _apply_medical_safety_text(str(parsed.get("safety_note_en") or "General wellness guidance — confirm with doctor or dietitian before changing diet.")[:220], "en"),
+                            "safety_note_hi": _apply_medical_safety_text(str(parsed.get("safety_note_hi") or "यह सामान्य स्वास्थ्य सुझाव है — बदलाव से पहले डॉक्टर या आहार विशेषज्ञ से पुष्टि करें।")[:220], "hi"),
+                        },
+                    }
+        except Exception as exc:
+            print(f"AI plan suggestion fallback ({plan_type}): {exc}")
+
+    # Deterministic senior-safe fallback
+    if plan_type == "fitness":
+        ranked = rank_exercises(ailments, recovery_zone)
+        picked = [e["id"] for e in ranked[:4]]
+        cond_en = ", ".join(ailments) if ailments else "daily mobility"
+        return {
+            "source": "wellness_engine",
+            "model_used": "wellness_engine",
+            "suggestion": {
+                "plan_id": "ai_suggested",
+                "plan_name_en": f"Personalized Gentle Routine ({profile.get('name')})",
+                "plan_name_hi": f"अनुकूलित कोमल दिनचर्या ({profile.get('name')})",
+                "rationale_en": f"Selected 4 low-impact exercises matching {cond_en} and today's {recovery_zone} recovery status.",
+                "rationale_hi": f"{cond_en} और आज की स्थिति के अनुसार 4 सुरक्षित व हल्के व्यायाम चुने गए हैं।",
+                "exercise_ids": picked,
+                "custom_exercises": [],
+                "caregiver_note_en": goal_clean or "Take it gently and pause if anything feels uncomfortable.",
+                "caregiver_note_hi": goal_clean or "आराम से करें और किसी भी असुविधा पर रुक जाएं।",
+                "safety_note_en": "General wellness guidance — confirm with doctor or physiotherapist before starting.",
+                "safety_note_hi": "यह सामान्य स्वास्थ्य सुझाव है — शुरू करने से पहले डॉक्टर या फिजियोथेरेपिस्ट से पुष्टि करें।",
+            },
+        }
+    if "diabetes" in ailments:
+        tpl = MEAL_PLAN_TEMPLATES[0]
+    elif "hypertension" in ailments or "heart" in ailments:
+        tpl = MEAL_PLAN_TEMPLATES[1]
+    elif "joint_pain" in ailments or "osteoporosis" in ailments:
+        tpl = MEAL_PLAN_TEMPLATES[2]
+    else:
+        tpl = MEAL_PLAN_TEMPLATES[3]
+    return {
+        "source": "wellness_engine",
+        "model_used": "wellness_engine",
+        "suggestion": {
+            "plan_id": "ai_suggested",
+            "plan_name_en": tpl["name_en"],
+            "plan_name_hi": tpl["name_hi"],
+            "rationale_en": f"Matched to {tpl['focus_en'].lower()} based on parent profile.",
+            "rationale_hi": f"माता-पिता की प्रोफाइल के अनुसार {tpl['focus_hi']} चुना गया।",
+            "slots": dict(tpl["slots"]),
+            "caregiver_note_en": goal_clean or "Simple home-cooked meals with steady timing.",
+            "caregiver_note_hi": goal_clean or "समय पर सरल व घर का बना भोजन।",
+            "safety_note_en": "General wellness guidance — confirm with doctor or dietitian.",
+            "safety_note_hi": "यह सामान्य स्वास्थ्य सुझाव है — डॉक्टर या आहार विशेषज्ञ से पुष्टि करें।",
+        },
+    }
+
+
 def rank_exercises(user_ailments, recovery_zone="green", assigned_ids=None):
     assigned_set = set(assigned_ids or [])
     scored = []
@@ -2697,15 +3240,26 @@ def compute_member_state(conn, member_id):
             "caregiver_note_en": amp_row[5] or "", "caregiver_note_hi": amp_row[6] or "",
         }
 
-    cur.execute("SELECT plan_id, plan_name_en, plan_name_hi, assigned_by_name, exercise_ids_json, caregiver_note_en, caregiver_note_hi FROM assigned_fitness_plans WHERE member_id = ?", (member_id,))
+    cur.execute("SELECT plan_id, plan_name_en, plan_name_hi, assigned_by_name, exercise_ids_json, caregiver_note_en, caregiver_note_hi, COALESCE(custom_exercises_json, '[]') FROM assigned_fitness_plans WHERE member_id = ?", (member_id,))
     afp_row = cur.fetchone()
     completed_ex_ids = {w[2] for w in wrows if w[2]}
     assigned_fitness_plan = None
+    custom_exercises = []
     if afp_row:
         ex_ids = json.loads(afp_row[4]) if afp_row[4] else []
+        try:
+            custom_exercises = json.loads(afp_row[7]) if afp_row[7] else []
+            if not isinstance(custom_exercises, list):
+                custom_exercises = []
+        except Exception:
+            custom_exercises = []
+        combined_ex_map = {e["id"]: e for e in EXERCISES_DATABASE}
+        for ce in custom_exercises:
+            if isinstance(ce, dict) and ce.get("id"):
+                combined_ex_map[ce["id"]] = ce
         ex_items = []
         for eid in ex_ids:
-            eobj = next((e for e in EXERCISES_DATABASE if e["id"] == eid), None)
+            eobj = combined_ex_map.get(eid)
             if eobj:
                 ex_items.append({**eobj, "completed": eid in completed_ex_ids})
         done_ex = sum(1 for e in ex_items if e["completed"])
@@ -2713,6 +3267,7 @@ def compute_member_state(conn, member_id):
             "plan_id": afp_row[0], "plan_name_en": afp_row[1], "plan_name_hi": afp_row[2],
             "assigned_by_name": afp_row[3] or "Family",
             "exercise_ids": ex_ids, "exercises": ex_items,
+            "custom_exercises": custom_exercises,
             "completed_count": done_ex, "total_count": max(1, len(ex_items)),
             "adherence_pct": round((done_ex / max(1, len(ex_items))) * 100),
             "caregiver_note_en": afp_row[5] or "", "caregiver_note_hi": afp_row[6] or "",
@@ -2941,6 +3496,20 @@ def compute_member_state(conn, member_id):
 
     assigned_ex_ids = assigned_fitness_plan["exercise_ids"] if assigned_fitness_plan else []
     ranked_ex = rank_exercises(ailments, recovery_zone, assigned_ex_ids)
+    if custom_exercises:
+        existing_ids = {e["id"] for e in ranked_ex}
+        assigned_set = set(assigned_ex_ids)
+        custom_merged = []
+        for ce in custom_exercises:
+            if isinstance(ce, dict) and ce.get("id") and ce["id"] not in existing_ids:
+                custom_merged.append({
+                    **ce,
+                    "matched_ailments": [],
+                    "is_assigned": ce["id"] in assigned_set,
+                    "is_recommended": True,
+                    "is_custom": True,
+                })
+        ranked_ex = custom_merged + ranked_ex
     top_ex = ranked_ex[0]
 
     # Care Alerts & Persistent Urgent Alerts (configurable clinical thresholds)
@@ -3238,7 +3807,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/health":
             self._send_json({
                 "status": "ok",
-                "version": "3.13.1-smoke-fix",
+                "version": "3.14.0-plan-editor-ai",
                 "background_regulator": REGULATOR_ACTIVE,
                 "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
                 "gemini_model": _get_gemini_model(),
@@ -3372,7 +3941,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/plan-templates":
-            self._send_json({"meal_plans": MEAL_PLAN_TEMPLATES, "fitness_plans": FITNESS_PLAN_TEMPLATES, "exercises": EXERCISES_DATABASE, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
+            self._send_json({"meal_plans": MEAL_PLAN_TEMPLATES, "fitness_plans": FITNESS_PLAN_TEMPLATES, "exercises": EXERCISES_DATABASE, "food_presets": INDIAN_FOOD_PRESETS, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
             return
 
         # -------- AUTHENTICATED GET ROUTES --------
@@ -4515,6 +5084,48 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             self._send_json({"success": True, "deleted": True})
             return
 
+        # AI Plan Suggestion: POST /api/member/<id>/suggest-plan
+        if path.startswith("/api/member/") and path.endswith("/suggest-plan"):
+            try:
+                mid = int(path.split("/")[3])
+            except Exception:
+                conn.close()
+                self._send_json({"error": "Invalid member ID"}, 400)
+                return
+            ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=True)
+            if not ok:
+                conn.close()
+                self._send_json({"error": err_msg}, err_code)
+                return
+            u_ok, u_retry = _check_rate_limit(f"ai_user:{user['id']}", 20, 600)
+            f_ok, f_retry = _check_rate_limit(f"ai_fam:{user['family_id']}", 40, 600)
+            if not u_ok or not f_ok:
+                conn.close()
+                self._send_json({"error": f"AI limit reached. Try again in {max(u_retry, f_retry)}s."}, 429)
+                return
+            plan_type = "meal" if str(data.get("plan_type") or "fitness").lower() == "meal" else "fitness"
+            goal_note = str(data.get("goal_note") or "").strip()[:240]
+            profile = _fetch_member(cur, mid)
+            state = compute_member_state(conn, mid)
+            if not profile or not state:
+                conn.close()
+                self._send_json({"error": "Member not found"}, 404)
+                return
+            _write_audit(conn, user, "plan_ai_suggest", target_type="member", target_id=str(mid), metadata={"plan_type": plan_type})
+            conn.commit()
+            conn.close()
+            res = _suggest_plan_for_member(profile, state, plan_type=plan_type, goal_note=goal_note)
+            self._send_json({
+                "ok": True,
+                "plan_type": plan_type,
+                "source": res["source"],
+                "model_used": res["model_used"],
+                "suggestion": res["suggestion"],
+                "disclaimer_en": DISCLAIMER_EN,
+                "disclaimer_hi": DISCLAIMER_HI,
+            })
+            return
+
         # Assign Meal Plan: POST /api/member/<id>/meal-plan
         if path.startswith("/api/member/") and path.endswith("/meal-plan"):
             try:
@@ -4528,31 +5139,34 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json({"error": err_msg}, err_code)
                 return
-            plan_id = data.get("plan_id")
-            tpl = next((p for p in MEAL_PLAN_TEMPLATES if p["id"] == plan_id), MEAL_PLAN_TEMPLATES[0])
-            if tpl.get("is_medical_condition") and not data.get("clinician_confirmed"):
+            raw_pid = str(data.get("plan_id") or "").strip()
+            tpl_match = next((p for p in MEAL_PLAN_TEMPLATES if p["id"] == raw_pid), None)
+            plan_id = raw_pid if raw_pid in ("custom", "ai_suggested") else (tpl_match["id"] if tpl_match else MEAL_PLAN_TEMPLATES[0]["id"])
+            tpl = tpl_match or MEAL_PLAN_TEMPLATES[0]
+            requires_confirm = bool(tpl.get("is_medical_condition")) or plan_id in ("custom", "ai_suggested")
+            if requires_confirm and not data.get("clinician_confirmed"):
                 conn.close()
                 self._send_json({"error": "Please confirm you will check this plan with the parent's doctor or dietitian."}, 400)
                 return
-            slots = data.get("slots") or tpl["slots"]
-            note_en = data.get("caregiver_note_en") or ""
-            note_hi = data.get("caregiver_note_hi") or note_en
-            p_en = data.get("plan_name_en") or tpl["name_en"]
-            p_hi = data.get("plan_name_hi") or tpl["name_hi"]
+            slots = _sanitize_meal_slots(data.get("slots"), tpl["slots"])
+            note_en = _apply_medical_safety_text(str(data.get("caregiver_note_en") or "")[:240], "en")
+            note_hi = _apply_medical_safety_text(str(data.get("caregiver_note_hi") or note_en)[:240], "hi")
+            p_en = _apply_medical_safety_text(str(data.get("plan_name_en") or tpl["name_en"]).strip()[:100], "en")
+            p_hi = _apply_medical_safety_text(str(data.get("plan_name_hi") or (p_en if plan_id in ("custom", "ai_suggested") else tpl["name_hi"])).strip()[:100], "hi")
             cur.execute("""
                 INSERT OR REPLACE INTO assigned_meal_plans
                 (member_id, plan_id, plan_name_en, plan_name_hi, assigned_by_name, slots_json, caregiver_note_en, caregiver_note_hi, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            """, (mid, tpl["id"], p_en, p_hi, user["full_name"].split()[0], json.dumps(slots), note_en, note_hi))
+            """, (mid, plan_id, p_en, p_hi, user["full_name"].split()[0], json.dumps(slots), note_en, note_hi))
             cur.execute("""
                 INSERT INTO plan_assignment_logs (member_id, plan_type, plan_id, plan_name, assigned_by_user_id, assigned_by_name, clinician_confirmed, confirmed_at)
                 VALUES (?, 'meal', ?, ?, ?, ?, ?, ?)
-            """, (mid, tpl["id"], p_en, user["id"], user["full_name"], 1 if data.get("clinician_confirmed") else 0, _utc_now_str()))
-            phase_e.record_plan_version(conn, user["family_id"], mid, "meal", tpl["id"], p_en, user, note_en, {"slots": slots})
+            """, (mid, plan_id, p_en, user["id"], user["full_name"], 1 if data.get("clinician_confirmed") else 0, _utc_now_str()))
+            phase_e.record_plan_version(conn, user["family_id"], mid, "meal", plan_id, p_en, user, note_en, {"slots": slots})
             conn.commit()
             conn.close()
             trigger_regulator(mid)
-            self._send_json({"success": True, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
+            self._send_json({"success": True, "plan_id": plan_id, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
             return
 
         # Assign Fitness Plan: POST /api/member/<id>/fitness-plan
@@ -4568,31 +5182,47 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json({"error": err_msg}, err_code)
                 return
-            plan_id = data.get("plan_id")
-            tpl = next((p for p in FITNESS_PLAN_TEMPLATES if p["id"] == plan_id), FITNESS_PLAN_TEMPLATES[0])
-            if tpl.get("is_medical_condition") and not data.get("clinician_confirmed"):
+            raw_pid = str(data.get("plan_id") or "").strip()
+            tpl_match = next((p for p in FITNESS_PLAN_TEMPLATES if p["id"] == raw_pid), None)
+            plan_id = raw_pid if raw_pid in ("custom", "ai_suggested") else (tpl_match["id"] if tpl_match else FITNESS_PLAN_TEMPLATES[0]["id"])
+            tpl = tpl_match or FITNESS_PLAN_TEMPLATES[0]
+            requires_confirm = bool(tpl.get("is_medical_condition")) or plan_id in ("custom", "ai_suggested")
+            if requires_confirm and not data.get("clinician_confirmed"):
                 conn.close()
                 self._send_json({"error": "Please confirm you will check this plan with the parent's doctor or dietitian."}, 400)
                 return
-            ex_ids = data.get("exercise_ids") or tpl["exercise_ids"]
-            note_en = data.get("caregiver_note_en") or ""
-            note_hi = data.get("caregiver_note_hi") or note_en
-            p_en = data.get("plan_name_en") or tpl["name_en"]
-            p_hi = data.get("plan_name_hi") or tpl["name_hi"]
+            custom_exercises = _sanitize_custom_exercises(data.get("custom_exercises") or [])
+            valid_ex_ids = {e["id"] for e in EXERCISES_DATABASE} | {c["id"] for c in custom_exercises}
+            raw_ids = data.get("exercise_ids")
+            if isinstance(raw_ids, list):
+                ex_ids = []
+                for eid in raw_ids:
+                    if eid in valid_ex_ids and eid not in ex_ids:
+                        ex_ids.append(eid)
+            else:
+                ex_ids = list(tpl["exercise_ids"])
+            if not ex_ids:
+                conn.close()
+                self._send_json({"error": "Please keep at least one exercise in the routine."}, 400)
+                return
+            note_en = _apply_medical_safety_text(str(data.get("caregiver_note_en") or "")[:240], "en")
+            note_hi = _apply_medical_safety_text(str(data.get("caregiver_note_hi") or note_en)[:240], "hi")
+            p_en = _apply_medical_safety_text(str(data.get("plan_name_en") or tpl["name_en"]).strip()[:100], "en")
+            p_hi = _apply_medical_safety_text(str(data.get("plan_name_hi") or (p_en if plan_id in ("custom", "ai_suggested") else tpl["name_hi"])).strip()[:100], "hi")
             cur.execute("""
                 INSERT OR REPLACE INTO assigned_fitness_plans
-                (member_id, plan_id, plan_name_en, plan_name_hi, assigned_by_name, exercise_ids_json, caregiver_note_en, caregiver_note_hi, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            """, (mid, tpl["id"], p_en, p_hi, user["full_name"].split()[0], json.dumps(ex_ids), note_en, note_hi))
+                (member_id, plan_id, plan_name_en, plan_name_hi, assigned_by_name, exercise_ids_json, custom_exercises_json, caregiver_note_en, caregiver_note_hi, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            """, (mid, plan_id, p_en, p_hi, user["full_name"].split()[0], json.dumps(ex_ids), json.dumps(custom_exercises), note_en, note_hi))
             cur.execute("""
                 INSERT INTO plan_assignment_logs (member_id, plan_type, plan_id, plan_name, assigned_by_user_id, assigned_by_name, clinician_confirmed, confirmed_at)
                 VALUES (?, 'fitness', ?, ?, ?, ?, ?, ?)
-            """, (mid, tpl["id"], p_en, user["id"], user["full_name"], 1 if data.get("clinician_confirmed") else 0, _utc_now_str()))
-            phase_e.record_plan_version(conn, user["family_id"], mid, "fitness", tpl["id"], p_en, user, note_en, {"exercise_ids": ex_ids})
+            """, (mid, plan_id, p_en, user["id"], user["full_name"], 1 if data.get("clinician_confirmed") else 0, _utc_now_str()))
+            phase_e.record_plan_version(conn, user["family_id"], mid, "fitness", plan_id, p_en, user, note_en, {"exercise_ids": ex_ids, "custom_exercises": custom_exercises})
             conn.commit()
             conn.close()
             trigger_regulator(mid)
-            self._send_json({"success": True, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
+            self._send_json({"success": True, "plan_id": plan_id, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
             return
 
         # Configure Alert Thresholds: POST /api/member/<id>/thresholds
@@ -4754,6 +5384,14 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/log-workout":
             ex_id = data.get("exercise_id")
             ex = next((e for e in EXERCISES_DATABASE if e["id"] == ex_id), None)
+            if not ex and ex_id:
+                try:
+                    cur.execute("SELECT COALESCE(custom_exercises_json, '[]') FROM assigned_fitness_plans WHERE member_id = ?", (mid,))
+                    crow = cur.fetchone()
+                    if crow and crow[0]:
+                        ex = next((c for c in json.loads(crow[0]) if isinstance(c, dict) and c.get("id") == ex_id), None)
+                except Exception:
+                    ex = None
             cur.execute("""
                 INSERT INTO member_workout_logs
                 (member_id, log_date, exercise_id, name_en, name_hi, category_en, category_hi, workout_type, duration_minutes, strain_added, calories_burned)
@@ -4936,7 +5574,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.13.1-smoke-fix (Turnkey Launch Ready) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.14.0-plan-editor-ai (Editable Plans & AI Advisor) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 
