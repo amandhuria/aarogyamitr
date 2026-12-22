@@ -947,6 +947,8 @@ function renderParentShell() {
   document.getElementById("prof-weight").value = p.weight_kg;
   document.getElementById("prof-height").value = p.height_cm;
   document.getElementById("prof-sleep").value = p.sleep_goal_hours;
+  const pAct = document.getElementById("prof-activity");
+  if (pAct) pAct.value = p.activity_level || "light";
   const advChk = document.getElementById("pref-show-adv-home");
   if (advChk) advChk.checked = showAdvOnHome;
   const aSet = new Set(p.ailments || []);
@@ -1029,6 +1031,7 @@ function renderCaregiverShell() {
     document.getElementById("th-sg-high").value = th.sugar_high_urgent || 300;
     document.getElementById("th-spo2").value = th.spo2_low_urgent || 92;
     document.getElementById("th-clinician-confirm").checked = Boolean(th.clinician_confirmed);
+    renderCaregiverPlansProfileBar(activeCard.profile || dash.profile);
   }
   renderPlanTemplates();
   renderMealPlanEditor();
@@ -1497,6 +1500,60 @@ function toggleCustomExForm(force) {
   const box = document.getElementById("custom-ex-form-box");
   if (box) box.style.display = showCustomExForm ? "flex" : "none";
 }
+function fitnessLevelLabel(lvl) {
+  const m = { sedentary: "care.fit_sedentary", light: "care.fit_light", moderate: "care.fit_moderate", active: "care.fit_active" };
+  return t(m[String(lvl || "light").toLowerCase()] || "care.fit_light");
+}
+function tierBadgeLabel(tier) {
+  if (tier === "athletic") return t("care.tier_athletic");
+  if (tier === "moderate") return t("care.tier_moderate");
+  return t("care.tier_gentle");
+}
+function renderCaregiverPlansProfileBar(p) {
+  if (!p) return;
+  const sumEl = document.getElementById("cg-plans-profile-summary");
+  const condTxt = (p.ailments && p.ailments.length) ? p.ailments.map((k) => t(`ailment.${k}`)).join(", ") : t("care.profile_bar_none");
+  if (sumEl) {
+    sumEl.textContent = `${p.name} · ${t("me.age")} ${p.age} · ${t("care.fitness_level_lbl")}: ${fitnessLevelLabel(p.activity_level)} · ${t("care.profile_bar_conditions")}: ${condTxt}`;
+  }
+  const ageEl = document.getElementById("cg-qp-age");
+  const actEl = document.getElementById("cg-qp-activity");
+  if (ageEl && document.activeElement !== ageEl) ageEl.value = p.age;
+  if (actEl && document.activeElement !== actEl) actEl.value = p.activity_level || "light";
+  const aWrap = document.getElementById("cg-qp-ailments");
+  if (aWrap) {
+    const aSet = new Set(p.ailments || []);
+    const keys = ["diabetes", "joint_pain", "hypertension", "cholesterol", "osteoporosis", "thyroid", "acidity", "heart"];
+    aWrap.innerHTML = keys.map((k) => `
+      <label class="chip-toggle ${aSet.has(k) ? 'active' : ''}" for="cg-ail-${k}">
+        <input type="checkbox" id="cg-ail-${k}" value="${k}" ${aSet.has(k) ? "checked" : ""} class="sr-only" onchange="this.parentElement.classList.toggle('active', this.checked)">
+        <span>${escapeHtml(k === "heart" ? "Heart" : t(`ailment.${k}`))}</span>
+      </label>`).join("");
+  }
+}
+function toggleQuickProfileBox(force) {
+  const box = document.getElementById("cg-quick-profile-box");
+  if (!box) return;
+  const show = typeof force === "boolean" ? force : (box.style.display === "none" || !box.style.display);
+  box.style.display = show ? "flex" : "none";
+}
+async function saveCaregiverQuickProfile() {
+  if (!activeMemberId) return;
+  try {
+    const age = parseInt(document.getElementById("cg-qp-age").value, 10) || 60;
+    const activity_level = document.getElementById("cg-qp-activity").value || "light";
+    const ailments = [...document.querySelectorAll("#cg-qp-ailments input:checked")].map((c) => c.value);
+    await apiFetch("/api/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ member_id: activeMemberId, age, activity_level, ailments }),
+    });
+    toggleQuickProfileBox(false);
+    showToast(t("toast.saved"));
+    await refreshAll();
+  } catch (err) { showToast(err.message); }
+}
+
 async function generateExerciseWithAi(sourceInput) {
   if (!activeMemberId) return;
   const srcEl = document.getElementById(sourceInput === "form" ? "cx-name" : "ai-custom-ex-input");
@@ -1511,10 +1568,11 @@ async function generateExerciseWithAi(sourceInput) {
   if (suitBox) { suitBox.style.display = "block"; suitBox.textContent = t("care.ai_filling_ex"); }
   try {
     const goalNote = (document.getElementById("fit-ai-goal") && document.getElementById("fit-ai-goal").value) || "";
+    const intensity_level = (document.getElementById("ai-ex-level") && document.getElementById("ai-ex-level").value) || "auto";
     const res = await apiFetch(`/api/member/${activeMemberId}/generate-exercise`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ exercise_name: exName, goal_note: goalNote }),
+      body: JSON.stringify({ exercise_name: exName, goal_note: goalNote, intensity_level }),
     });
     const ex = res.exercise;
     if (!ex) throw new Error("Could not generate exercise details");
@@ -1530,10 +1588,11 @@ async function generateExerciseWithAi(sourceInput) {
     document.getElementById("cx-prec").value = isHi ? (ex.precautions_hi || ex.precautions_en || "") : (ex.precautions_en || "");
     if (suitBox) {
       const srcBadge = res.source === "gemini" ? t("care.ai_source_gemini") : t("care.ai_source_engine");
+      const tierTxt = res.fitness_tier ? ` · ${tierBadgeLabel(res.fitness_tier)}` : "";
       const note = isHi ? (ex.suitability_note_hi || ex.suitability_note_en || "") : (ex.suitability_note_en || "");
       suitBox.style.display = "block";
       suitBox.title = res.model_used || res.ai_error || "";
-      suitBox.innerHTML = `<strong>${escapeHtml(srcBadge)}:</strong> ${escapeHtml(note || t("care.ex_generated_ready"))}${res.source !== "gemini" && res.ai_error ? `<div class="meta-txt" style="margin-top:0.2rem;">${escapeHtml(res.ai_error)}</div>` : ""}`;
+      suitBox.innerHTML = `<strong>${escapeHtml(srcBadge + tierTxt)}:</strong> ${escapeHtml(note || t("care.ex_generated_ready"))}${res.source !== "gemini" && res.ai_error ? `<div class="meta-txt" style="margin-top:0.2rem;">${escapeHtml(res.ai_error)}</div>` : ""}`;
     }
     if (sourceInput === "quick" && srcEl) srcEl.value = "";
     const formBox = document.getElementById("custom-ex-form-box");
@@ -1664,10 +1723,11 @@ async function requestAiPlanSuggestion(planType) {
   if (box) { box.style.display = "flex"; box.innerHTML = `<div class="ai-suggest-result"><span class="muted-txt">${escapeHtml(t("care.ai_thinking"))}</span></div>`; }
   if (btn) btn.disabled = true;
   try {
+    const intensity_level = (!isMeal && document.getElementById("ai-ex-level") && document.getElementById("ai-ex-level").value) || "auto";
     const res = await apiFetch(`/api/member/${activeMemberId}/suggest-plan`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ plan_type: planType, goal_note: (goalInput && goalInput.value) || "" }),
+      body: JSON.stringify({ plan_type: planType, goal_note: (goalInput && goalInput.value) || "", intensity_level }),
     });
     aiSuggestions[planType] = res;
     renderAiSuggestionCard(planType);
@@ -1701,7 +1761,10 @@ function renderAiSuggestionCard(planType) {
     <div class="ai-suggest-result">
       <div class="row-between wrap">
         <strong>${escapeHtml(isHi ? s.plan_name_hi : s.plan_name_en)}</strong>
-        <span class="badge badge-neem" title="${escapeHtml(data.model_used || data.ai_error || "")}">${window.iconSvg("sparkles", 14)} ${escapeHtml(srcLbl)}</span>
+        <div class="row-gap wrap" style="gap:0.35rem;">
+          ${!isMeal && data.fitness_tier ? `<span class="badge badge-neutral">${escapeHtml(tierBadgeLabel(data.fitness_tier))}</span>` : ""}
+          <span class="badge badge-neem" title="${escapeHtml(data.model_used || data.ai_error || "")}">${window.iconSvg("sparkles", 14)} ${escapeHtml(srcLbl)}</span>
+        </div>
       </div>
       <p class="body-txt" style="font-size:0.95rem;"><strong>${escapeHtml(t("care.ai_why"))}:</strong> ${escapeHtml(isHi ? s.rationale_hi : s.rationale_en)}</p>
       ${previewHtml}
@@ -2127,7 +2190,8 @@ async function saveAlertThresholds() {
 }
 async function submitAddParent(e) {
   e.preventDefault();
-  await apiFetch("/api/family/members", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: document.getElementById("new-p-name").value, age: +document.getElementById("new-p-age").value, sex: document.getElementById("new-p-sex").value }) });
+  const activity_level = (document.getElementById("new-p-activity") && document.getElementById("new-p-activity").value) || "light";
+  await apiFetch("/api/family/members", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: document.getElementById("new-p-name").value, age: +document.getElementById("new-p-age").value, sex: document.getElementById("new-p-sex").value, activity_level }) });
   closeModal("add-parent-modal");
   showToast(t("toast.parent_added"));
   await refreshAll();
@@ -2152,7 +2216,8 @@ function exportHealthCsv() {
 async function saveProfile(e) {
   e.preventDefault();
   const ailments = [...document.querySelectorAll("#ailments-chips input:checked")].map((c) => c.value);
-  await apiFetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, name: document.getElementById("prof-name").value, age: +document.getElementById("prof-age").value, sex: document.getElementById("prof-sex").value, weight_kg: +document.getElementById("prof-weight").value, height_cm: +document.getElementById("prof-height").value, sleep_goal_hours: +document.getElementById("prof-sleep").value, ailments }) });
+  const activity_level = (document.getElementById("prof-activity") && document.getElementById("prof-activity").value) || "light";
+  await apiFetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, name: document.getElementById("prof-name").value, age: +document.getElementById("prof-age").value, sex: document.getElementById("prof-sex").value, activity_level, weight_kg: +document.getElementById("prof-weight").value, height_cm: +document.getElementById("prof-height").value, sleep_goal_hours: +document.getElementById("prof-sleep").value, ailments }) });
   showToast(t("toast.saved"));
   await refreshAll();
 }

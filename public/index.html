@@ -622,6 +622,15 @@
               <div class="field"><label for="prof-weight" data-i18n="me.weight">Weight (kg)</label><input type="number" step="0.1" id="prof-weight" class="input"></div>
               <div class="field"><label for="prof-height" data-i18n="me.height">Height (cm)</label><input type="number" id="prof-height" class="input"></div>
               <div class="field"><label for="prof-sleep" data-i18n="me.sleep_goal">Sleep goal (hours)</label><input type="number" step="0.5" id="prof-sleep" class="input"></div>
+              <div class="field">
+                <label for="prof-activity" data-i18n="care.fitness_level_lbl">Fitness level</label>
+                <select id="prof-activity" class="input">
+                  <option value="sedentary" data-i18n="care.fit_sedentary">Sedentary</option>
+                  <option value="light" data-i18n="care.fit_light">Light</option>
+                  <option value="moderate" data-i18n="care.fit_moderate">Moderate</option>
+                  <option value="active" data-i18n="care.fit_active">Active / Athletic</option>
+                </select>
+              </div>
             </div>
             <div class="field">
               <span style="font-weight:700;font-size:0.92rem;" data-i18n="me.ailments">Health conditions</span>
@@ -743,6 +752,32 @@
               <label for="cg-plans-parent-select" data-i18n="care.select_parent">Parent</label>
               <select id="cg-plans-parent-select" class="input" onchange="onCaregiverParentChange(this.value)"></select>
             </div>
+            <div class="cg-profile-bar" id="cg-plans-profile-bar">
+              <span class="meta-txt" id="cg-plans-profile-summary" style="color:var(--ink);font-weight:600;"></span>
+              <button type="button" class="btn btn-secondary" style="min-height:40px;padding:0.35rem 0.7rem;font-size:0.86rem;" onclick="toggleQuickProfileBox()"><span data-icon="edit" data-icon-size="15"></span><span data-i18n="care.edit_profile_btn">Edit age &amp; fitness</span></button>
+            </div>
+            <div class="cg-quick-profile-box" id="cg-quick-profile-box" style="display:none;">
+              <div class="grid-2">
+                <div class="field"><label for="cg-qp-age" data-i18n="me.age">Age</label><input type="number" id="cg-qp-age" class="input" min="5" max="115"></div>
+                <div class="field">
+                  <label for="cg-qp-activity" data-i18n="care.fitness_level_lbl">Fitness level</label>
+                  <select id="cg-qp-activity" class="input">
+                    <option value="sedentary" data-i18n="care.fit_sedentary">Sedentary</option>
+                    <option value="light" data-i18n="care.fit_light">Light</option>
+                    <option value="moderate" data-i18n="care.fit_moderate">Moderate</option>
+                    <option value="active" data-i18n="care.fit_active">Active / Athletic</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label data-i18n="care.profile_bar_conditions">Conditions</label>
+                <div class="chips-wrap" id="cg-qp-ailments"></div>
+              </div>
+              <div class="row-gap wrap">
+                <button type="button" class="btn btn-primary" onclick="saveCaregiverQuickProfile()" data-i18n="care.save_profile_btn">Save profile</button>
+                <button type="button" class="btn btn-secondary" onclick="toggleQuickProfileBox(false)" data-i18n="action.close">Close</button>
+              </div>
+            </div>
             <div class="disclaimer-bar"><span data-icon="alert-circle" data-icon-size="18"></span><span data-i18n="disclaimer.plans">General wellness guidance, not medical advice. Confirm medical plans with your parent's doctor or dietitian.</span></div>
             <div class="seg-bar" id="cg-plan-subtabs">
               <button class="seg-btn active" onclick="setPlanSubTab('meal', this)" type="button" data-i18n="care.meal_plan">Meal plan</button>
@@ -822,6 +857,12 @@
                   <label for="ai-custom-ex-input" class="meta-txt" style="font-weight:700;color:var(--ink);" data-i18n="care.ai_ex_quick_lbl">Add any exercise with AI (e.g., cycling, swimming, gardening)</label>
                   <div class="inline-form">
                     <input type="text" id="ai-custom-ex-input" class="input" data-i18n-placeholder="care.ai_ex_quick_ph" placeholder="Type any exercise (e.g., cycling, swimming, tai chi)" onkeydown="if(event.key==='Enter'){event.preventDefault();generateExerciseWithAi('quick');}">
+                    <select id="ai-ex-level" class="input" style="flex:0 1 200px;" aria-label="Intensity level">
+                      <option value="auto" data-i18n="care.ai_level_auto">Auto (from age &amp; fitness)</option>
+                      <option value="athletic" data-i18n="care.tier_athletic">Active / Athletic</option>
+                      <option value="moderate" data-i18n="care.tier_moderate">Moderate</option>
+                      <option value="gentle" data-i18n="care.tier_gentle">Gentle / Senior</option>
+                    </select>
                     <button class="btn btn-primary" id="btn-ai-gen-ex" onclick="generateExerciseWithAi('quick')" type="button"><span data-icon="sparkles" data-icon-size="18"></span><span data-i18n="care.ai_fill_ex_btn">AI directions &amp; time</span></button>
                   </div>
                 </div>
@@ -1020,6 +1061,15 @@
         <div class="field"><label for="new-p-name" data-i18n="me.name">Name</label><input type="text" id="new-p-name" class="input" required></div>
         <div class="field"><label for="new-p-age" data-i18n="me.age">Age</label><input type="number" id="new-p-age" class="input" value="65" required></div>
         <div class="field"><label for="new-p-sex" data-i18n="me.sex">Sex</label><select id="new-p-sex" class="input"><option value="female" data-i18n="care.mother">Mother</option><option value="male" data-i18n="care.father">Father</option></select></div>
+        <div class="field">
+          <label for="new-p-activity" data-i18n="care.fitness_level_lbl">Fitness level</label>
+          <select id="new-p-activity" class="input">
+            <option value="light" data-i18n="care.fit_light">Light</option>
+            <option value="sedentary" data-i18n="care.fit_sedentary">Sedentary</option>
+            <option value="moderate" data-i18n="care.fit_moderate">Moderate</option>
+            <option value="active" data-i18n="care.fit_active">Active / Athletic</option>
+          </select>
+        </div>
         <button type="submit" class="btn btn-primary btn-full" data-i18n="care.add_parent_btn">Add to family</button>
       </form>
     </div>
