@@ -773,13 +773,17 @@
               <div class="plan-editor-box" id="meal-plan-editor-box">
                 <div class="row-between wrap">
                   <div class="plan-section-lbl"><span data-icon="edit" data-icon-size="18"></span><span data-i18n="care.editor_meal_title">Customize meal plan</span></div>
-                  <div id="meal-missing-slots" class="row-gap wrap"></div>
+                  <div class="row-gap wrap">
+                    <div id="meal-missing-slots" class="row-gap wrap"></div>
+                    <button type="button" class="btn btn-soft" style="min-height:40px;padding:0.3rem 0.7rem;font-size:0.88rem;" onclick="addExtraMealSlot()"><span data-icon="plus" data-icon-size="16"></span><span data-i18n="care.add_meal_btn">Add meal</span></button>
+                  </div>
                 </div>
                 <div class="field">
                   <label for="meal-plan-name-input" data-i18n="care.plan_name_lbl">Plan name</label>
                   <input type="text" id="meal-plan-name-input" class="input" oninput="onMealDraftNameChange(this.value)">
                 </div>
                 <div id="meal-slots-editor" class="stack-sm"></div>
+                <div id="meal-plan-totals-bar" class="plan-totals-bar"></div>
               </div>
 
               <div class="field"><label for="meal-caregiver-note" data-i18n="care.note_ph">Personal note</label><input type="text" id="meal-caregiver-note" class="input" data-i18n-placeholder="care.note_ph"></div>
@@ -814,6 +818,13 @@
                   <label for="fitness-plan-name-input" data-i18n="care.plan_name_lbl">Plan name</label>
                   <input type="text" id="fitness-plan-name-input" class="input" oninput="onFitnessDraftNameChange(this.value)">
                 </div>
+                <div class="ai-quick-ex-bar">
+                  <label for="ai-custom-ex-input" class="meta-txt" style="font-weight:700;color:var(--ink);" data-i18n="care.ai_ex_quick_lbl">Add any exercise with AI (e.g., cycling, swimming, gardening)</label>
+                  <div class="inline-form">
+                    <input type="text" id="ai-custom-ex-input" class="input" data-i18n-placeholder="care.ai_ex_quick_ph" placeholder="Type any exercise (e.g., cycling, swimming, tai chi)" onkeydown="if(event.key==='Enter'){event.preventDefault();generateExerciseWithAi('quick');}">
+                    <button class="btn btn-primary" id="btn-ai-gen-ex" onclick="generateExerciseWithAi('quick')" type="button"><span data-icon="sparkles" data-icon-size="18"></span><span data-i18n="care.ai_fill_ex_btn">AI directions &amp; time</span></button>
+                  </div>
+                </div>
                 <div class="row-gap wrap">
                   <button class="btn btn-soft" onclick="addRandomExercise()" type="button"><span data-icon="shuffle" data-icon-size="18"></span><span data-i18n="care.add_random_ex">Add random exercise</span></button>
                   <button class="btn btn-secondary" id="btn-toggle-ex-lib" onclick="toggleExLibrary()" type="button"><span data-icon="plus" data-icon-size="18"></span><span id="lbl-toggle-ex-lib">Browse all exercises</span></button>
@@ -821,6 +832,7 @@
                 </div>
 
                 <div id="custom-ex-form-box" class="custom-ex-box" style="display:none;">
+                  <div id="cx-ai-suitability" class="ai-suit-note" style="display:none;"></div>
                   <div class="grid-2">
                     <div class="field"><label for="cx-name" data-i18n="care.custom_ex_name">Exercise name</label><input type="text" id="cx-name" class="input" data-i18n-placeholder="care.custom_ex_name_ph"></div>
                     <div class="field"><label for="cx-dur" data-i18n="care.custom_ex_dur">Duration or reps</label><input type="text" id="cx-dur" class="input" data-i18n-placeholder="care.custom_ex_dur_ph"></div>
@@ -834,10 +846,12 @@
                       </select>
                     </div>
                   </div>
-                  <div class="field"><label for="cx-steps" data-i18n="care.custom_ex_steps">Steps (one per line, optional)</label><textarea id="cx-steps" class="input" rows="2"></textarea></div>
+                  <div class="field"><label for="cx-best-time" data-i18n="care.custom_ex_best_time">Recommended time of day</label><input type="text" id="cx-best-time" class="input" data-i18n-placeholder="care.custom_ex_best_time_ph"></div>
+                  <div class="field"><label for="cx-steps" data-i18n="care.custom_ex_steps">Steps (one per line, optional)</label><textarea id="cx-steps" class="input" rows="4"></textarea></div>
                   <div class="field"><label for="cx-prec" data-i18n="care.custom_ex_precaution">Safety precaution (optional)</label><input type="text" id="cx-prec" class="input"></div>
                   <div class="row-gap wrap">
                     <button class="btn btn-primary" onclick="addCustomExerciseToDraft()" type="button" data-i18n="care.custom_ex_add_btn">Add to routine</button>
+                    <button class="btn btn-soft" id="btn-cx-ai-fill" onclick="generateExerciseWithAi('form')" type="button"><span data-icon="sparkles" data-icon-size="16"></span><span data-i18n="care.ai_fill_ex_btn">AI directions &amp; time</span></button>
                     <button class="btn btn-secondary" onclick="toggleCustomExForm(false)" type="button" data-i18n="action.close">Close</button>
                   </div>
                 </div>

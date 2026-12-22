@@ -41,6 +41,8 @@ const RANDOM_BONUS_EXERCISES = [
   { name_en: "Seated Cat-Cow Spine Stretch", name_hi: "कुर्सी पर हल्की रीढ़ लचीलापन मुद्रा", workout_type: "recovery", duration_en: "8 slow breath cycles", duration_hi: "8 धीमी सांस चक्र", timer_seconds: 90, steps_en: ["Sit forward on a sturdy chair with hands on your knees.", "Inhale, gently lift chest and look slightly ahead.", "Exhale, round your back comfortably and draw chin slightly down."], steps_hi: ["मजबूत कुर्सी पर बैठें और दोनों हाथ घुटनों पर रखें।", "सांस लेते हुए सीना हल्का आगे और ऊपर उठाएं।", "सांस छोड़ते हुए पीठ हल्की गोल करें और ठोड़ी नीचे लाएं।"], precautions_en: "Move smoothly with breath and stay within comfort.", precautions_hi: "सांस के साथ आरामदायक दायरे में धीरे-धीरे करें।" },
 ];
 let lastGeneratedInvite = { code: "", invite_url: "" };
+let mealEstimatingSlots = {};
+let pendingAiExMeta = null;
 let lastFocusedEl = null;
 let lastParentTab = "today";
 let currentParentTab = "today";
@@ -791,7 +793,7 @@ function renderParentShell() {
       <img class="slot-thumb" src="${escapeHtml(s.image || '/sample_foods/thali.jpg')}" alt="">
       <div style="flex:1;min-width:0;">
         <strong>${escapeHtml(isHi ? s.name_hi : s.name_en)}</strong>
-        <div class="meta-txt">${escapeHtml(t(`meals.${s.slot_key}`))} · ${escapeHtml(s.time || "")} · ${escapeHtml(String(s.cal || ""))} ${escapeHtml(t("meals.cal"))}</div>
+        <div class="meta-txt">${escapeHtml(slotLabelText(s.slot_key))} · ${escapeHtml(s.time || "")} · ${escapeHtml(String(s.cal || ""))} ${escapeHtml(t("meals.cal"))}</div>
       </div>
       ${s.completed ? statusBadgeHtml("good", t("task.done")) : `<button class="btn btn-primary" onclick="completePlanMeal('${escapeHtml(s.slot_key)}')" type="button">${escapeHtml(t("meals.i_ate_this"))}</button>`}
     </div>`).join("") : `<p class="muted-txt">${escapeHtml(t("meals.none_logged"))}</p>`;
@@ -853,7 +855,7 @@ function renderParentShell() {
               ${isDone ? statusBadgeHtml("good", t("task.done")) : ""}
             </div>
           </div>
-          <p class="muted-txt">${escapeHtml(isHi ? ex.duration_hi : ex.duration_en)}</p>
+          <p class="muted-txt">${escapeHtml(isHi ? ex.duration_hi : ex.duration_en)}${(ex.recommended_time_en || ex.recommended_time_hi) ? ` · ${escapeHtml(t("care.ex_best_time_prefix"))}: ${escapeHtml(isHi ? (ex.recommended_time_hi || ex.recommended_time_en) : (ex.recommended_time_en || ex.recommended_time_hi))}` : ""}</p>
           <ol class="ex-steps">${((isHi ? ex.steps_hi : ex.steps_en) || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
           <div class="watch-box"><strong>${escapeHtml(t("move.precaution"))}:</strong> ${escapeHtml((isHi ? ex.precautions_hi : ex.precautions_en) || "")}</div>
           <div class="row-gap wrap">
@@ -1238,18 +1240,85 @@ function onMealDraftNameChange(val) {
   else { mealDraft.plan_name_en = val; if (!mealDraft.plan_name_hi) mealDraft.plan_name_hi = val; }
   markMealDraftCustom();
 }
+function slotLabelText(sk) {
+  if (["breakfast", "lunch", "snack", "dinner"].includes(sk)) return t(`meals.${sk}`);
+  return t("care.extra_meal");
+}
+function addExtraMealSlot() {
+  if (!mealDraft) return;
+  const stdOrder = ["breakfast", "lunch", "snack", "dinner"];
+  const missing = stdOrder.find((k) => !mealDraft.slots[k]);
+  if (missing) { addMealSlot(missing); return; }
+  const extraKeys = Object.keys(mealDraft.slots).filter((k) => !stdOrder.includes(k));
+  if (extraKeys.length >= 4) { showToast("Maximum 8 meals per day"); return; }
+  let n = 1;
+  while (mealDraft.slots[`extra_${n}`]) n += 1;
+  const sk = `extra_${n}`;
+  mealDraft.slots[sk] = { preset_id: null, time: "16:00", name_en: "", name_hi: "", cal: 0, p: 0, c: 0, f: 0, fib: 0, ca: 0, na: 0, k: 0, image: "/sample_foods/thali.jpg" };
+  markMealDraftCustom();
+  renderMealPlanEditor();
+}
 function onMealSlotField(sk, field, val) {
   if (!mealDraft || !mealDraft.slots[sk]) return;
   const s = mealDraft.slots[sk];
   if (field === "name") {
-    if (window.AM_I18N.getLang() === "hi") { s.name_hi = val; s.name_en = s.name_en || val; }
-    else { s.name_en = val; s.name_hi = s.name_hi || val; }
+    if (window.AM_I18N.getLang() === "hi") { s.name_hi = val; s.name_en = val; }
+    else { s.name_en = val; s.name_hi = val; }
   } else if (field === "cal") {
     s.cal = Math.max(0, parseInt(val, 10) || 0);
+    updateMealTotalsBar();
   } else {
     s[field] = val;
   }
   markMealDraftCustom();
+}
+async function estimateMealSlotWithAi(sk) {
+  if (!mealDraft || !mealDraft.slots[sk] || !activeMemberId) return;
+  const inputEl = document.getElementById(`meal-dish-inp-${sk}`);
+  const typedName = ((inputEl && inputEl.value) || mealDraft.slots[sk].name_en || mealDraft.slots[sk].name_hi || "").trim();
+  if (typedName.length < 2) { showToast(t("care.meal_need_name")); return; }
+  mealEstimatingSlots[sk] = true;
+  renderMealPlanEditor();
+  try {
+    const res = await apiFetch(`/api/member/${activeMemberId}/estimate-meal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dish_name: typedName, slot_key: sk }),
+    });
+    if (res && res.slot) {
+      mealDraft.slots[sk] = {
+        ...mealDraft.slots[sk],
+        ...res.slot,
+        preset_id: null,
+        time: mealDraft.slots[sk].time || "13:00",
+      };
+      markMealDraftCustom();
+      const isHi = window.AM_I18N.getLang() === "hi";
+      showToast(t("care.meal_estimated_ok", { dish: isHi ? res.slot.name_hi : res.slot.name_en }));
+    }
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    delete mealEstimatingSlots[sk];
+    renderMealPlanEditor();
+  }
+}
+function updateMealTotalsBar() {
+  const bar = document.getElementById("meal-plan-totals-bar");
+  if (!bar || !mealDraft) return;
+  const slots = Object.values(mealDraft.slots || {});
+  const sum = (k) => Math.round(slots.reduce((a, s) => a + (Number(s[k]) || 0), 0) * 10) / 10;
+  bar.innerHTML = `
+    <strong style="font-size:0.9rem;">${escapeHtml(t("care.plan_daily_totals"))}</strong>
+    <div class="slot-nutrients-strip">
+      <span class="nut-pill">${Math.round(sum("cal"))} ${escapeHtml(t("meals.cal"))}</span>
+      <span class="nut-pill">${escapeHtml(t("meals.protein"))} ${sum("p")}${escapeHtml(t("meals.g"))}</span>
+      <span class="nut-pill">${escapeHtml(t("meals.carbs") || "Carbs")} ${sum("c")}${escapeHtml(t("meals.g"))}</span>
+      <span class="nut-pill">${escapeHtml(t("meals.fat") || "Fat")} ${sum("f")}${escapeHtml(t("meals.g"))}</span>
+      <span class="nut-pill">${escapeHtml(t("meals.fiber"))} ${sum("fib")}${escapeHtml(t("meals.g"))}</span>
+      <span class="nut-pill">${escapeHtml(t("meals.calcium"))} ${Math.round(sum("ca"))}${escapeHtml(t("meals.mg"))}</span>
+      <span class="nut-pill">${escapeHtml(t("meals.sodium"))} ${Math.round(sum("na"))}${escapeHtml(t("meals.mg"))}</span>
+    </div>`;
 }
 function onMealSlotPreset(sk, presetId) {
   if (!presetId || !mealDraft || !mealDraft.slots[sk]) return;
@@ -1291,31 +1360,58 @@ function renderMealPlanEditor() {
   if (nameInput && document.activeElement !== nameInput) {
     nameInput.value = isHi ? (mealDraft.plan_name_hi || mealDraft.plan_name_en) : (mealDraft.plan_name_en || mealDraft.plan_name_hi);
   }
-  const order = ["breakfast", "lunch", "snack", "dinner"];
-  const missing = order.filter((sk) => !mealDraft.slots[sk]);
+  const stdOrder = ["breakfast", "lunch", "snack", "dinner"];
+  const extraKeys = Object.keys(mealDraft.slots).filter((k) => !stdOrder.includes(k));
+  const allKeys = stdOrder.filter((sk) => mealDraft.slots[sk]).concat(extraKeys);
+  const missing = stdOrder.filter((sk) => !mealDraft.slots[sk]);
   if (missingEl) {
     missingEl.innerHTML = missing.map((sk) => `<button type="button" class="btn btn-secondary" style="min-height:38px;padding:0.25rem 0.6rem;font-size:0.85rem;" onclick="addMealSlot('${sk}')">${window.iconSvg("plus", 14)} ${escapeHtml(t("care.slot_add_missing", { slot: t(`meals.${sk}`) }))}</button>`).join("");
   }
-  const activeCount = order.filter((sk) => mealDraft.slots[sk]).length;
+  const activeCount = allKeys.length;
   const presetOpts = `<option value="">${escapeHtml(t("care.slot_preset_pick"))}</option>` + (presets || []).map((pr) => `<option value="${escapeHtml(pr.id)}">${escapeHtml(isHi ? pr.name_hi : pr.name_en)}</option>`).join("");
-  editor.innerHTML = order.filter((sk) => mealDraft.slots[sk]).map((sk) => {
+  editor.innerHTML = allKeys.map((sk) => {
     const s = mealDraft.slots[sk];
+    const busy = Boolean(mealEstimatingSlots[sk]);
+    const giBadge = s.glycemic_impact ? statusBadgeHtml(s.glycemic_impact === "low" ? "good" : (s.glycemic_impact === "moderate" ? "watch" : "urgent"), s.glycemic_impact === "low" ? t("meals.gi_low") : (s.glycemic_impact === "moderate" ? t("meals.gi_moderate") : t("meals.gi_high"))) : "";
+    const hNote = isHi ? (s.health_note_hi || s.health_note_en || "") : (s.health_note_en || "");
+    const swNote = isHi ? (s.swap_hi || s.swap_en || "") : (s.swap_en || "");
+    const srcTag = s.ai_source === "gemini" ? `<span class="badge badge-neem">${window.iconSvg("sparkles", 12)} ${escapeHtml(t("care.ai_source_gemini"))}</span>` : (s.ai_source === "wellness_engine" ? `<span class="badge badge-neutral">${escapeHtml(t("care.ai_source_engine"))}</span>` : "");
     return `
       <div class="slot-edit-card">
         <div class="row-between wrap">
-          <strong>${escapeHtml(t(`meals.${sk}`))}</strong>
+          <div class="row-gap wrap" style="gap:0.4rem;">
+            <strong>${escapeHtml(slotLabelText(sk))}</strong>
+            ${srcTag}
+            ${giBadge}
+          </div>
           <div class="row-gap wrap">
-            <select class="input" style="min-height:40px;padding:0.35rem 0.6rem;width:auto;max-width:210px;font-size:0.88rem;" aria-label="${escapeHtml(t("care.slot_preset_pick"))}" onchange="onMealSlotPreset('${sk}', this.value); this.value='';">${presetOpts}</select>
-            ${activeCount > 1 ? `<button type="button" class="icon-btn" style="width:40px;height:40px;" aria-label="${escapeHtml(t("care.slot_remove"))}" onclick="removeMealSlot('${sk}')">${window.iconSvg("trash", 16)}</button>` : ""}
+            <select class="input" style="min-height:40px;padding:0.35rem 0.6rem;width:auto;max-width:210px;font-size:0.88rem;" aria-label="${escapeHtml(t("care.slot_preset_pick"))}" onchange="onMealSlotPreset('${escapeHtml(sk)}', this.value); this.value='';">${presetOpts}</select>
+            ${activeCount > 1 ? `<button type="button" class="icon-btn" style="width:40px;height:40px;" aria-label="${escapeHtml(t("care.slot_remove"))}" onclick="removeMealSlot('${escapeHtml(sk)}')">${window.iconSvg("trash", 16)}</button>` : ""}
           </div>
         </div>
         <div class="slot-edit-grid">
-          <div class="field"><label class="meta-txt">${escapeHtml(t("care.slot_time"))}</label><input type="time" class="input" value="${escapeHtml(s.time || "08:30")}" onchange="onMealSlotField('${sk}', 'time', this.value)"></div>
-          <div class="field"><label class="meta-txt">${escapeHtml(t("care.slot_dish"))}</label><input type="text" class="input" value="${escapeHtml(isHi ? (s.name_hi || s.name_en) : (s.name_en || s.name_hi))}" oninput="onMealSlotField('${sk}', 'name', this.value)"></div>
-          <div class="field"><label class="meta-txt">${escapeHtml(t("care.slot_cal"))}</label><input type="number" class="input" min="0" max="2000" value="${escapeHtml(String(s.cal || 0))}" oninput="onMealSlotField('${sk}', 'cal', this.value)"></div>
+          <div class="field"><label class="meta-txt">${escapeHtml(t("care.slot_time"))}</label><input type="time" class="input" value="${escapeHtml(s.time || "08:30")}" onchange="onMealSlotField('${escapeHtml(sk)}', 'time', this.value)"></div>
+          <div class="field">
+            <label class="meta-txt">${escapeHtml(t("care.slot_dish"))}</label>
+            <div class="slot-dish-row">
+              <input type="text" id="meal-dish-inp-${escapeHtml(sk)}" class="input" value="${escapeHtml(isHi ? (s.name_hi || s.name_en) : (s.name_en || s.name_hi))}" placeholder="e.g., chicken burger, oats, dal roti" oninput="onMealSlotField('${escapeHtml(sk)}', 'name', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();estimateMealSlotWithAi('${escapeHtml(sk)}');}">
+              <button type="button" class="btn btn-soft" style="min-height:48px;padding:0.4rem 0.7rem;white-space:nowrap;" ${busy ? "disabled" : ""} onclick="estimateMealSlotWithAi('${escapeHtml(sk)}')">${window.iconSvg("sparkles", 15)} ${escapeHtml(busy ? t("care.ai_estimating") : t("care.ai_nutrients_btn"))}</button>
+            </div>
+          </div>
+          <div class="field"><label class="meta-txt">${escapeHtml(t("care.slot_cal"))}</label><input type="number" class="input" min="0" max="2000" value="${escapeHtml(String(s.cal || 0))}" oninput="onMealSlotField('${escapeHtml(sk)}', 'cal', this.value)"></div>
         </div>
+        <div class="slot-nutrients-strip">
+          <span class="nut-pill">${escapeHtml(t("meals.protein"))} ${Number(s.p || 0)}${escapeHtml(t("meals.g"))}</span>
+          <span class="nut-pill">${escapeHtml(t("meals.carbs") || "Carbs")} ${Number(s.c || 0)}${escapeHtml(t("meals.g"))}</span>
+          <span class="nut-pill">${escapeHtml(t("meals.fat") || "Fat")} ${Number(s.f || 0)}${escapeHtml(t("meals.g"))}</span>
+          <span class="nut-pill">${escapeHtml(t("meals.fiber"))} ${Number(s.fib || 0)}${escapeHtml(t("meals.g"))}</span>
+          <span class="nut-pill">${escapeHtml(t("meals.calcium"))} ${Math.round(Number(s.ca || 0))}${escapeHtml(t("meals.mg"))}</span>
+          <span class="nut-pill">${escapeHtml(t("meals.sodium"))} ${Math.round(Number(s.na || 0))}${escapeHtml(t("meals.mg"))}</span>
+        </div>
+        ${(hNote || swNote) ? `<div class="slot-ai-note">${hNote ? `<div>${escapeHtml(hNote)}</div>` : ""}${swNote ? `<div style="margin-top:0.2rem;"><strong>${escapeHtml(t("care.ai_swap_tip"))}:</strong> ${escapeHtml(swNote)}</div>` : ""}</div>` : ""}
       </div>`;
   }).join("");
+  updateMealTotalsBar();
 }
 
 function getAllDraftExercisesMap() {
@@ -1401,6 +1497,55 @@ function toggleCustomExForm(force) {
   const box = document.getElementById("custom-ex-form-box");
   if (box) box.style.display = showCustomExForm ? "flex" : "none";
 }
+async function generateExerciseWithAi(sourceInput) {
+  if (!activeMemberId) return;
+  const srcEl = document.getElementById(sourceInput === "form" ? "cx-name" : "ai-custom-ex-input");
+  const exName = ((srcEl && srcEl.value) || "").trim();
+  if (exName.length < 2) { showToast(t("care.ex_need_name")); return; }
+  const qBtn = document.getElementById("btn-ai-gen-ex");
+  const fBtn = document.getElementById("btn-cx-ai-fill");
+  const suitBox = document.getElementById("cx-ai-suitability");
+  if (qBtn) qBtn.disabled = true;
+  if (fBtn) fBtn.disabled = true;
+  toggleCustomExForm(true);
+  if (suitBox) { suitBox.style.display = "block"; suitBox.textContent = t("care.ai_filling_ex"); }
+  try {
+    const goalNote = (document.getElementById("fit-ai-goal") && document.getElementById("fit-ai-goal").value) || "";
+    const res = await apiFetch(`/api/member/${activeMemberId}/generate-exercise`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ exercise_name: exName, goal_note: goalNote }),
+    });
+    const ex = res.exercise;
+    if (!ex) throw new Error("Could not generate exercise details");
+    const isHi = window.AM_I18N.getLang() === "hi";
+    pendingAiExMeta = ex;
+    document.getElementById("cx-name").value = isHi ? (ex.name_hi || ex.name_en) : (ex.name_en || ex.name_hi);
+    document.getElementById("cx-dur").value = isHi ? (ex.duration_hi || ex.duration_en) : (ex.duration_en || ex.duration_hi);
+    document.getElementById("cx-secs").value = String(ex.timer_seconds || 60);
+    document.getElementById("cx-type").value = ex.workout_type || "cardio";
+    const bt = document.getElementById("cx-best-time");
+    if (bt) bt.value = isHi ? (ex.recommended_time_hi || ex.recommended_time_en || "") : (ex.recommended_time_en || "");
+    document.getElementById("cx-steps").value = ((isHi ? ex.steps_hi : ex.steps_en) || []).join("\n");
+    document.getElementById("cx-prec").value = isHi ? (ex.precautions_hi || ex.precautions_en || "") : (ex.precautions_en || "");
+    if (suitBox) {
+      const srcBadge = res.source === "gemini" ? t("care.ai_source_gemini") : t("care.ai_source_engine");
+      const note = isHi ? (ex.suitability_note_hi || ex.suitability_note_en || "") : (ex.suitability_note_en || "");
+      suitBox.style.display = "block";
+      suitBox.innerHTML = `<strong>${escapeHtml(srcBadge)}:</strong> ${escapeHtml(note || t("care.ex_generated_ready"))}`;
+    }
+    if (sourceInput === "quick" && srcEl) srcEl.value = "";
+    const formBox = document.getElementById("custom-ex-form-box");
+    if (formBox) formBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    showToast(t("care.ex_generated_ready"));
+  } catch (err) {
+    if (suitBox) { suitBox.style.display = "block"; suitBox.textContent = err.message; }
+    showToast(err.message);
+  } finally {
+    if (qBtn) qBtn.disabled = false;
+    if (fBtn) fBtn.disabled = false;
+  }
+}
 function addCustomExerciseToDraft() {
   if (!fitnessDraft) return;
   const name = (document.getElementById("cx-name").value || "").trim();
@@ -1408,26 +1553,36 @@ function addCustomExerciseToDraft() {
   const dur = (document.getElementById("cx-dur").value || "10 slow reps").trim();
   const secs = Math.max(15, Math.min(3600, parseInt(document.getElementById("cx-secs").value, 10) || 60));
   const wtype = document.getElementById("cx-type").value || "recovery";
+  const bestTime = ((document.getElementById("cx-best-time") && document.getElementById("cx-best-time").value) || "").trim();
   const stepsRaw = (document.getElementById("cx-steps").value || "").split("\n").map((s) => s.trim()).filter(Boolean);
   const prec = (document.getElementById("cx-prec").value || "Stop immediately if you feel pain or dizziness.").trim();
   const newId = `custom_${Math.random().toString(16).slice(2, 10)}`;
   const imgMap = { recovery: "/exercises/chair_yoga.png", cardio: "/exercises/brisk_walk.png", strength: "/exercises/knee_strengthen.png" };
+  const pm = pendingAiExMeta;
   fitnessDraft.custom_exercises.push({
     id: newId,
-    name_en: name, name_hi: name,
-    category_en: "Custom Care Routine", category_hi: "कस्टम अभ्यास",
+    name_en: (pm && pm.name_en) || name,
+    name_hi: (pm && pm.name_hi) || name,
+    category_en: (pm && pm.category_en) || "Custom Care Routine",
+    category_hi: (pm && pm.category_hi) || "कस्टम अभ्यास",
     workout_type: wtype,
     duration_en: dur, duration_hi: dur,
+    recommended_time_en: bestTime, recommended_time_hi: (pm && pm.recommended_time_hi) || bestTime,
+    calories_burned: (pm && pm.calories_burned) || (wtype === "cardio" ? 55 : 30),
+    strain_points: (pm && pm.strain_points) || (wtype === "cardio" ? 12 : 7),
     timer_seconds: secs,
-    steps_en: stepsRaw.length ? stepsRaw : ["Move gently with steady support and breathe naturally."],
-    steps_hi: stepsRaw.length ? stepsRaw : ["स्थिर सहारे के साथ धीरे-धीरे करें और सामान्य सांस लें।"],
-    precautions_en: prec, precautions_hi: prec,
+    steps_en: stepsRaw.length ? stepsRaw : ((pm && pm.steps_en) || ["Move gently with steady support and breathe naturally."]),
+    steps_hi: stepsRaw.length ? ((pm && pm.steps_hi) || stepsRaw) : ((pm && pm.steps_hi) || ["स्थिर सहारे के साथ धीरे-धीरे करें और सामान्य सांस लें।"]),
+    precautions_en: prec, precautions_hi: (pm && pm.precautions_hi) || prec,
     image_file: imgMap[wtype] || "/exercises/chair_yoga.png",
     is_custom: true,
   });
+  pendingAiExMeta = null;
   fitnessDraft.exercise_ids.push(newId);
-  ["cx-name", "cx-dur", "cx-steps", "cx-prec"].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ""; });
+  ["cx-name", "cx-dur", "cx-best-time", "cx-steps", "cx-prec"].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ""; });
   document.getElementById("cx-secs").value = "60";
+  const suitBox = document.getElementById("cx-ai-suitability");
+  if (suitBox) { suitBox.style.display = "none"; suitBox.innerHTML = ""; }
   toggleCustomExForm(false);
   markFitnessDraftCustom();
   renderFitnessPlanEditor();
@@ -1454,6 +1609,9 @@ function renderFitnessPlanEditor() {
     const ex = exMap[eid];
     if (!ex) return "";
     const intLbl = ex.workout_type === "cardio" ? t("move.intensity_moderate") : t("move.intensity_gentle");
+    const bestTime = isHi ? (ex.recommended_time_hi || ex.recommended_time_en || "") : (ex.recommended_time_en || "");
+    const steps = (isHi ? ex.steps_hi : ex.steps_en) || [];
+    const prec = isHi ? (ex.precautions_hi || ex.precautions_en || "") : (ex.precautions_en || "");
     return `
       <div class="ex-edit-row">
         <div class="ex-edit-main">
@@ -1464,7 +1622,8 @@ function renderFitnessPlanEditor() {
               ${ex.is_custom ? `<span class="badge badge-neutral">${escapeHtml(t("care.ex_custom_badge"))}</span>` : ""}
               <span class="badge ${ex.workout_type === 'cardio' ? 'badge-watch' : 'badge-good'}">${escapeHtml(intLbl)}</span>
             </div>
-            <div class="meta-txt">${escapeHtml(isHi ? (ex.duration_hi || ex.duration_en) : (ex.duration_en || ex.duration_hi))}</div>
+            <div class="meta-txt">${escapeHtml(isHi ? (ex.duration_hi || ex.duration_en) : (ex.duration_en || ex.duration_hi))} · ${Math.max(1, Math.round((ex.timer_seconds || 60) / 60))} min</div>
+            ${bestTime ? `<div class="meta-txt" style="color:var(--neem-ink);font-weight:600;">${escapeHtml(t("care.ex_best_time_prefix"))}: ${escapeHtml(bestTime)}</div>` : ""}
           </div>
         </div>
         <div class="ex-edit-actions">
@@ -1472,6 +1631,7 @@ function renderFitnessPlanEditor() {
           <button type="button" class="icon-btn" aria-label="${escapeHtml(t("care.ex_move_down"))}" ${idx === ids.length - 1 ? "disabled" : ""} onclick="moveDraftExercise('${escapeHtml(eid)}', 1)">${window.iconSvg("arrow-down", 16)}</button>
           <button type="button" class="icon-btn" aria-label="${escapeHtml(t("action.remove"))}" onclick="removeDraftExercise('${escapeHtml(eid)}')">${window.iconSvg("trash", 16)}</button>
         </div>
+        ${(steps.length || prec) ? `<details class="ex-directions-details"><summary>${escapeHtml(t("care.view_directions"))}</summary>${steps.length ? `<ol>${steps.map((st) => `<li>${escapeHtml(st)}</li>`).join("")}</ol>` : ""}${prec ? `<p class="meta-txt"><strong>${escapeHtml(t("move.precaution"))}:</strong> ${escapeHtml(prec)}</p>` : ""}</details>` : ""}
       </div>`;
   }).join("") : `<p class="muted-txt">${escapeHtml(t("care.ex_none_selected"))}</p>`;
 
