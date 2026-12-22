@@ -300,8 +300,134 @@ def _generate_secure_invite_code():
     return raw
 
 
+def _get_gemini_key():
+    return ((os.environ.get("GEMINI_API_KEY") or os.environ.get("LLM_API_KEY") or "").strip())
+
+
+def _get_gemini_model():
+    return (os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+
+
+def _get_gemini_lite_model():
+    return (os.environ.get("GEMINI_LITE_MODEL") or "gemini-2.5-flash-lite").strip()
+
+
 def _has_any_gemini_key(profile=None):
-    return bool((os.environ.get("GEMINI_API_KEY") or "").strip())
+    return bool(_get_gemini_key())
+
+
+_LAST_BACKUP_DATE = ""
+BACKUP_LOCK = threading.Lock()
+
+
+def _open_db(path=None):
+    conn = sqlite3.connect(path or DB_PATH, timeout=15.0)
+    try:
+        conn.execute("PRAGMA busy_timeout=15000")
+    except Exception:
+        pass
+    return conn
+
+
+def _backup_sqlite_daily(force=False):
+    global _LAST_BACKUP_DATE
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    with BACKUP_LOCK:
+        if not force and _LAST_BACKUP_DATE == today:
+            return {"skipped": True, "date": today}
+        backup_dir = os.path.join(DATA_DIR, "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+        fname = f"aarogya-{today}.db"
+        dest_path = os.path.join(backup_dir, fname)
+        src = _open_db(DB_PATH)
+        dst = sqlite3.connect(dest_path)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        _LAST_BACKUP_DATE = today
+        # Retain last 7 daily backups
+        files = sorted(
+            f for f in os.listdir(backup_dir)
+            if f.startswith("aarogya-") and f.endswith(".db")
+        )
+        for old in files[:-7]:
+            try:
+                os.remove(os.path.join(backup_dir, old))
+            except Exception:
+                pass
+        return {"ok": True, "filename": fname, "retained": min(len(files), 7), "date": today}
+
+
+def _compute_launch_readiness(conn):
+    cur = conn.cursor()
+    journal_mode = "unknown"
+    try:
+        journal_mode = (cur.execute("PRAGMA journal_mode").fetchone() or ["unknown"])[0]
+    except Exception:
+        pass
+    backup_dir = os.path.join(DATA_DIR, "backups")
+    backups = []
+    if os.path.isdir(backup_dir):
+        backups = sorted(f for f in os.listdir(backup_dir) if f.startswith("aarogya-") and f.endswith(".db"))
+    writable = os.access(DATA_DIR, os.W_OK)
+
+    def _present(*names):
+        return any(bool((os.environ.get(n) or "").strip()) for n in names)
+
+    env_checks = {
+        "SESSION_SECRET": _present("SESSION_SECRET"),
+        "ENCRYPTION_KEY": _present("ENCRYPTION_KEY"),
+        "APP_BASE_URL": _present("APP_BASE_URL"),
+        "ADMIN_ALLOWED_EMAILS": _present("ADMIN_ALLOWED_EMAILS"),
+        "DISABLE_DEMO_MODE": (os.environ.get("DISABLE_DEMO_MODE") or "").strip() == "1",
+        "GEMINI_API_KEY_or_LLM_API_KEY": _present("GEMINI_API_KEY", "LLM_API_KEY"),
+        "STRIPE_SECRET_KEY": _present("STRIPE_SECRET_KEY"),
+        "STRIPE_WEBHOOK_SECRET": _present("STRIPE_WEBHOOK_SECRET"),
+        "WHATSAPP_ACCESS_TOKEN": _present("WHATSAPP_ACCESS_TOKEN"),
+        "WHATSAPP_PHONE_NUMBER_ID": _present("WHATSAPP_PHONE_NUMBER_ID"),
+        "WHATSAPP_APP_SECRET": _present("WHATSAPP_APP_SECRET"),
+        "WHATSAPP_VERIFY_TOKEN": _present("WHATSAPP_VERIFY_TOKEN"),
+        "SMS_PROVIDER_KEY": _present("SMS_PROVIDER_KEY"),
+    }
+
+    unapproved_templates = 0
+    unapproved_rules = 0
+    unapproved_fasting = 0
+    try:
+        unapproved_templates = cur.execute("SELECT COUNT(*) FROM program_templates WHERE status != 'approved'").fetchone()[0]
+        unapproved_rules = cur.execute("SELECT COUNT(*) FROM alert_rules WHERE status != 'approved'").fetchone()[0]
+        unapproved_fasting = cur.execute("SELECT COUNT(*) FROM fasting_calendar WHERE clinician_approved = 0").fetchone()[0]
+    except Exception:
+        pass
+
+    raw_cfg = json.dumps(BUSINESS_CONFIG)
+    todo_count = raw_cfg.count("TODO(decision)")
+    placeholder_plans = sum(1 for p in BUSINESS_CONFIG.get("plans", []) if p.get("is_placeholder"))
+    flags = {f["key"]: f["enabled"] for f in _get_all_flags(conn)}
+
+    billing_live = (os.environ.get("STRIPE_SECRET_KEY") or "").strip().startswith("sk_")
+    wa_live = _present("WHATSAPP_ACCESS_TOKEN") and _present("WHATSAPP_PHONE_NUMBER_ID")
+    checks = [
+        {"key": "storage_wal", "label": "SQLite WAL & writable data dir", "status": "ok" if (writable and str(journal_mode).lower() == "wal") else "warn", "detail": f"DATA_DIR={DATA_DIR} · writable={writable} · mode={journal_mode}"},
+        {"key": "backups", "label": "Daily SQLite backups", "status": "ok" if backups else "warn", "detail": f"{len(backups)} retained · latest={backups[-1] if backups else 'none yet'}"},
+        {"key": "demo_disabled", "label": "Demo mode disabled for production", "status": "ok" if env_checks["DISABLE_DEMO_MODE"] else "block", "detail": "Set DISABLE_DEMO_MODE=1 before public launch"},
+        {"key": "ai_live", "label": "Live Gemini AI configured", "status": "ok" if env_checks["GEMINI_API_KEY_or_LLM_API_KEY"] else "warn", "detail": f"vision/coach={_get_gemini_model()} · regulator={_get_gemini_lite_model()}"},
+        {"key": "stripe_live", "label": "Stripe live billing", "status": "ok" if (billing_live and env_checks["STRIPE_WEBHOOK_SECRET"]) else "warn", "detail": "live" if billing_live else "hosted_test (set STRIPE_SECRET_KEY & STRIPE_WEBHOOK_SECRET)"},
+        {"key": "whatsapp_live", "label": "Meta WhatsApp Cloud API", "status": "ok" if (wa_live and env_checks["WHATSAPP_APP_SECRET"]) else "warn", "detail": "live" if wa_live else "sandbox (set WHATSAPP_ACCESS_TOKEN & PHONE_NUMBER_ID)"},
+        {"key": "clinical_signoff", "label": "Clinical sign-offs complete", "status": "ok" if (unapproved_templates + unapproved_rules + unapproved_fasting) == 0 else "warn", "detail": f"Pending: {unapproved_templates} templates · {unapproved_rules} rules · {unapproved_fasting} fasting drafts"},
+        {"key": "config_placeholders", "label": "Legal/brand TODO(decision) items", "status": "ok" if todo_count == 0 else "warn", "detail": f"{todo_count} TODO(decision) markers · {placeholder_plans} placeholder plans"},
+    ]
+    return {
+        "checks": checks,
+        "storage": {"data_dir": DATA_DIR, "writable": writable, "journal_mode": journal_mode, "backups": backups, "latest_backup": backups[-1] if backups else None},
+        "env_present": env_checks,
+        "providers": {"ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine", "billing": phase_b.get_billing_provider().name, "whatsapp": phase_d.get_whatsapp_provider().name},
+        "clinical_pending": {"program_templates": unapproved_templates, "alert_rules": unapproved_rules, "fasting_calendar": unapproved_fasting},
+        "config_placeholders": {"todo_decision_count": todo_count, "placeholder_plans": placeholder_plans},
+        "feature_flags": flags,
+    }
 
 
 def _utc_now_str():
@@ -332,7 +458,7 @@ def _run_regulator_for_member(member_id):
         briefing_en = dict(state["briefing_en"])
         briefing_hi = dict(state["briefing_hi"])
 
-        gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+        gemini_key = _get_gemini_key()
         if gemini_key and state.get("has_metrics_today"):
             try:
                 sys_s = state["systems"]
@@ -345,7 +471,7 @@ def _run_regulator_for_member(member_id):
                     f"Remaining protein {state['deficit']['protein']}g, calcium {state['deficit']['calcium']}mg. "
                     "Return ONLY valid JSON with keys: headline_en, summary_en, headline_hi, summary_hi (keep English and Hindi strictly separate, max 1 sentence each)."
                 )
-                url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{_get_gemini_lite_model()}:generateContent"
                 req = urllib.request.Request(
                     url,
                     data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"),
@@ -395,6 +521,7 @@ def _background_regulator_loop():
             conn.close()
             for mid in mids:
                 _run_regulator_for_member(mid)
+            _backup_sqlite_daily(force=False)
         except Exception as exc:
             print(f"Background regulator loop error: {exc}")
         time.sleep(300)
@@ -909,7 +1036,12 @@ FITNESS_PLAN_TEMPLATES = [
 # ==============================================================================
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = _open_db(DB_PATH)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+    except Exception:
+        pass
     cur = conn.cursor()
 
     cur.execute("""
@@ -1822,7 +1954,7 @@ def analyze_food_input(data, profile):
                 }
 
     # Optional Server-Side Gemini Multimodal / Text Analysis (env key only)
-    gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    gemini_key = _get_gemini_key()
     if gemini_key and (image_base64 or dish_name):
         try:
             prompt = (
@@ -1835,7 +1967,7 @@ def analyze_food_input(data, profile):
                 "totals ({calories, protein, carbs, fat, fiber, calcium, sodium, potassium}), "
                 "health_notes_en ([]), health_notes_hi ([]). Keep English and Hindi strictly separate."
             )
-            url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{_get_gemini_model()}:generateContent"
             parts = [{"text": prompt}]
             if image_base64:
                 mime = image_base64.split(";")[0].split(":")[1] if "," in image_base64 else "image/jpeg"
@@ -2738,7 +2870,7 @@ def generate_coach_reply(question, lang, state, profile):
             return {"reply": f"मैं दवाइयों, उनकी खुराक बदलने या बीमारी के निदान पर सलाह नहीं दे सकता। कृपया अपनी दवा या लक्षणों के लिए तुरंत अपने डॉक्टर से बात करें। ({disclaimer})", "source": "safety_refusal", "disclaimer": disclaimer}
         return {"reply": f"I cannot give advice on changing medications, doses, or diagnosing conditions. Please speak with your doctor directly about your medicines or symptoms. ({disclaimer})", "source": "safety_refusal", "disclaimer": disclaimer}
 
-    gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    gemini_key = _get_gemini_key()
     sys_s = state["systems"]
     rec, slp, eb = sys_s["recovery"]["score"], sys_s["sleep"]["hours"], sys_s["energy_bank"]["score"]
     deficit = state["deficit"]
@@ -2755,7 +2887,7 @@ def generate_coach_reply(question, lang, state, profile):
                 f"Sugar {lv.get('blood_sugar_fasting')}, remaining protein {deficit['protein']}g, calcium {deficit['calcium']}mg. "
                 f"Answer concisely in 2-3 caring sentences strictly in {lang_name}: {q}"
             )
-            url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{_get_gemini_model()}:generateContent"
             req = urllib.request.Request(
                 url,
                 data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"),
@@ -2814,6 +2946,8 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Permissions-Policy", "geolocation=(), payment=()")
+        if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https":
+            self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; "
@@ -2867,7 +3001,15 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
-            self._send_json({"status": "ok", "version": "3.10.0-phaseF", "background_regulator": REGULATOR_ACTIVE, "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine"})
+            self._send_json({
+                "status": "ok",
+                "version": "3.11.0-launch-ready",
+                "background_regulator": REGULATOR_ACTIVE,
+                "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
+                "gemini_model": _get_gemini_model(),
+                "gemini_lite_model": _get_gemini_lite_model(),
+                "demo_enabled": os.environ.get("DISABLE_DEMO_MODE") != "1",
+            })
             return
 
         if path == "/robots.txt":
@@ -2980,6 +3122,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "plans": plans_list,
                 "feature_flags": {f["key"]: f["enabled"] for f in flags_list},
                 "legal_stubs": BUSINESS_CONFIG.get("legal_stubs", {}),
+                "demo_enabled": os.environ.get("DISABLE_DEMO_MODE") != "1",
                 "disclaimer_en": DISCLAIMER_EN,
                 "disclaimer_hi": DISCLAIMER_HI,
             })
@@ -3208,6 +3351,16 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                     "event_counts": {r[0]: r[1] for r in ev_rows},
                     "families": families_meta,
                 })
+                return
+
+            if path == "/api/admin/launch-readiness":
+                if not _is_platform_admin(user):
+                    conn.close()
+                    self._send_json({"error": "Platform admin access required"}, 403)
+                    return
+                rep = _compute_launch_readiness(conn)
+                conn.close()
+                self._send_json(rep)
                 return
 
             if path == "/api/privacy/settings":
@@ -3862,6 +4015,13 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json({"error": "Platform admin access required"}, 403)
                 return
+            if path == "/api/admin/backup-now":
+                res = _backup_sqlite_daily(force=True)
+                _write_audit(conn, user, "db_backup_manual", "database", res.get("filename", ""))
+                conn.commit()
+                conn.close()
+                self._send_json(res)
+                return
             if path == "/api/admin/flags":
                 fkey = (data.get("key") or "").strip()
                 enabled = 1 if data.get("enabled") else 0
@@ -4445,7 +4605,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.10.0-phaseF (Spec 2 Phase F Partners, Directory & Economics) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.11.0-launch-ready (WAL + Backups + Gemini 2.5 + Live Stripe/Meta Adapters) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 

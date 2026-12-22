@@ -237,12 +237,46 @@ class SmsFallbackProvider(MessagingProvider):
         return {"ok": True, "provider_id": f"sms_fb_{secrets.token_hex(8)}", "error": ""}
 
 
+class MetaCloudWhatsAppProvider(MessagingProvider):
+    """Zero-dependency Meta WhatsApp Cloud API adapter (v21.0)."""
+    name = "meta_cloud_api"
+
+    def send(self, phone, body_text, template_key="", simulate_outage=False):
+        import urllib.request
+        if simulate_outage:
+            return {"ok": False, "provider_id": f"wamid_fail_{secrets.token_hex(6)}", "error": "Simulated WhatsApp provider outage"}
+        token = (os.environ.get("WHATSAPP_ACCESS_TOKEN") or "").strip()
+        phone_id = (os.environ.get("WHATSAPP_PHONE_NUMBER_ID") or "").strip()
+        to_digits = re.sub(r"[^0-9]", "", str(phone or ""))
+        if not token or not phone_id or not to_digits:
+            return {"ok": False, "provider_id": "", "error": "Missing WhatsApp credentials or phone number"}
+        payload = {"messaging_product": "whatsapp", "to": to_digits}
+        if template_key and not (os.environ.get("WHATSAPP_SEND_TEXT_ONLY") == "1"):
+            payload["type"] = "template"
+            payload["template"] = {"name": template_key, "language": {"code": "en"}}
+        else:
+            payload["type"] = "text"
+            payload["text"] = {"preview_url": False, "body": str(body_text or "")[:1000]}
+        url = f"https://graph.facebook.com/v21.0/{phone_id}/messages"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                wamid = ((data.get("messages") or [{}])[0]).get("id", f"wamid_{secrets.token_hex(6)}")
+                return {"ok": True, "provider_id": wamid, "error": ""}
+        except Exception as exc:
+            return {"ok": False, "provider_id": "", "error": f"Meta Cloud API error: {exc}"}
+
+
 def get_whatsapp_provider():
-    p = SandboxWhatsAppProvider()
     if (os.environ.get("WHATSAPP_ACCESS_TOKEN") or "").strip() and (os.environ.get("WHATSAPP_PHONE_NUMBER_ID") or "").strip():
-        # Live Meta Cloud API wiring point once Aman provides verified sender credentials
-        p.name = "meta_cloud_api_configured"
-    return p
+        return MetaCloudWhatsAppProvider()
+    return SandboxWhatsAppProvider()
 
 
 def _ensure_thread(conn, family_id, member_id, phone=""):

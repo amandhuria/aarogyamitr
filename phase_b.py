@@ -538,12 +538,77 @@ class HostedTestBillingProvider(BillingProvider):
         }
 
 
+class StripeLiveBillingProvider(BillingProvider):
+    """Zero-dependency Stripe REST adapter (activates when STRIPE_SECRET_KEY starts with sk_)."""
+    name = "stripe_live"
+
+    def _post_form(self, endpoint, fields):
+        import urllib.parse
+        import urllib.request
+        key = (os.environ.get("STRIPE_SECRET_KEY") or "").strip()
+        req = urllib.request.Request(
+            f"https://api.stripe.com{endpoint}",
+            data=urllib.parse.urlencode(fields).encode("utf-8"),
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def create_checkout(self, order_id, plan_row, currency, amount_cents, base_url):
+        plan_key = str(plan_row.get("plan_key") or "family")
+        interval = str(plan_row.get("interval") or "month")
+        cur_code = str(currency or "USD").upper()
+        base = (os.environ.get("APP_BASE_URL") or base_url or "https://web-production-cba1251b.up.railway.app").rstrip("/")
+        mode = "payment" if plan_key == "program_90d" else "subscription"
+        price_env = f"STRIPE_PRICE_{plan_key.upper()}_{interval.upper()}_{cur_code}"
+        price_id = (os.environ.get(price_env) or "").strip()
+        fields = {
+            "mode": mode,
+            "success_url": f"{base}/app?checkout=success&order={order_id}",
+            "cancel_url": f"{base}/app?checkout=cancel&order={order_id}",
+            "line_items[0][quantity]": "1",
+            "metadata[order_id]": str(order_id),
+            "metadata[plan_key]": plan_key,
+        }
+        if price_id:
+            fields["line_items[0][price]"] = price_id
+        else:
+            fields["line_items[0][price_data][currency]"] = cur_code.lower()
+            fields["line_items[0][price_data][unit_amount]"] = str(int(amount_cents))
+            fields["line_items[0][price_data][product_data][name]"] = f"AarogyaMitr — {plan_row.get('name_en') or plan_key}"
+            if mode == "subscription":
+                fields["line_items[0][price_data][recurring][interval]"] = "year" if interval == "year" else "month"
+        if mode == "subscription" and plan_key == "care_circle":
+            fields["subscription_data[trial_period_days]"] = "14"
+        try:
+            sess = self._post_form("/v1/checkout/sessions", fields)
+            return {"provider": self.name, "session_id": sess.get("id", ""), "checkout_url": sess.get("url", ""), "test_mode": False}
+        except Exception as exc:
+            return {"provider": self.name, "error": f"Stripe checkout error: {exc}", "test_mode": False}
+
+    def end_trial_now(self, provider_subscription_id):
+        if not (provider_subscription_id or "").startswith("sub_"):
+            return {"ok": False, "skipped": True}
+        try:
+            res = self._post_form(f"/v1/subscriptions/{provider_subscription_id}", {"trial_end": "now"})
+            return {"ok": True, "subscription_id": res.get("id")}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def issue_refund(self, payment_intent_id):
+        if not (payment_intent_id or "").startswith("pi_"):
+            return {"ok": False, "skipped": True}
+        try:
+            res = self._post_form("/v1/refunds", {"payment_intent": payment_intent_id})
+            return {"ok": True, "refund_id": res.get("id")}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+
 def get_billing_provider():
-    if (os.environ.get("STRIPE_SECRET_KEY") or "").strip():
-        # Placeholder adapter until Aman supplies live Stripe account & price IDs (Spec 2 Sec 13 #1)
-        p = HostedTestBillingProvider()
-        p.name = "stripe_configured_pending_price_ids"
-        return p
+    if (os.environ.get("STRIPE_SECRET_KEY") or "").strip().startswith("sk_"):
+        return StripeLiveBillingProvider()
     return HostedTestBillingProvider()
 
 
