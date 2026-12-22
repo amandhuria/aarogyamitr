@@ -246,12 +246,14 @@ textarea:focus-visible,
   padding: 4px;
 }
 .seg-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
   flex: 1 1 auto; min-height: 48px;
   padding: 0.5rem 0.75rem;
   border: 1px solid transparent; border-radius: 10px;
   background: transparent; color: var(--ink-sec);
   font-weight: 700; font-size: 0.92rem; cursor: pointer;
   white-space: nowrap; text-align: center;
+  line-height: 1.2; vertical-align: middle;
 }
 .seg-btn.active {
   background: var(--surface); color: var(--neem-ink);
@@ -737,4 +739,96 @@ textarea:focus-visible,
 }
 @media (min-width: 1024px) {
   .adm-mobile-nav { display: none !important; }
+}
+
+/* Editable Meal & Exercise Plans + AI Plan Advisor (v3.14.0) */
+.ai-suggest-card {
+  display: flex; flex-direction: column; gap: 0.75rem;
+  padding: 1rem;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+  border-left: 4px solid var(--neem);
+  border-radius: var(--r-row);
+}
+.ai-suggest-result {
+  display: flex; flex-direction: column; gap: 0.65rem;
+  padding: 0.9rem;
+  background: var(--surface);
+  border: 1.5px solid var(--neem);
+  border-radius: var(--r-row);
+}
+.ai-preview-list {
+  margin: 0; padding-left: 1.2rem;
+  display: flex; flex-direction: column; gap: 0.25rem;
+  color: var(--ink-sec); font-size: 0.92rem;
+}
+.plan-editor-box {
+  display: flex; flex-direction: column; gap: 0.75rem;
+  padding: 1rem;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-row);
+}
+.plan-section-lbl {
+  font-size: 0.95rem; font-weight: 700; color: var(--ink);
+  display: flex; align-items: center; gap: 0.4rem;
+}
+.slot-edit-card {
+  display: flex; flex-direction: column; gap: 0.55rem;
+  padding: 0.85rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-row);
+}
+.slot-edit-grid {
+  display: grid; gap: 0.55rem;
+  grid-template-columns: 1fr;
+}
+@media (min-width: 640px) {
+  .slot-edit-grid { grid-template-columns: 110px 1fr 110px; align-items: end; }
+}
+.ex-edit-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.65rem;
+  padding: 0.7rem 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-row);
+  flex-wrap: wrap;
+}
+.ex-edit-main {
+  display: flex; align-items: center; gap: 0.65rem;
+  flex: 1 1 200px; min-width: 0;
+}
+.ex-edit-actions {
+  display: flex; align-items: center; gap: 0.35rem;
+  flex-shrink: 0;
+}
+.ex-edit-actions .icon-btn {
+  width: 44px; height: 44px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.ex-lib-grid {
+  display: grid; gap: 0.6rem;
+  grid-template-columns: 1fr;
+}
+@media (min-width: 640px) {
+  .ex-lib-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.ex-lib-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
+  padding: 0.65rem;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-row);
+}
+.ex-lib-item.in-routine {
+  background: var(--neem-soft);
+  border-color: var(--neem);
+}
+.custom-ex-box {
+  display: flex; flex-direction: column; gap: 0.65rem;
+  padding: 0.9rem;
+  background: var(--surface);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--r-row);
 }

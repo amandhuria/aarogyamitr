@@ -27,6 +27,19 @@ let checkinPain = 2;
 let journalHabits = {};
 let selectedMealPlanId = "diabetic_low_gi";
 let selectedFitnessPlanId = "joint_knee_care";
+let planDraftMemberId = null;
+let mealDraft = null;
+let fitnessDraft = null;
+let aiSuggestions = { meal: null, fitness: null };
+let showExLibrary = false;
+let showCustomExForm = false;
+const RANDOM_BONUS_EXERCISES = [
+  { name_en: "Neck Side Tilt Stretch", name_hi: "गर्दन का हल्का साइड स्ट्रेच", workout_type: "recovery", duration_en: "6 slow holds each side", duration_hi: "दोनों ओर 6 धीमे होल्ड", timer_seconds: 60, steps_en: ["Sit upright with relaxed shoulders.", "Tilt your right ear gently toward your right shoulder and hold 5 seconds.", "Return to center and switch sides slowly."], steps_hi: ["कंधे ढीले रखकर सीधे बैठें।", "दायां कान हल्के से दाएं कंधे की ओर झुकाएं और 5 सेकंड रुकें।", "मध्य में आकर दूसरी ओर धीरे दोहराएं।"], precautions_en: "Never roll the neck backward forcefully.", precautions_hi: "गर्दन को जबरदस्ती पीछे न घुमाएं।" },
+  { name_en: "Seated Torso Twist", name_hi: "कुर्सी पर हल्का कमर घुमाव", workout_type: "recovery", duration_en: "5 gentle twists each side", duration_hi: "दोनों ओर 5 हल्के घुमाव", timer_seconds: 60, steps_en: ["Sit tall with feet flat on the floor.", "Place right hand on outer left knee and gently turn chest left.", "Breathe calmly for 5 seconds, then switch sides."], steps_hi: ["पैर ज़मीन पर टिकाकर सीधे बैठें।", "दायां हाथ बाएं घुटने पर रखकर सीने को हल्के से बाईं ओर मोड़ें।", "5 सेकंड सामान्य सांस लें और फिर दूसरी ओर दोहराएं।"], precautions_en: "Keep the twist gentle; stop if lower back hurts.", precautions_hi: "मोड़ बिल्कुल हल्का रखें; कमर दर्द होने पर रुकें।" },
+  { name_en: "Seated Toe Taps & Heel Lifts", name_hi: "बैठकर पंजे व एड़ी टैप", workout_type: "cardio", duration_en: "90 seconds gentle rhythm", duration_hi: "90 सेकंड आरामदायक लय", timer_seconds: 90, steps_en: ["Sit tall with feet flat on the floor.", "Lift both toes up leaving heels down, then lower softly.", "Alternate lifting heels up leaving toes down in a steady rhythm."], steps_hi: ["पैर ज़मीन पर रखकर सीधे बैठें।", "एड़ियां टिकाकर दोनों पंजे ऊपर उठाएं और नीचे रखें।", "फिर पंजे टिकाकर एड़ियां उठाएं और लयबद्ध रूप से दोहराएं।"], precautions_en: "Pause if calves feel tight or cramping.", precautions_hi: "पिंडली में ऐंठन होने पर आराम करें।" },
+  { name_en: "Palming Eye Relaxation", name_hi: "हथेली से आंखों को विश्राम", workout_type: "recovery", duration_en: "2 minutes calm rest", duration_hi: "2 मिनट शांत विश्राम", timer_seconds: 120, steps_en: ["Rub both palms gently together until comfortably warm.", "Close eyes and cup warm palms softly over them without pressing.", "Take slow, quiet breaths for 2 minutes."], steps_hi: ["दोनों हथेलियों को हल्के से रगड़कर गर्म करें।", "आंखें बंद करके हथेलियों को बिना दबाव दिए आंखों पर रखें।", "2 मिनट तक शांत और धीमी सांस लें।"], precautions_en: "Keep hands clean and never press on the eyelids.", precautions_hi: "हाथ साफ रखें और पलकों पर दबाव न डालें।" },
+  { name_en: "Seated Cat-Cow Spine Stretch", name_hi: "कुर्सी पर हल्की रीढ़ लचीलापन मुद्रा", workout_type: "recovery", duration_en: "8 slow breath cycles", duration_hi: "8 धीमी सांस चक्र", timer_seconds: 90, steps_en: ["Sit forward on a sturdy chair with hands on your knees.", "Inhale, gently lift chest and look slightly ahead.", "Exhale, round your back comfortably and draw chin slightly down."], steps_hi: ["मजबूत कुर्सी पर बैठें और दोनों हाथ घुटनों पर रखें।", "सांस लेते हुए सीना हल्का आगे और ऊपर उठाएं।", "सांस छोड़ते हुए पीठ हल्की गोल करें और ठोड़ी नीचे लाएं।"], precautions_en: "Move smoothly with breath and stay within comfort.", precautions_hi: "सांस के साथ आरामदायक दायरे में धीरे-धीरे करें।" },
+];
 let lastGeneratedInvite = { code: "", invite_url: "" };
 let lastFocusedEl = null;
 let lastParentTab = "today";
@@ -834,14 +847,15 @@ function renderParentShell() {
           <div class="row-between wrap">
             <h2 class="card-title">${escapeHtml(isHi ? ex.name_hi : ex.name_en)}</h2>
             <div class="ex-meta-row">
+              ${ex.is_custom ? `<span class="badge badge-neutral">${escapeHtml(t("care.ex_custom_badge"))}</span>` : ""}
               ${inPlan ? `<span class="badge badge-neem">${escapeHtml(t("move.in_plan"))}</span>` : `<span class="badge badge-neutral">${escapeHtml(t("move.wellness"))}</span>`}
               <span class="badge ${ex.workout_type === 'cardio' ? 'badge-watch' : 'badge-good'}">${escapeHtml(ex.workout_type === "cardio" ? t("move.intensity_moderate") : t("move.intensity_gentle"))}</span>
               ${isDone ? statusBadgeHtml("good", t("task.done")) : ""}
             </div>
           </div>
           <p class="muted-txt">${escapeHtml(isHi ? ex.duration_hi : ex.duration_en)}</p>
-          <ol class="ex-steps">${(isHi ? ex.steps_hi : ex.steps_en).map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
-          <div class="watch-box"><strong>${escapeHtml(t("move.precaution"))}:</strong> ${escapeHtml(isHi ? ex.precautions_hi : ex.precautions_en)}</div>
+          <ol class="ex-steps">${((isHi ? ex.steps_hi : ex.steps_en) || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
+          <div class="watch-box"><strong>${escapeHtml(t("move.precaution"))}:</strong> ${escapeHtml((isHi ? ex.precautions_hi : ex.precautions_en) || "")}</div>
           <div class="row-gap wrap">
             <button class="btn btn-primary btn-lg" style="flex:1;" onclick="openTimer('${escapeHtml(ex.id)}')" type="button">${window.iconSvg("play", 20)} ${escapeHtml(t("action.start"))}</button>
             <button class="btn btn-soft btn-lg" onclick="logWorkout('${escapeHtml(ex.id)}')" type="button">${window.iconSvg("check", 20)} ${escapeHtml(t("action.complete"))}</button>
@@ -1003,8 +1017,9 @@ function renderCaregiverShell() {
   // Plans tab
   const activeCard = members.find((x) => x.id === activeMemberId) || members[0];
   if (activeCard) {
-    selectedMealPlanId = selectedMealPlanId || (activeCard.assigned_meal_plan && activeCard.assigned_meal_plan.plan_id) || (templates.meal_plans[0] && templates.meal_plans[0].id);
-    selectedFitnessPlanId = selectedFitnessPlanId || (activeCard.assigned_fitness_plan && activeCard.assigned_fitness_plan.plan_id) || (templates.fitness_plans[0] && templates.fitness_plans[0].id);
+    if (planDraftMemberId !== activeCard.id || !mealDraft || !fitnessDraft) {
+      initPlanDraftsFromMember(activeCard);
+    }
     const th = activeCard.alert_thresholds || {};
     document.getElementById("th-bp-sys").value = th.bp_sys_urgent || 180;
     document.getElementById("th-bp-dia").value = th.bp_dia_urgent || 120;
@@ -1014,6 +1029,10 @@ function renderCaregiverShell() {
     document.getElementById("th-clinician-confirm").checked = Boolean(th.clinician_confirmed);
   }
   renderPlanTemplates();
+  renderMealPlanEditor();
+  renderFitnessPlanEditor();
+  renderAiSuggestionCard("meal");
+  renderAiSuggestionCard("fitness");
 
   // Trends tab (FULL parity: vitals + history, sleep + 7d bank, mood/pain/habits, meals + nutrients, exercises + target strain, advanced insights)
   setText("cg-trends-source-line", dash.is_demo ? t("care.source_demo") : t("care.source_manual"));
@@ -1111,20 +1130,463 @@ function setPlanSubTab(tab, btn) {
   document.getElementById("plan-thresholds-panel").style.display = tab === "thresholds" ? "flex" : "none";
 }
 
+function initPlanDraftsFromMember(memberCard) {
+  planDraftMemberId = memberCard.id;
+  aiSuggestions = { meal: null, fitness: null };
+  const amp = memberCard.assigned_meal_plan;
+  const mealTpl = (amp && templates.meal_plans.find((p) => p.id === amp.plan_id)) || templates.meal_plans[0];
+  if (amp && amp.slots && Object.keys(amp.slots).length) {
+    selectedMealPlanId = amp.plan_id || (mealTpl && mealTpl.id) || "custom";
+    mealDraft = {
+      plan_id: selectedMealPlanId,
+      plan_name_en: amp.plan_name_en || (mealTpl && mealTpl.name_en) || "Custom Meal Plan",
+      plan_name_hi: amp.plan_name_hi || (mealTpl && mealTpl.name_hi) || "कस्टम आहार योजना",
+      slots: JSON.parse(JSON.stringify(amp.slots)),
+    };
+    const mn = document.getElementById("meal-caregiver-note");
+    if (mn) mn.value = amp.caregiver_note_en || amp.caregiver_note_hi || "";
+  } else if (mealTpl) {
+    selectedMealPlanId = mealTpl.id;
+    mealDraft = {
+      plan_id: mealTpl.id,
+      plan_name_en: mealTpl.name_en,
+      plan_name_hi: mealTpl.name_hi,
+      slots: JSON.parse(JSON.stringify(mealTpl.slots)),
+    };
+  }
+  const afp = memberCard.assigned_fitness_plan;
+  const fitTpl = (afp && templates.fitness_plans.find((p) => p.id === afp.plan_id)) || templates.fitness_plans[0];
+  if (afp && Array.isArray(afp.exercise_ids)) {
+    selectedFitnessPlanId = afp.plan_id || (fitTpl && fitTpl.id) || "custom";
+    fitnessDraft = {
+      plan_id: selectedFitnessPlanId,
+      plan_name_en: afp.plan_name_en || (fitTpl && fitTpl.name_en) || "Custom Exercise Routine",
+      plan_name_hi: afp.plan_name_hi || (fitTpl && fitTpl.name_hi) || "कस्टम व्यायाम दिनचर्या",
+      exercise_ids: [...afp.exercise_ids],
+      custom_exercises: JSON.parse(JSON.stringify(afp.custom_exercises || [])),
+    };
+    const fn = document.getElementById("fitness-caregiver-note");
+    if (fn) fn.value = afp.caregiver_note_en || afp.caregiver_note_hi || "";
+  } else if (fitTpl) {
+    selectedFitnessPlanId = fitTpl.id;
+    fitnessDraft = {
+      plan_id: fitTpl.id,
+      plan_name_en: fitTpl.name_en,
+      plan_name_hi: fitTpl.name_hi,
+      exercise_ids: [...fitTpl.exercise_ids],
+      custom_exercises: [],
+    };
+  }
+}
+
+function selectMealTemplate(tplId) {
+  const tpl = templates.meal_plans.find((p) => p.id === tplId);
+  if (!tpl) return;
+  selectedMealPlanId = tpl.id;
+  mealDraft = {
+    plan_id: tpl.id,
+    plan_name_en: tpl.name_en,
+    plan_name_hi: tpl.name_hi,
+    slots: JSON.parse(JSON.stringify(tpl.slots)),
+  };
+  renderPlanTemplates();
+  renderMealPlanEditor();
+}
+
+function selectFitnessTemplate(tplId) {
+  const tpl = templates.fitness_plans.find((p) => p.id === tplId);
+  if (!tpl) return;
+  selectedFitnessPlanId = tpl.id;
+  fitnessDraft = {
+    plan_id: tpl.id,
+    plan_name_en: tpl.name_en,
+    plan_name_hi: tpl.name_hi,
+    exercise_ids: [...tpl.exercise_ids],
+    custom_exercises: [],
+  };
+  renderPlanTemplates();
+  renderFitnessPlanEditor();
+}
+
 function renderPlanTemplates() {
   const isHi = window.AM_I18N.getLang() === "hi";
   document.getElementById("meal-plan-templates-list").innerHTML = templates.meal_plans.map((p) => `
-    <button type="button" class="tpl-card ${p.id === selectedMealPlanId ? 'selected' : ''}" onclick="selectedMealPlanId='${p.id}';renderPlanTemplates();">
+    <button type="button" class="tpl-card ${p.id === selectedMealPlanId ? 'selected' : ''}" onclick="selectMealTemplate('${escapeHtml(p.id)}')">
       <strong>${escapeHtml(isHi ? p.name_hi : p.name_en)}</strong>
       <span>${escapeHtml(isHi ? p.focus_hi : p.focus_en)}</span>
       <span>${escapeHtml(isHi ? p.author_hi : p.author_en)} · ${escapeHtml(t("care.reviewed", { date: p.last_reviewed || "" }))} · ${escapeHtml(isHi ? p.who_for_hi : p.who_for_en)}</span>
     </button>`).join("");
   document.getElementById("fitness-plan-templates-list").innerHTML = templates.fitness_plans.map((p) => `
-    <button type="button" class="tpl-card ${p.id === selectedFitnessPlanId ? 'selected' : ''}" onclick="selectedFitnessPlanId='${p.id}';renderPlanTemplates();">
+    <button type="button" class="tpl-card ${p.id === selectedFitnessPlanId ? 'selected' : ''}" onclick="selectFitnessTemplate('${escapeHtml(p.id)}')">
       <strong>${escapeHtml(isHi ? p.name_hi : p.name_en)}</strong>
       <span>${escapeHtml(isHi ? p.focus_hi : p.focus_en)}</span>
       <span>${escapeHtml(isHi ? p.author_hi : p.author_en)} · ${escapeHtml(t("care.reviewed", { date: p.last_reviewed || "" }))} · ${escapeHtml(isHi ? p.who_for_hi : p.who_for_en)}</span>
     </button>`).join("");
+}
+
+function markMealDraftCustom() {
+  if (!mealDraft) return;
+  if (mealDraft.plan_id !== "ai_suggested") {
+    mealDraft.plan_id = "custom";
+    selectedMealPlanId = "custom";
+    renderPlanTemplates();
+  }
+}
+function onMealDraftNameChange(val) {
+  if (!mealDraft) return;
+  if (window.AM_I18N.getLang() === "hi") { mealDraft.plan_name_hi = val; if (!mealDraft.plan_name_en) mealDraft.plan_name_en = val; }
+  else { mealDraft.plan_name_en = val; if (!mealDraft.plan_name_hi) mealDraft.plan_name_hi = val; }
+  markMealDraftCustom();
+}
+function onMealSlotField(sk, field, val) {
+  if (!mealDraft || !mealDraft.slots[sk]) return;
+  const s = mealDraft.slots[sk];
+  if (field === "name") {
+    if (window.AM_I18N.getLang() === "hi") { s.name_hi = val; s.name_en = s.name_en || val; }
+    else { s.name_en = val; s.name_hi = s.name_hi || val; }
+  } else if (field === "cal") {
+    s.cal = Math.max(0, parseInt(val, 10) || 0);
+  } else {
+    s[field] = val;
+  }
+  markMealDraftCustom();
+}
+function onMealSlotPreset(sk, presetId) {
+  if (!presetId || !mealDraft || !mealDraft.slots[sk]) return;
+  const pr = (presets || []).find((x) => x.id === presetId);
+  if (!pr) return;
+  const sum = (k) => Math.round(((pr.items || []).reduce((acc, it) => acc + (Number(it[k]) || 0), 0)) * 10) / 10;
+  mealDraft.slots[sk] = {
+    ...mealDraft.slots[sk],
+    preset_id: pr.id,
+    name_en: pr.name_en,
+    name_hi: pr.name_hi,
+    cal: Math.round(sum("cal")),
+    p: sum("p"), c: sum("c"), f: sum("f"), fib: sum("fib"), ca: sum("ca"), na: sum("na"), k: sum("k"),
+    image: pr.image || "/sample_foods/thali.jpg",
+  };
+  markMealDraftCustom();
+  renderMealPlanEditor();
+}
+function removeMealSlot(sk) {
+  if (!mealDraft || !mealDraft.slots[sk]) return;
+  if (Object.keys(mealDraft.slots).length <= 1) return;
+  delete mealDraft.slots[sk];
+  markMealDraftCustom();
+  renderMealPlanEditor();
+}
+function addMealSlot(sk) {
+  if (!mealDraft) return;
+  const defaults = { breakfast: "08:30", lunch: "13:00", snack: "17:00", dinner: "19:30" };
+  mealDraft.slots[sk] = { preset_id: null, time: defaults[sk] || "12:00", name_en: "Home-style meal", name_hi: "घर का भोजन", cal: 280, p: 10, c: 38, f: 8, fib: 5, ca: 150, na: 300, k: 350, image: "/sample_foods/thali.jpg" };
+  markMealDraftCustom();
+  renderMealPlanEditor();
+}
+function renderMealPlanEditor() {
+  const editor = document.getElementById("meal-slots-editor");
+  const nameInput = document.getElementById("meal-plan-name-input");
+  const missingEl = document.getElementById("meal-missing-slots");
+  if (!editor || !mealDraft) return;
+  const isHi = window.AM_I18N.getLang() === "hi";
+  if (nameInput && document.activeElement !== nameInput) {
+    nameInput.value = isHi ? (mealDraft.plan_name_hi || mealDraft.plan_name_en) : (mealDraft.plan_name_en || mealDraft.plan_name_hi);
+  }
+  const order = ["breakfast", "lunch", "snack", "dinner"];
+  const missing = order.filter((sk) => !mealDraft.slots[sk]);
+  if (missingEl) {
+    missingEl.innerHTML = missing.map((sk) => `<button type="button" class="btn btn-secondary" style="min-height:38px;padding:0.25rem 0.6rem;font-size:0.85rem;" onclick="addMealSlot('${sk}')">${window.iconSvg("plus", 14)} ${escapeHtml(t("care.slot_add_missing", { slot: t(`meals.${sk}`) }))}</button>`).join("");
+  }
+  const activeCount = order.filter((sk) => mealDraft.slots[sk]).length;
+  const presetOpts = `<option value="">${escapeHtml(t("care.slot_preset_pick"))}</option>` + (presets || []).map((pr) => `<option value="${escapeHtml(pr.id)}">${escapeHtml(isHi ? pr.name_hi : pr.name_en)}</option>`).join("");
+  editor.innerHTML = order.filter((sk) => mealDraft.slots[sk]).map((sk) => {
+    const s = mealDraft.slots[sk];
+    return `
+      <div class="slot-edit-card">
+        <div class="row-between wrap">
+          <strong>${escapeHtml(t(`meals.${sk}`))}</strong>
+          <div class="row-gap wrap">
+            <select class="input" style="min-height:40px;padding:0.35rem 0.6rem;width:auto;max-width:210px;font-size:0.88rem;" aria-label="${escapeHtml(t("care.slot_preset_pick"))}" onchange="onMealSlotPreset('${sk}', this.value); this.value='';">${presetOpts}</select>
+            ${activeCount > 1 ? `<button type="button" class="icon-btn" style="width:40px;height:40px;" aria-label="${escapeHtml(t("care.slot_remove"))}" onclick="removeMealSlot('${sk}')">${window.iconSvg("trash", 16)}</button>` : ""}
+          </div>
+        </div>
+        <div class="slot-edit-grid">
+          <div class="field"><label class="meta-txt">${escapeHtml(t("care.slot_time"))}</label><input type="time" class="input" value="${escapeHtml(s.time || "08:30")}" onchange="onMealSlotField('${sk}', 'time', this.value)"></div>
+          <div class="field"><label class="meta-txt">${escapeHtml(t("care.slot_dish"))}</label><input type="text" class="input" value="${escapeHtml(isHi ? (s.name_hi || s.name_en) : (s.name_en || s.name_hi))}" oninput="onMealSlotField('${sk}', 'name', this.value)"></div>
+          <div class="field"><label class="meta-txt">${escapeHtml(t("care.slot_cal"))}</label><input type="number" class="input" min="0" max="2000" value="${escapeHtml(String(s.cal || 0))}" oninput="onMealSlotField('${sk}', 'cal', this.value)"></div>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+function getAllDraftExercisesMap() {
+  const m = {};
+  (templates.exercises || []).forEach((e) => { m[e.id] = e; });
+  ((fitnessDraft && fitnessDraft.custom_exercises) || []).forEach((e) => { m[e.id] = e; });
+  return m;
+}
+function markFitnessDraftCustom() {
+  if (!fitnessDraft) return;
+  if (fitnessDraft.plan_id !== "ai_suggested") {
+    fitnessDraft.plan_id = "custom";
+    selectedFitnessPlanId = "custom";
+    renderPlanTemplates();
+  }
+}
+function onFitnessDraftNameChange(val) {
+  if (!fitnessDraft) return;
+  if (window.AM_I18N.getLang() === "hi") { fitnessDraft.plan_name_hi = val; if (!fitnessDraft.plan_name_en) fitnessDraft.plan_name_en = val; }
+  else { fitnessDraft.plan_name_en = val; if (!fitnessDraft.plan_name_hi) fitnessDraft.plan_name_hi = val; }
+  markFitnessDraftCustom();
+}
+function toggleExInRoutine(exId) {
+  if (!fitnessDraft) return;
+  const idx = fitnessDraft.exercise_ids.indexOf(exId);
+  if (idx >= 0) fitnessDraft.exercise_ids.splice(idx, 1);
+  else fitnessDraft.exercise_ids.push(exId);
+  markFitnessDraftCustom();
+  renderFitnessPlanEditor();
+}
+function moveDraftExercise(exId, delta) {
+  if (!fitnessDraft) return;
+  const ids = fitnessDraft.exercise_ids;
+  const i = ids.indexOf(exId);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  const tmp = ids[i]; ids[i] = ids[j]; ids[j] = tmp;
+  markFitnessDraftCustom();
+  renderFitnessPlanEditor();
+}
+function removeDraftExercise(exId) {
+  if (!fitnessDraft) return;
+  fitnessDraft.exercise_ids = fitnessDraft.exercise_ids.filter((id) => id !== exId);
+  fitnessDraft.custom_exercises = (fitnessDraft.custom_exercises || []).filter((c) => c.id !== exId);
+  markFitnessDraftCustom();
+  renderFitnessPlanEditor();
+}
+function addRandomExercise() {
+  if (!fitnessDraft) return;
+  const isHi = window.AM_I18N.getLang() === "hi";
+  const inSet = new Set(fitnessDraft.exercise_ids);
+  const available = (templates.exercises || []).filter((e) => !inSet.has(e.id));
+  if (available.length) {
+    const pick = available[Math.floor(Math.random() * available.length)];
+    fitnessDraft.exercise_ids.push(pick.id);
+    markFitnessDraftCustom();
+    renderFitnessPlanEditor();
+    showToast(t("care.ex_added_random", { name: isHi ? pick.name_hi : pick.name_en }));
+    return;
+  }
+  const usedNames = new Set((fitnessDraft.custom_exercises || []).map((c) => c.name_en));
+  const pool = RANDOM_BONUS_EXERCISES.filter((b) => !usedNames.has(b.name_en));
+  const bPick = (pool.length ? pool : RANDOM_BONUS_EXERCISES)[Math.floor(Math.random() * (pool.length || RANDOM_BONUS_EXERCISES.length))];
+  const newId = `custom_${Math.random().toString(16).slice(2, 10)}`;
+  const customObj = {
+    id: newId, ...bPick,
+    category_en: "Custom Care Routine", category_hi: "कस्टम अभ्यास",
+    image_file: bPick.workout_type === "cardio" ? "/exercises/brisk_walk.png" : "/exercises/chair_yoga.png",
+    is_custom: true,
+  };
+  fitnessDraft.custom_exercises.push(customObj);
+  fitnessDraft.exercise_ids.push(newId);
+  markFitnessDraftCustom();
+  renderFitnessPlanEditor();
+  showToast(t("care.ex_added_random", { name: isHi ? customObj.name_hi : customObj.name_en }));
+}
+function toggleExLibrary(force) {
+  showExLibrary = typeof force === "boolean" ? force : !showExLibrary;
+  renderFitnessPlanEditor();
+}
+function toggleCustomExForm(force) {
+  showCustomExForm = typeof force === "boolean" ? force : !showCustomExForm;
+  const box = document.getElementById("custom-ex-form-box");
+  if (box) box.style.display = showCustomExForm ? "flex" : "none";
+}
+function addCustomExerciseToDraft() {
+  if (!fitnessDraft) return;
+  const name = (document.getElementById("cx-name").value || "").trim();
+  if (!name) { showToast(t("care.custom_ex_need_name")); return; }
+  const dur = (document.getElementById("cx-dur").value || "10 slow reps").trim();
+  const secs = Math.max(15, Math.min(3600, parseInt(document.getElementById("cx-secs").value, 10) || 60));
+  const wtype = document.getElementById("cx-type").value || "recovery";
+  const stepsRaw = (document.getElementById("cx-steps").value || "").split("\n").map((s) => s.trim()).filter(Boolean);
+  const prec = (document.getElementById("cx-prec").value || "Stop immediately if you feel pain or dizziness.").trim();
+  const newId = `custom_${Math.random().toString(16).slice(2, 10)}`;
+  const imgMap = { recovery: "/exercises/chair_yoga.png", cardio: "/exercises/brisk_walk.png", strength: "/exercises/knee_strengthen.png" };
+  fitnessDraft.custom_exercises.push({
+    id: newId,
+    name_en: name, name_hi: name,
+    category_en: "Custom Care Routine", category_hi: "कस्टम अभ्यास",
+    workout_type: wtype,
+    duration_en: dur, duration_hi: dur,
+    timer_seconds: secs,
+    steps_en: stepsRaw.length ? stepsRaw : ["Move gently with steady support and breathe naturally."],
+    steps_hi: stepsRaw.length ? stepsRaw : ["स्थिर सहारे के साथ धीरे-धीरे करें और सामान्य सांस लें।"],
+    precautions_en: prec, precautions_hi: prec,
+    image_file: imgMap[wtype] || "/exercises/chair_yoga.png",
+    is_custom: true,
+  });
+  fitnessDraft.exercise_ids.push(newId);
+  ["cx-name", "cx-dur", "cx-steps", "cx-prec"].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ""; });
+  document.getElementById("cx-secs").value = "60";
+  toggleCustomExForm(false);
+  markFitnessDraftCustom();
+  renderFitnessPlanEditor();
+  showToast(t("care.ex_added_custom", { name }));
+}
+function renderFitnessPlanEditor() {
+  const selEl = document.getElementById("fitness-selected-exercises");
+  const libEl = document.getElementById("ex-library-picker");
+  const nameInput = document.getElementById("fitness-plan-name-input");
+  const countBadge = document.getElementById("fitness-routine-count");
+  const libLbl = document.getElementById("lbl-toggle-ex-lib");
+  if (!selEl || !fitnessDraft) return;
+  const isHi = window.AM_I18N.getLang() === "hi";
+  const allLib = templates.exercises || [];
+  if (libLbl) libLbl.textContent = showExLibrary ? t("care.hide_ex_lib") : t("care.browse_ex_lib", { n: allLib.length });
+  if (nameInput && document.activeElement !== nameInput) {
+    nameInput.value = isHi ? (fitnessDraft.plan_name_hi || fitnessDraft.plan_name_en) : (fitnessDraft.plan_name_en || fitnessDraft.plan_name_hi);
+  }
+  const exMap = getAllDraftExercisesMap();
+  const ids = fitnessDraft.exercise_ids || [];
+  if (countBadge) countBadge.textContent = t("care.ex_count_lbl", { n: ids.length });
+
+  selEl.innerHTML = ids.length ? ids.map((eid, idx) => {
+    const ex = exMap[eid];
+    if (!ex) return "";
+    const intLbl = ex.workout_type === "cardio" ? t("move.intensity_moderate") : t("move.intensity_gentle");
+    return `
+      <div class="ex-edit-row">
+        <div class="ex-edit-main">
+          <img class="slot-thumb" src="${escapeHtml(ex.image_file || '/exercises/chair_yoga.png')}" alt="">
+          <div style="min-width:0;">
+            <div class="row-gap wrap" style="gap:0.35rem;">
+              <strong>${escapeHtml(isHi ? (ex.name_hi || ex.name_en) : (ex.name_en || ex.name_hi))}</strong>
+              ${ex.is_custom ? `<span class="badge badge-neutral">${escapeHtml(t("care.ex_custom_badge"))}</span>` : ""}
+              <span class="badge ${ex.workout_type === 'cardio' ? 'badge-watch' : 'badge-good'}">${escapeHtml(intLbl)}</span>
+            </div>
+            <div class="meta-txt">${escapeHtml(isHi ? (ex.duration_hi || ex.duration_en) : (ex.duration_en || ex.duration_hi))}</div>
+          </div>
+        </div>
+        <div class="ex-edit-actions">
+          <button type="button" class="icon-btn" aria-label="${escapeHtml(t("care.ex_move_up"))}" ${idx === 0 ? "disabled" : ""} onclick="moveDraftExercise('${escapeHtml(eid)}', -1)">${window.iconSvg("arrow-up", 16)}</button>
+          <button type="button" class="icon-btn" aria-label="${escapeHtml(t("care.ex_move_down"))}" ${idx === ids.length - 1 ? "disabled" : ""} onclick="moveDraftExercise('${escapeHtml(eid)}', 1)">${window.iconSvg("arrow-down", 16)}</button>
+          <button type="button" class="icon-btn" aria-label="${escapeHtml(t("action.remove"))}" onclick="removeDraftExercise('${escapeHtml(eid)}')">${window.iconSvg("trash", 16)}</button>
+        </div>
+      </div>`;
+  }).join("") : `<p class="muted-txt">${escapeHtml(t("care.ex_none_selected"))}</p>`;
+
+  if (libEl) {
+    libEl.style.display = showExLibrary ? "grid" : "none";
+    if (showExLibrary) {
+      const inSet = new Set(ids);
+      libEl.innerHTML = allLib.map((ex) => {
+        const added = inSet.has(ex.id);
+        return `
+          <div class="ex-lib-item ${added ? 'in-routine' : ''}">
+            <div style="min-width:0;flex:1;">
+              <strong style="display:block;font-size:0.95rem;">${escapeHtml(isHi ? ex.name_hi : ex.name_en)}</strong>
+              <span class="meta-txt">${escapeHtml(isHi ? ex.duration_hi : ex.duration_en)}</span>
+            </div>
+            <button type="button" class="btn ${added ? 'btn-soft' : 'btn-secondary'}" style="min-height:42px;padding:0.35rem 0.7rem;font-size:0.86rem;" onclick="toggleExInRoutine('${escapeHtml(ex.id)}')">${added ? `${window.iconSvg("check", 14)} ${escapeHtml(t("care.ex_in_routine"))}` : `${window.iconSvg("plus", 14)} ${escapeHtml(t("care.ex_add"))}`}</button>
+          </div>`;
+      }).join("");
+    }
+  }
+}
+
+async function requestAiPlanSuggestion(planType) {
+  if (!activeMemberId) return;
+  const isMeal = planType === "meal";
+  const box = document.getElementById(isMeal ? "meal-ai-result" : "fit-ai-result");
+  const goalInput = document.getElementById(isMeal ? "meal-ai-goal" : "fit-ai-goal");
+  const btn = document.getElementById(isMeal ? "btn-ai-suggest-meal" : "btn-ai-suggest-fit");
+  if (box) { box.style.display = "flex"; box.innerHTML = `<div class="ai-suggest-result"><span class="muted-txt">${escapeHtml(t("care.ai_thinking"))}</span></div>`; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiFetch(`/api/member/${activeMemberId}/suggest-plan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan_type: planType, goal_note: (goalInput && goalInput.value) || "" }),
+    });
+    aiSuggestions[planType] = res;
+    renderAiSuggestionCard(planType);
+  } catch (err) {
+    if (box) box.innerHTML = `<div class="urgent-box"><p>${escapeHtml(err.message)}</p></div>`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function renderAiSuggestionCard(planType) {
+  const isMeal = planType === "meal";
+  const box = document.getElementById(isMeal ? "meal-ai-result" : "fit-ai-result");
+  const data = aiSuggestions[planType];
+  if (!box) return;
+  if (!data || !data.suggestion) { box.style.display = "none"; box.innerHTML = ""; return; }
+  const isHi = window.AM_I18N.getLang() === "hi";
+  const s = data.suggestion;
+  const srcLbl = data.source === "gemini" ? t("care.ai_source_gemini") : t("care.ai_source_engine");
+  let previewHtml = "";
+  if (isMeal && s.slots) {
+    previewHtml = `<ul class="ai-preview-list">${["breakfast", "lunch", "snack", "dinner"].filter((k) => s.slots[k]).map((k) => `<li><strong>${escapeHtml(t(`meals.${k}`))}:</strong> ${escapeHtml(isHi ? s.slots[k].name_hi : s.slots[k].name_en)} (${escapeHtml(String(s.slots[k].cal || 0))} ${escapeHtml(t("meals.cal"))})</li>`).join("")}</ul>`;
+  } else if (!isMeal) {
+    const exMap = {};
+    (templates.exercises || []).forEach((e) => { exMap[e.id] = e; });
+    (s.custom_exercises || []).forEach((e) => { exMap[e.id] = e; });
+    previewHtml = `<ul class="ai-preview-list">${(s.exercise_ids || []).map((id) => exMap[id]).filter(Boolean).map((ex) => `<li>${escapeHtml(isHi ? ex.name_hi : ex.name_en)} — ${escapeHtml(isHi ? ex.duration_hi : ex.duration_en)}${ex.is_custom ? ` (${escapeHtml(t("care.ex_custom_badge"))})` : ""}</li>`).join("")}</ul>`;
+  }
+  box.style.display = "flex";
+  box.innerHTML = `
+    <div class="ai-suggest-result">
+      <div class="row-between wrap">
+        <strong>${escapeHtml(isHi ? s.plan_name_hi : s.plan_name_en)}</strong>
+        <span class="badge badge-neem">${window.iconSvg("sparkles", 14)} ${escapeHtml(srcLbl)}</span>
+      </div>
+      <p class="body-txt" style="font-size:0.95rem;"><strong>${escapeHtml(t("care.ai_why"))}:</strong> ${escapeHtml(isHi ? s.rationale_hi : s.rationale_en)}</p>
+      ${previewHtml}
+      <p class="meta-txt">${escapeHtml(isHi ? (s.safety_note_hi || t("disclaimer.plans")) : (s.safety_note_en || t("disclaimer.plans")))}</p>
+      <div class="row-gap wrap">
+        <button type="button" class="btn btn-primary" onclick="applyAiSuggestion('${planType}')">${window.iconSvg("check", 16)} ${escapeHtml(t("care.ai_apply"))}</button>
+      </div>
+    </div>`;
+}
+
+function applyAiSuggestion(planType) {
+  const data = aiSuggestions[planType];
+  if (!data || !data.suggestion) return;
+  const s = data.suggestion;
+  const isHi = window.AM_I18N.getLang() === "hi";
+  if (planType === "meal") {
+    selectedMealPlanId = "ai_suggested";
+    mealDraft = {
+      plan_id: "ai_suggested",
+      plan_name_en: s.plan_name_en,
+      plan_name_hi: s.plan_name_hi,
+      slots: JSON.parse(JSON.stringify(s.slots || {})),
+    };
+    const mn = document.getElementById("meal-caregiver-note");
+    if (mn) mn.value = isHi ? (s.caregiver_note_hi || s.caregiver_note_en || "") : (s.caregiver_note_en || "");
+    renderPlanTemplates();
+    renderMealPlanEditor();
+    const box = document.getElementById("meal-plan-editor-box");
+    if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } else {
+    selectedFitnessPlanId = "ai_suggested";
+    fitnessDraft = {
+      plan_id: "ai_suggested",
+      plan_name_en: s.plan_name_en,
+      plan_name_hi: s.plan_name_hi,
+      exercise_ids: [...(s.exercise_ids || [])],
+      custom_exercises: JSON.parse(JSON.stringify(s.custom_exercises || [])),
+    };
+    const fn = document.getElementById("fitness-caregiver-note");
+    if (fn) fn.value = isHi ? (s.caregiver_note_hi || s.caregiver_note_en || "") : (s.caregiver_note_en || "");
+    renderPlanTemplates();
+    renderFitnessPlanEditor();
+    const box = document.getElementById("fitness-plan-editor-box");
+    if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  showToast(t("care.ai_applied"));
 }
 
 // ---------- Actions ----------
@@ -1462,7 +1924,16 @@ async function resolveCareAlert(aid, action) {
 async function saveAssignedMealPlan() {
   try {
     const n = document.getElementById("meal-caregiver-note").value.trim();
-    await apiFetch(`/api/member/${activeMemberId}/meal-plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan_id: selectedMealPlanId, caregiver_note_en: n, caregiver_note_hi: n, clinician_confirmed: document.getElementById("meal-clinician-confirm").checked }) });
+    const payload = {
+      plan_id: (mealDraft && mealDraft.plan_id) || selectedMealPlanId,
+      plan_name_en: mealDraft ? mealDraft.plan_name_en : undefined,
+      plan_name_hi: mealDraft ? mealDraft.plan_name_hi : undefined,
+      slots: mealDraft ? mealDraft.slots : undefined,
+      caregiver_note_en: n, caregiver_note_hi: n,
+      clinician_confirmed: document.getElementById("meal-clinician-confirm").checked,
+    };
+    await apiFetch(`/api/member/${activeMemberId}/meal-plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    planDraftMemberId = null;
     showToast(t("toast.plan_ok"));
     await refreshAll();
   } catch (err) { showToast(err.message); }
@@ -1470,7 +1941,17 @@ async function saveAssignedMealPlan() {
 async function saveAssignedFitnessPlan() {
   try {
     const n = document.getElementById("fitness-caregiver-note").value.trim();
-    await apiFetch(`/api/member/${activeMemberId}/fitness-plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan_id: selectedFitnessPlanId, caregiver_note_en: n, caregiver_note_hi: n, clinician_confirmed: document.getElementById("fitness-clinician-confirm").checked }) });
+    const payload = {
+      plan_id: (fitnessDraft && fitnessDraft.plan_id) || selectedFitnessPlanId,
+      plan_name_en: fitnessDraft ? fitnessDraft.plan_name_en : undefined,
+      plan_name_hi: fitnessDraft ? fitnessDraft.plan_name_hi : undefined,
+      exercise_ids: fitnessDraft ? fitnessDraft.exercise_ids : undefined,
+      custom_exercises: fitnessDraft ? (fitnessDraft.custom_exercises || []) : [],
+      caregiver_note_en: n, caregiver_note_hi: n,
+      clinician_confirmed: document.getElementById("fitness-clinician-confirm").checked,
+    };
+    await apiFetch(`/api/member/${activeMemberId}/fitness-plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    planDraftMemberId = null;
     showToast(t("toast.plan_ok"));
     await refreshAll();
   } catch (err) { showToast(err.message); }

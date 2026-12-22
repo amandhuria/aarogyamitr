@@ -753,14 +753,99 @@
             </div>
 
             <div id="plan-meal-panel" class="stack-sm">
+              <div class="ai-suggest-card">
+                <div class="row-between wrap">
+                  <div>
+                    <div class="plan-section-lbl"><span data-icon="sparkles" data-icon-size="18"></span><span data-i18n="care.ai_advisor_meal_title">AI meal plan advisor</span></div>
+                    <p class="meta-txt" data-i18n="care.ai_advisor_meal_sub">Suggests balanced home-style Indian meals based on your parent's profile and goal.</p>
+                  </div>
+                </div>
+                <div class="inline-form">
+                  <input type="text" id="meal-ai-goal" class="input" data-i18n-placeholder="care.ai_goal_meal_ph" placeholder="Optional goal (e.g., lighter dinners, more protein, less salt)">
+                  <button class="btn btn-soft" id="btn-ai-suggest-meal" onclick="requestAiPlanSuggestion('meal')" type="button"><span data-icon="sparkles" data-icon-size="18"></span><span data-i18n="care.ai_suggest_meal">Suggest meal plan</span></button>
+                </div>
+                <div id="meal-ai-result" style="display:none;"></div>
+              </div>
+
+              <div class="plan-section-lbl" data-i18n="care.templates_heading">Quick-start templates</div>
               <div id="meal-plan-templates-list" class="stack-sm"></div>
+
+              <div class="plan-editor-box" id="meal-plan-editor-box">
+                <div class="row-between wrap">
+                  <div class="plan-section-lbl"><span data-icon="edit" data-icon-size="18"></span><span data-i18n="care.editor_meal_title">Customize meal plan</span></div>
+                  <div id="meal-missing-slots" class="row-gap wrap"></div>
+                </div>
+                <div class="field">
+                  <label for="meal-plan-name-input" data-i18n="care.plan_name_lbl">Plan name</label>
+                  <input type="text" id="meal-plan-name-input" class="input" oninput="onMealDraftNameChange(this.value)">
+                </div>
+                <div id="meal-slots-editor" class="stack-sm"></div>
+              </div>
+
               <div class="field"><label for="meal-caregiver-note" data-i18n="care.note_ph">Personal note</label><input type="text" id="meal-caregiver-note" class="input" data-i18n-placeholder="care.note_ph"></div>
               <label class="check-row" for="meal-clinician-confirm"><input type="checkbox" id="meal-clinician-confirm"><span data-i18n="care.confirm_meal">Plans are general guidance. I will confirm with my parent's doctor or dietitian.</span></label>
               <button class="btn btn-primary btn-full" onclick="saveAssignedMealPlan()" type="button" data-i18n="care.assign_meal">Assign meal plan</button>
             </div>
 
             <div id="plan-fitness-panel" class="stack-sm" style="display:none;">
+              <div class="ai-suggest-card">
+                <div class="row-between wrap">
+                  <div>
+                    <div class="plan-section-lbl"><span data-icon="sparkles" data-icon-size="18"></span><span data-i18n="care.ai_advisor_fit_title">AI exercise plan advisor</span></div>
+                    <p class="meta-txt" data-i18n="care.ai_advisor_fit_sub">Suggests safe daily movements based on age, ailments, sleep, vitals, and your goal.</p>
+                  </div>
+                </div>
+                <div class="inline-form">
+                  <input type="text" id="fit-ai-goal" class="input" data-i18n-placeholder="care.ai_goal_fit_ph" placeholder="Optional goal (e.g., better knee comfort, indoor walking, evening calm)">
+                  <button class="btn btn-soft" id="btn-ai-suggest-fit" onclick="requestAiPlanSuggestion('fitness')" type="button"><span data-icon="sparkles" data-icon-size="18"></span><span data-i18n="care.ai_suggest_fit">Suggest exercise plan</span></button>
+                </div>
+                <div id="fit-ai-result" style="display:none;"></div>
+              </div>
+
+              <div class="plan-section-lbl" data-i18n="care.templates_heading">Quick-start templates</div>
               <div id="fitness-plan-templates-list" class="stack-sm"></div>
+
+              <div class="plan-editor-box" id="fitness-plan-editor-box">
+                <div class="row-between wrap">
+                  <div class="plan-section-lbl"><span data-icon="edit" data-icon-size="18"></span><span data-i18n="care.editor_fit_title">Customize exercise routine</span></div>
+                  <span class="badge badge-neem" id="fitness-routine-count"></span>
+                </div>
+                <div class="field">
+                  <label for="fitness-plan-name-input" data-i18n="care.plan_name_lbl">Plan name</label>
+                  <input type="text" id="fitness-plan-name-input" class="input" oninput="onFitnessDraftNameChange(this.value)">
+                </div>
+                <div class="row-gap wrap">
+                  <button class="btn btn-soft" onclick="addRandomExercise()" type="button"><span data-icon="shuffle" data-icon-size="18"></span><span data-i18n="care.add_random_ex">Add random exercise</span></button>
+                  <button class="btn btn-secondary" id="btn-toggle-ex-lib" onclick="toggleExLibrary()" type="button"><span data-icon="plus" data-icon-size="18"></span><span id="lbl-toggle-ex-lib">Browse all exercises</span></button>
+                  <button class="btn btn-secondary" id="btn-toggle-custom-ex" onclick="toggleCustomExForm()" type="button"><span data-icon="edit" data-icon-size="18"></span><span data-i18n="care.add_custom_ex">Add custom exercise</span></button>
+                </div>
+
+                <div id="custom-ex-form-box" class="custom-ex-box" style="display:none;">
+                  <div class="grid-2">
+                    <div class="field"><label for="cx-name" data-i18n="care.custom_ex_name">Exercise name</label><input type="text" id="cx-name" class="input" data-i18n-placeholder="care.custom_ex_name_ph"></div>
+                    <div class="field"><label for="cx-dur" data-i18n="care.custom_ex_dur">Duration or reps</label><input type="text" id="cx-dur" class="input" data-i18n-placeholder="care.custom_ex_dur_ph"></div>
+                    <div class="field"><label for="cx-secs" data-i18n="care.custom_ex_secs">Timer (seconds)</label><input type="number" id="cx-secs" class="input" value="60" min="15" max="3600"></div>
+                    <div class="field">
+                      <label for="cx-type" data-i18n="care.custom_ex_type">Intensity</label>
+                      <select id="cx-type" class="input">
+                        <option value="recovery" data-i18n="care.type_recovery">Gentle recovery</option>
+                        <option value="strength" data-i18n="care.type_strength">Mild strength</option>
+                        <option value="cardio" data-i18n="care.type_cardio">Light cardio</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="field"><label for="cx-steps" data-i18n="care.custom_ex_steps">Steps (one per line, optional)</label><textarea id="cx-steps" class="input" rows="2"></textarea></div>
+                  <div class="field"><label for="cx-prec" data-i18n="care.custom_ex_precaution">Safety precaution (optional)</label><input type="text" id="cx-prec" class="input"></div>
+                  <div class="row-gap wrap">
+                    <button class="btn btn-primary" onclick="addCustomExerciseToDraft()" type="button" data-i18n="care.custom_ex_add_btn">Add to routine</button>
+                    <button class="btn btn-secondary" onclick="toggleCustomExForm(false)" type="button" data-i18n="action.close">Close</button>
+                  </div>
+                </div>
+
+                <div id="ex-library-picker" class="ex-lib-grid" style="display:none;"></div>
+                <div id="fitness-selected-exercises" class="stack-sm"></div>
+              </div>
+
               <div class="field"><label for="fitness-caregiver-note" data-i18n="care.note_ph">Personal note</label><input type="text" id="fitness-caregiver-note" class="input" data-i18n-placeholder="care.note_ph"></div>
               <label class="check-row" for="fitness-clinician-confirm"><input type="checkbox" id="fitness-clinician-confirm"><span data-i18n="care.confirm_fit">Plans are general guidance. I will confirm with my parent's doctor or physiotherapist.</span></label>
               <button class="btn btn-primary btn-full" onclick="saveAssignedFitnessPlan()" type="button" data-i18n="care.assign_fit">Assign exercise plan</button>
