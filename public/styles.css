@@ -720,3 +720,21 @@ textarea:focus-visible,
 .switch-row input[type="checkbox"] { width: 24px; height: 24px; accent-color: var(--neem); flex-shrink: 0; }
 .slot-thumb { width: 52px; height: 52px; border-radius: 10px; object-fit: cover; flex-shrink: 0; background: var(--surface-alt); }
 .ex-meta-row { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+
+/* Scrollable Admin mobile/tablet bottom navigation (<1024px) */
+.adm-mobile-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  display: flex; align-items: stretch; gap: 0.15rem;
+  overflow-x: auto; -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  background: var(--surface); border-top: 1px solid var(--border);
+  padding: 0.25rem 0.4rem calc(0.25rem + env(safe-area-inset-bottom));
+}
+.adm-mobile-nav::-webkit-scrollbar { display: none; }
+.adm-mobile-nav .nav-btn {
+  flex: 0 0 auto; min-width: 74px; min-height: 52px;
+  padding: 0.35rem 0.65rem; white-space: nowrap;
+}
+@media (min-width: 1024px) {
+  .adm-mobile-nav { display: none !important; }
+}

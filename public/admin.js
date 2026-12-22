@@ -198,6 +198,40 @@ async function loadAdminOverview() {
         <div class="list-row"><div><strong>${esc(c.code)}</strong><div class="meta-txt">Grants ${esc(c.grants_plan_key)} · ${c.duration_months}mo · ${c.redeemed_count}/${c.max_redemptions} used</div></div><span class="badge ${c.active ? "badge-good" : "badge-neutral"}">${c.active ? "Active" : "Off"}</span></div>`).join("");
     } catch (_) {}
 
+    // Spec 2 Phase F Partners, Directory & Unit Economics
+    try {
+      const prt = await admFetch("/api/admin/partners");
+      document.getElementById("adm-pf-partners-tbody").innerHTML = (prt.partners || []).map((p) => `
+        <tr><td><strong>${esc(p.name)}</strong></td><td>${esc(p.partner_type)}</td><td>${p.min_cohort_size}</td><td><a href="${esc(p.landing_url)}?ff=partners" target="_blank" rel="noopener">${esc(p.landing_url)}</a></td><td><button class="btn btn-secondary" onclick="admAddCodePack(${p.id})" type="button">+ Code pack</button></td></tr>`).join("") || `<tr><td colspan="5" class="muted-txt">No partners yet.</td></tr>`;
+      document.getElementById("adm-pf-codes-tbody").innerHTML = (prt.codes || []).map((c) => `
+        <tr><td><strong>${esc(c.code)}</strong></td><td>#${c.partner_id}</td><td>${esc(c.plan_key)}</td><td>${c.months}</td><td>${c.seats_used} / ${c.seats_total}</td><td>${esc(c.expires_at || "—")}</td></tr>`).join("") || `<tr><td colspan="6" class="muted-txt">No code packs yet.</td></tr>`;
+    } catch (_) {}
+
+    try {
+      const pv = await admFetch("/api/admin/providers");
+      document.getElementById("adm-pf-providers").innerHTML = (pv.providers || []).map((p) => `
+        <div class="list-row"><div><strong>${esc(p.name)}</strong><div class="meta-txt">${esc(p.provider_type)} · ${esc(p.city)} · ${esc(p.fee_notes)}</div></div><span class="badge badge-good">${esc(p.verified_status)}</span></div>`).join("");
+      document.getElementById("adm-pf-leads-tbody").innerHTML = (pv.leads || []).map((l) => `
+        <tr><td>#${l.family_id}</td><td>${esc(l.provider_name)}</td><td>${esc(l.service_requested)}</td><td><span class="badge badge-watch">${esc(l.status)}</span></td><td><select class="input" style="min-height:40px;" onchange="admUpdateLead(${l.id}, this.value)">${["new","contacted","booked","closed"].map((s) => `<option value="${s}" ${s === l.status ? "selected" : ""}>${s}</option>`).join("")}</select></td></tr>`).join("") || `<tr><td colspan="5" class="muted-txt">No referral leads yet.</td></tr>`;
+    } catch (_) {}
+
+    try {
+      const ec = await admFetch("/api/admin/economics");
+      const k = ec.kpis || {};
+      const tot = ec.totals || {};
+      document.getElementById("adm-pf-kpi-grid").innerHTML = `
+        <div class="vital-tile"><span class="meta-txt">Activation (families)</span><strong>${(k.activation && k.activation.families_total) || 0}</strong></div>
+        <div class="vital-tile"><span class="meta-txt">Engagement (meals)</span><strong>${(k.engagement && k.engagement.meals_logged) || 0}</strong></div>
+        <div class="vital-tile"><span class="meta-txt">Delivery (calls)</span><strong>${(k.delivery && k.delivery.completed_calls) || 0}</strong></div>
+        <div class="vital-tile"><span class="meta-txt">Revenue (INR)</span><strong>₹${Number(tot.revenue_inr || 0).toFixed(0)}</strong></div>
+        <div class="vital-tile"><span class="meta-txt">Total cost (INR)</span><strong>₹${Number(tot.total_cost_inr || 0).toFixed(0)}</strong></div>
+        <div class="vital-tile"><span class="meta-txt">Gross margin (INR)</span><strong>₹${Number(tot.gross_margin_inr || 0).toFixed(0)}</strong></div>`;
+      document.getElementById("adm-pf-econ-tbody").innerHTML = (ec.per_family || []).map((f) => `
+        <tr><td>${esc(f.family_name)} (#${f.family_id})</td><td>${esc(f.plan_key)} / ${esc(f.channel)}</td><td>₹${Number(f.revenue_inr).toFixed(2)}</td><td>₹${Number(f.care_partner_cost_inr).toFixed(2)}</td><td>₹${Number(f.messaging_cost_inr).toFixed(2)}</td><td><strong>₹${Number(f.gross_margin_inr).toFixed(2)}</strong></td></tr>`).join("");
+      document.getElementById("adm-pf-by-plan").innerHTML = (ec.by_plan || []).map((b) => `<div class="list-row"><strong>${esc(b.key)} (${b.families})</strong><span>Rev ₹${Number(b.revenue_inr).toFixed(0)} · Margin ₹${Number(b.gross_margin_inr).toFixed(0)}</span></div>`).join("");
+      document.getElementById("adm-pf-by-chan").innerHTML = (ec.by_channel || []).map((b) => `<div class="list-row"><strong>${esc(b.key)} (${b.families})</strong><span>Rev ₹${Number(b.revenue_inr).toFixed(0)} · Margin ₹${Number(b.gross_margin_inr).toFixed(0)}</span></div>`).join("");
+    } catch (_) {}
+
     // Spec 2 Phase E Fasting & Festival Calendar
     try {
       const fc = await admFetch("/api/admin/fasting-calendar");
@@ -307,6 +341,37 @@ async function admAddFasting(e) {
 async function admApproveFasting(id) {
   await admFetch(`/api/admin/fasting-calendar/${id}/approve`, { method: "POST" });
   admToast("Fasting calendar entry approved");
+  loadAdminOverview();
+}
+
+async function admCreatePartner(e) {
+  e.preventDefault();
+  await admFetch("/api/admin/partners", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: document.getElementById("adm-prt-name").value.trim(), partner_type: document.getElementById("adm-prt-type").value }),
+  });
+  document.getElementById("adm-prt-name").value = "";
+  admToast("Partner created");
+  loadAdminOverview();
+}
+
+async function admAddCodePack(pid) {
+  const code = window.prompt("New partner code (e.g. CORP2026):", "");
+  if (!code) return;
+  await admFetch(`/api/admin/partners/${pid}/codes`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: code.trim(), seats_total: 25, plan_key: "family", months: 3 }),
+  });
+  admToast("Code pack issued");
+  loadAdminOverview();
+}
+
+async function admUpdateLead(lid, status) {
+  await admFetch(`/api/admin/providers/leads/${lid}`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  admToast(`Lead #${lid} marked ${status}`);
   loadAdminOverview();
 }
 

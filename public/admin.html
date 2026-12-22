@@ -61,9 +61,12 @@
         <button class="cg-rail-btn" data-adm-nav="clinical" onclick="switchAdmTab('clinical')" type="button"><span data-icon="heart" data-icon-size="20"></span><span>Clinical &amp; programs</span></button>
         <button class="cg-rail-btn" data-adm-nav="billing" onclick="switchAdmTab('billing')" type="button"><span data-icon="bar-chart" data-icon-size="20"></span><span>Billing &amp; refunds</span></button>
         <button class="cg-rail-btn" data-adm-nav="messaging" onclick="switchAdmTab('messaging')" type="button"><span data-icon="message-circle" data-icon-size="20"></span><span>Messaging &amp; cost</span></button>
+        <button class="cg-rail-btn" data-adm-nav="partners" onclick="switchAdmTab('partners')" type="button"><span data-icon="award" data-icon-size="20"></span><span>Partners &amp; directory</span></button>
+        <button class="cg-rail-btn" data-adm-nav="economics" onclick="switchAdmTab('economics')" type="button"><span data-icon="trending-up" data-icon-size="20"></span><span>Economics &amp; KPIs</span></button>
         <button class="cg-rail-btn" data-adm-nav="logs" onclick="switchAdmTab('logs')" type="button"><span data-icon="lock" data-icon-size="20"></span><span>Audit and consent</span></button>
         <div class="cg-rail-footer">
           <a class="btn-link" href="/care-partner">Care Partner console</a>
+          <a class="btn-link" href="/partner">Partner portal</a>
           <a class="btn-link" href="/site">View public site</a>
           <button class="btn btn-secondary btn-full" onclick="admLogout()" type="button"><span data-icon="log-out" data-icon-size="18"></span><span>Sign out</span></button>
         </div>
@@ -188,6 +191,55 @@
           </div>
         </section>
 
+        <section id="adm-tab-partners" class="cg-pane">
+          <h1 class="page-title">Partners and independent provider directory</h1>
+          <div class="card stack-sm admin-table-wrap">
+            <h2 class="card-title">Partners and co-branded pages</h2>
+            <table class="admin-table">
+              <thead><tr><th>Partner</th><th>Type</th><th>Min cohort</th><th>Landing</th><th>Action</th></tr></thead>
+              <tbody id="adm-pf-partners-tbody"></tbody>
+            </table>
+            <form class="inline-form" onsubmit="admCreatePartner(event)" style="margin-top:0.5rem;">
+              <label for="adm-prt-name" class="sr-only">Partner name</label>
+              <input id="adm-prt-name" class="input" placeholder="Employer or bank name" required>
+              <label for="adm-prt-type" class="sr-only">Partner type</label>
+              <select id="adm-prt-type" class="input" style="max-width:150px;"><option value="employer">employer</option><option value="bank">bank</option><option value="insurer">insurer</option><option value="community">community</option></select>
+              <button class="btn btn-primary" type="submit">Add partner</button>
+            </form>
+          </div>
+          <div class="card stack-sm admin-table-wrap">
+            <h2 class="card-title">Code packs and seat usage</h2>
+            <table class="admin-table">
+              <thead><tr><th>Code</th><th>Partner ID</th><th>Plan</th><th>Months</th><th>Seats used</th><th>Expires</th></tr></thead>
+              <tbody id="adm-pf-codes-tbody"></tbody>
+            </table>
+          </div>
+          <div class="card stack-sm admin-table-wrap">
+            <h2 class="card-title">Independent provider directory and leads</h2>
+            <div id="adm-pf-providers" class="list-group"></div>
+            <table class="admin-table" style="margin-top:0.5rem;">
+              <thead><tr><th>Family</th><th>Provider</th><th>Request</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody id="adm-pf-leads-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="adm-tab-economics" class="cg-pane">
+          <h1 class="page-title">Unit economics and KPI dashboards</h1>
+          <div id="adm-pf-kpi-grid" class="vital-grid"></div>
+          <div class="card stack-sm admin-table-wrap">
+            <h2 class="card-title">Per-family monthly unit economics (INR)</h2>
+            <table class="admin-table">
+              <thead><tr><th>Family</th><th>Plan / Channel</th><th>Revenue</th><th>CP cost</th><th>Msg cost</th><th>Margin</th></tr></thead>
+              <tbody id="adm-pf-econ-tbody"></tbody>
+            </table>
+          </div>
+          <div class="grid-2">
+            <div class="card stack-sm"><h2 class="card-title">By plan</h2><div id="adm-pf-by-plan" class="list-group"></div></div>
+            <div class="card stack-sm"><h2 class="card-title">By channel</h2><div id="adm-pf-by-chan" class="list-group"></div></div>
+          </div>
+        </section>
+
         <section id="adm-tab-logs" class="cg-pane">
           <h1 class="page-title">Audit and consent logs</h1>
           <div class="card stack-sm admin-table-wrap">
@@ -208,12 +260,17 @@
       </main>
     </div>
 
-    <nav class="bottom-nav five cg-bottom-nav" aria-label="Admin navigation">
-      <button class="nav-btn active" data-adm-nav="pipeline" onclick="switchAdmTab('pipeline')" type="button"><span data-icon="clipboard" data-icon-size="20"></span><span>Pipeline</span></button>
-      <button class="nav-btn" data-adm-nav="flags" onclick="switchAdmTab('flags')" type="button"><span data-icon="settings" data-icon-size="20"></span><span>Flags</span></button>
-      <button class="nav-btn" data-adm-nav="plans" onclick="switchAdmTab('plans')" type="button"><span data-icon="file-text" data-icon-size="20"></span><span>Plans</span></button>
-      <button class="nav-btn" data-adm-nav="families" onclick="switchAdmTab('families')" type="button"><span data-icon="users" data-icon-size="20"></span><span>Families</span></button>
-      <button class="nav-btn" data-adm-nav="logs" onclick="switchAdmTab('logs')" type="button"><span data-icon="lock" data-icon-size="20"></span><span>Logs</span></button>
+    <nav class="adm-mobile-nav cg-bottom-nav" aria-label="Admin navigation">
+      <button class="nav-btn active" data-adm-nav="pipeline" onclick="switchAdmTab('pipeline')" type="button"><span data-icon="clipboard" data-icon-size="18"></span><span>Pipeline</span></button>
+      <button class="nav-btn" data-adm-nav="flags" onclick="switchAdmTab('flags')" type="button"><span data-icon="settings" data-icon-size="18"></span><span>Flags</span></button>
+      <button class="nav-btn" data-adm-nav="plans" onclick="switchAdmTab('plans')" type="button"><span data-icon="file-text" data-icon-size="18"></span><span>Plans</span></button>
+      <button class="nav-btn" data-adm-nav="families" onclick="switchAdmTab('families')" type="button"><span data-icon="users" data-icon-size="18"></span><span>Families</span></button>
+      <button class="nav-btn" data-adm-nav="clinical" onclick="switchAdmTab('clinical')" type="button"><span data-icon="heart" data-icon-size="18"></span><span>Clinical</span></button>
+      <button class="nav-btn" data-adm-nav="billing" onclick="switchAdmTab('billing')" type="button"><span data-icon="bar-chart" data-icon-size="18"></span><span>Billing</span></button>
+      <button class="nav-btn" data-adm-nav="messaging" onclick="switchAdmTab('messaging')" type="button"><span data-icon="message-circle" data-icon-size="18"></span><span>Messaging</span></button>
+      <button class="nav-btn" data-adm-nav="partners" onclick="switchAdmTab('partners')" type="button"><span data-icon="award" data-icon-size="18"></span><span>Partners</span></button>
+      <button class="nav-btn" data-adm-nav="economics" onclick="switchAdmTab('economics')" type="button"><span data-icon="trending-up" data-icon-size="18"></span><span>Economics</span></button>
+      <button class="nav-btn" data-adm-nav="logs" onclick="switchAdmTab('logs')" type="button"><span data-icon="lock" data-icon-size="18"></span><span>Logs</span></button>
     </nav>
   </div>
 
