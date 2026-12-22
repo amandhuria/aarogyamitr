@@ -552,10 +552,80 @@ def handle_public_webhook_get(handler, qs):
     return True
 
 
+def _resolve_member_by_phone(conn, phone_raw):
+    digits = re.sub(r"[^0-9]", "", str(phone_raw or ""))
+    if not digits:
+        return None, "en"
+    tail = digits[-10:]
+    for tbl in ("whatsapp_opt_ins", "message_threads"):
+        rows = conn.execute(
+            f"SELECT member_id, phone_e164{', language' if tbl == 'whatsapp_opt_ins' else ''} FROM {tbl}"
+        ).fetchall()
+        for r in rows:
+            rd = re.sub(r"[^0-9]", "", str(r[1] or ""))
+            if rd and rd[-10:] == tail:
+                return r[0], (r[2] if len(r) > 2 and r[2] else "en")
+    return None, "en"
+
+
+def _normalize_meta_webhook(conn, data):
+    """Normalize nested Meta WhatsApp Cloud API webhook payload into internal inbound event(s)."""
+    if not isinstance(data, dict) or data.get("object") != "whatsapp_business_account":
+        return None
+    entries = data.get("entry")
+    if not isinstance(entries, list):
+        return None
+    events = []
+    saw_status = False
+    for entry in entries:
+        for chg in (entry.get("changes") or []):
+            val = chg.get("value") or {}
+            if val.get("statuses"):
+                saw_status = True
+            for msg in (val.get("messages") or []):
+                wamid = (msg.get("id") or f"wamid_{secrets.token_hex(8)}").strip()
+                from_digits = re.sub(r"[^0-9]", "", str(msg.get("from") or ""))
+                mtype = (msg.get("type") or "text").lower()
+                text = ""
+                button = ""
+                if mtype == "text":
+                    text = ((msg.get("text") or {}).get("body") or "").strip()
+                elif mtype == "button":
+                    button = ((msg.get("button") or {}).get("text") or "").strip()
+                elif mtype == "interactive":
+                    inter = msg.get("interactive") or {}
+                    button = ((inter.get("button_reply") or {}).get("title") or (inter.get("list_reply") or {}).get("title") or "").strip()
+                    mtype = "button"
+                elif mtype == "image":
+                    text = ((msg.get("image") or {}).get("caption") or "Meal photo").strip()
+                elif mtype == "audio":
+                    text = "[WhatsApp voice note]"
+                mid, lang = _resolve_member_by_phone(conn, from_digits)
+                events.append((wamid, {
+                    "member_id": mid,
+                    "phone": f"+{from_digits}" if from_digits else "",
+                    "lang": lang,
+                    "type": mtype,
+                    "text": text,
+                    "button": button,
+                }))
+    return {"events": events, "saw_status": saw_status}
+
+
 def handle_public_webhook_post(handler, conn, raw_bytes, data, ctx):
     sig = handler.headers.get("X-Hub-Signature-256") or ""
     if not verify_whatsapp_signature(raw_bytes, sig):
         handler._send_json({"error": "Invalid webhook signature"}, 401)
+        return True
+    meta = _normalize_meta_webhook(conn, data)
+    if meta is not None:
+        if not meta["events"]:
+            handler._send_json({"success": True, "ack": "statuses" if meta["saw_status"] else "empty"}, 200)
+            return True
+        results = []
+        for ev_id, payload in meta["events"]:
+            results.append(process_inbound_event(conn, ev_id, payload, ctx, simulate_outage=False))
+        handler._send_json({"success": True, "processed": len(results), "results": results}, 200)
         return True
     event_id = (data.get("event_id") or data.get("id") or f"wh_{secrets.token_hex(8)}").strip()
     res = process_inbound_event(conn, event_id, data, ctx, simulate_outage=bool(data.get("simulate_outage")))

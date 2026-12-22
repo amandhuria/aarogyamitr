@@ -360,6 +360,71 @@ def _backup_sqlite_daily(force=False):
         return {"ok": True, "filename": fname, "retained": min(len(files), 7), "date": today}
 
 
+def _run_live_smoke_test():
+    """Safe, read-only connectivity check against Gemini 2.5, Stripe Live, and Meta WhatsApp."""
+    results = {}
+    # 1. Gemini 2.5
+    gkey = _get_gemini_key()
+    if not gkey:
+        results["gemini"] = {"ok": False, "detail": "GEMINI_API_KEY not set"}
+    else:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{_get_gemini_lite_model()}:generateContent"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps({"contents": [{"parts": [{"text": "Reply OK"}]}]}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "x-goog-api-key": gkey},
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                txt = json.loads(r.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"].strip()
+                results["gemini"] = {"ok": True, "detail": f"{_get_gemini_lite_model()} replied: {txt[:24]}"}
+        except Exception as exc:
+            results["gemini"] = {"ok": False, "detail": f"Gemini check failed: {str(exc)[:120]}"}
+    # 2. Stripe Live
+    skey = (os.environ.get("STRIPE_SECRET_KEY") or "").strip()
+    if not skey:
+        results["stripe"] = {"ok": False, "detail": "STRIPE_SECRET_KEY not set"}
+    else:
+        try:
+            req = urllib.request.Request(
+                "https://api.stripe.com/v1/customers?limit=1",
+                headers={"Authorization": f"Bearer {skey}"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                d = json.loads(r.read().decode("utf-8"))
+                results["stripe"] = {"ok": True, "detail": f"Stripe reachable (mode={'live' if 'live' in skey else 'test'}, count={len(d.get('data') or [])})"}
+        except Exception as exc:
+            results["stripe"] = {"ok": False, "detail": f"Stripe check failed: {str(exc)[:120]}"}
+    # 3. Meta WhatsApp Cloud API
+    wtoken = (os.environ.get("WHATSAPP_ACCESS_TOKEN") or "").strip()
+    wphone = (os.environ.get("WHATSAPP_PHONE_NUMBER_ID") or "").strip()
+    if not (wtoken and wphone):
+        results["whatsapp"] = {"ok": False, "detail": "WHATSAPP_ACCESS_TOKEN or PHONE_NUMBER_ID not set"}
+    else:
+        try:
+            req = urllib.request.Request(
+                f"https://graph.facebook.com/v21.0/{wphone}?fields=display_phone_number,verified_name",
+                headers={"Authorization": f"Bearer {wtoken}"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                d = json.loads(r.read().decode("utf-8"))
+                results["whatsapp"] = {"ok": True, "detail": f"Sender: {d.get('display_phone_number') or 'connected'} ({d.get('verified_name') or 'test'})"}
+        except Exception as exc:
+            results["whatsapp"] = {"ok": False, "detail": f"WhatsApp check failed: {str(exc)[:120]}"}
+    return results
+
+
+FLAG_ROLLOUT_PRESETS = {
+    "pilot_site": ["site_v2"],
+    "paid_core": ["site_v2", "alerts_v2", "care_partner", "programs", "lab_extract", "billing"],
+    "full_platform": [
+        "site_v2", "alerts_v2", "care_partner", "programs", "lab_extract", "billing",
+        "family_circle", "records", "fasting_aware", "whatsapp", "partners", "providers",
+    ],
+    "all_off": [],
+}
+
+
 def _compute_launch_readiness(conn):
     cur = conn.cursor()
     journal_mode = "unknown"
@@ -3016,7 +3081,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/health":
             self._send_json({
                 "status": "ok",
-                "version": "3.12.0-launch-config",
+                "version": "3.13.0-launch-complete",
                 "background_regulator": REGULATOR_ACTIVE,
                 "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
                 "gemini_model": _get_gemini_model(),
@@ -3374,6 +3439,31 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 rep = _compute_launch_readiness(conn)
                 conn.close()
                 self._send_json(rep)
+                return
+
+            if path == "/api/admin/staff":
+                if not _is_platform_admin(user):
+                    conn.close()
+                    self._send_json({"error": "Platform admin access required"}, 403)
+                    return
+                cur = conn.cursor()
+                s_rows = cur.execute("""
+                    SELECT id, full_name, email, role, COALESCE(is_demo, 0), created_at
+                    FROM users WHERE role IN ('platform_admin', 'care_partner', 'clinical_reviewer', 'partner_admin')
+                    ORDER BY is_demo ASC, id DESC
+                """).fetchall()
+                a_rows = cur.execute("""
+                    SELECT ca.id, ca.family_id, f.family_name, ca.care_partner_user_id, u.full_name, ca.status
+                    FROM care_assignments ca
+                    JOIN families f ON f.id = ca.family_id
+                    JOIN users u ON u.id = ca.care_partner_user_id
+                    ORDER BY ca.id DESC
+                """).fetchall()
+                conn.close()
+                self._send_json({
+                    "staff": [{"id": r[0], "full_name": r[1], "email": r[2], "role": r[3], "is_demo": bool(r[4]), "created_at": r[5]} for r in s_rows],
+                    "assignments": [{"id": r[0], "family_id": r[1], "family_name": r[2], "care_partner_user_id": r[3], "care_partner_name": r[4], "status": r[5]} for r in a_rows],
+                })
                 return
 
             if path == "/api/privacy/settings":
@@ -4035,6 +4125,77 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json(res)
                 return
+            if path == "/api/admin/smoke-test":
+                res = _run_live_smoke_test()
+                _write_audit(conn, user, "admin_smoke_test", "providers", "all", metadata={k: v.get("ok") for k, v in res.items()})
+                conn.commit()
+                conn.close()
+                self._send_json({"results": res})
+                return
+            if path == "/api/admin/flags/preset":
+                preset = (data.get("preset") or "").strip()
+                if preset not in FLAG_ROLLOUT_PRESETS:
+                    conn.close()
+                    self._send_json({"error": "Unknown preset"}, 400)
+                    return
+                on_set = set(FLAG_ROLLOUT_PRESETS[preset])
+                for fk in FLAG_ROLLOUT_PRESETS["full_platform"]:
+                    cur.execute("UPDATE feature_flags SET enabled = ?, updated_by = ?, updated_at = ? WHERE key = ?",
+                                (1 if fk in on_set else 0, user["email"], _utc_now_str(), fk))
+                _write_audit(conn, user, "flags_preset_applied", "feature_flag", preset, metadata={"enabled": sorted(on_set)})
+                conn.commit()
+                conn.close()
+                self._send_json({"success": True, "preset": preset, "enabled": sorted(on_set)})
+                return
+            if path == "/api/admin/staff":
+                full_name = (data.get("full_name") or "").strip()
+                email = (data.get("email") or "").strip().lower()
+                pw = data.get("password") or ""
+                role = (data.get("role") or "care_partner").strip()
+                if role not in ("care_partner", "clinical_reviewer", "partner_admin"):
+                    conn.close()
+                    self._send_json({"error": "Invalid staff role"}, 400)
+                    return
+                if not full_name or not email or len(pw) < 8:
+                    conn.close()
+                    self._send_json({"error": "Name, email, and 8+ character password required"}, 400)
+                    return
+                if cur.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
+                    conn.close()
+                    self._send_json({"error": "Email already exists"}, 409)
+                    return
+                fam_id = cur.execute("SELECT id FROM families ORDER BY id LIMIT 1").fetchone()[0]
+                cur.execute("""
+                    INSERT INTO users (family_id, email, password_hash, full_name, role, linked_member_id, approval_status, is_demo)
+                    VALUES (?, ?, ?, ?, ?, NULL, 'approved', 0)
+                """, (fam_id, email, hash_password(pw), full_name[:120], role))
+                uid = cur.lastrowid
+                if role == "partner_admin" and data.get("partner_id"):
+                    try:
+                        cur.execute("INSERT OR IGNORE INTO partner_admin_users (partner_id, user_id, created_at) VALUES (?, ?, ?)",
+                                    (int(data["partner_id"]), uid, _utc_now_str()))
+                    except Exception:
+                        pass
+                _write_audit(conn, user, "staff_user_created", "user", uid, metadata={"role": role})
+                conn.commit()
+                conn.close()
+                self._send_json({"success": True, "id": uid, "email": email, "role": role}, 201)
+                return
+            if path == "/api/admin/assignments":
+                try:
+                    fam_id = int(data.get("family_id"))
+                    cp_uid = int(data.get("care_partner_user_id"))
+                except Exception:
+                    conn.close()
+                    self._send_json({"error": "Valid family_id and care_partner_user_id required"}, 400)
+                    return
+                cur.execute("UPDATE care_assignments SET status = 'inactive' WHERE family_id = ?", (fam_id,))
+                cur.execute("INSERT INTO care_assignments (care_partner_user_id, family_id, status) VALUES (?, ?, 'active')", (cp_uid, fam_id))
+                _write_audit(conn, user, "care_partner_assigned", "family", fam_id, metadata={"care_partner_user_id": cp_uid})
+                conn.commit()
+                conn.close()
+                self._send_json({"success": True, "family_id": fam_id, "care_partner_user_id": cp_uid})
+                return
             if path == "/api/admin/flags":
                 fkey = (data.get("key") or "").strip()
                 enabled = 1 if data.get("enabled") else 0
@@ -4618,7 +4779,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.12.0-launch-config (Amanishe Health Essentials LLP — INR pricing) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 3.13.0-launch-complete (Turnkey Launch Ready) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 

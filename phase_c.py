@@ -262,13 +262,19 @@ def check_parent_limit(conn, family_id):
 def on_first_call_completed(conn, family_id, actor_user, write_audit_fn, record_event_fn):
     cur = conn.cursor()
     row = cur.execute("""
-        SELECT id, plan_key, currency, amount_cents, status, first_call_completed_at
+        SELECT id, plan_key, currency, amount_cents, status, first_call_completed_at, provider_subscription_id
         FROM subscriptions WHERE family_id = ?
     """, (family_id,)).fetchone()
     if not row:
         return False
-    sub_id, plan_key, currency, amount_cents, status, fc_at = row
+    sub_id, plan_key, currency, amount_cents, status, fc_at, prov_sub_id = row
     if plan_key == "care_circle" and status == "trialing" and not fc_at:
+        try:
+            prov = phase_b.get_billing_provider()
+            if prov_sub_id and str(prov_sub_id).startswith("sub_") and hasattr(prov, "end_trial_now"):
+                prov.end_trial_now(prov_sub_id)
+        except Exception:
+            pass
         now_s = _utc_now_str()
         p_end = (_utc_now() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
         cur.execute("""
@@ -320,7 +326,7 @@ def _sub_select_sql(where_clause=""):
     """
 
 
-def activate_order(conn, oid, payment_ref, business_config, actor_user, write_audit_fn, record_event_fn):
+def activate_order(conn, oid, payment_ref, business_config, actor_user, write_audit_fn, record_event_fn, provider_sub_id=""):
     cur = conn.cursor()
     ord_row = cur.execute(
         "SELECT id, family_id, user_id, plan_key, currency, amount_cents, billing_mode, status, metadata_json FROM billing_orders WHERE id = ?",
@@ -345,7 +351,7 @@ def activate_order(conn, oid, payment_ref, business_config, actor_user, write_au
         period_days = 365 if interval == "year" else 30
         sub_status = "trialing" if trial_days > 0 else "active"
         sub_id, _ = _upsert_subscription(conn, fam_id, uid, plan_key, interval, currency, amount_cents,
-                                         sub_status, trial_days=trial_days, period_days=period_days)
+                                         sub_status, trial_days=trial_days, period_days=period_days, provider_sub_id=provider_sub_id or "")
         sync_family_entitlements(conn, fam_id, plan_key, source="plan", source_ref=f"sub:{sub_id}")
         _create_invoice(conn, fam_id, sub_id, oid, plan_key, currency, amount_cents,
                         status="open" if sub_status == "trialing" else "paid", provider_inv=str(payment_ref))
@@ -365,7 +371,8 @@ def handle_webhook_event(conn, event_type, event_id, data, business_config, writ
     if event_type in ("checkout.session.completed", "payment_intent.succeeded"):
         oid = _safe_int(obj.get("order_id") or (obj.get("metadata") or {}).get("order_id"))
         if oid:
-            activate_order(conn, oid, obj.get("payment_intent") or event_id, business_config, None, write_audit_fn, record_event_fn)
+            activate_order(conn, oid, obj.get("payment_intent") or event_id, business_config, None, write_audit_fn, record_event_fn,
+                           provider_sub_id=str(obj.get("subscription") or ""))
         return
 
     fam_id = _safe_int(obj.get("family_id"))
@@ -384,8 +391,8 @@ def handle_webhook_event(conn, event_type, event_id, data, business_config, writ
             cur.execute("UPDATE subscriptions SET status = 'active', dunning_retry_count = 0, last_payment_error = '', current_period_end = ?, updated_at = ? WHERE id = ?",
                         (p_end, _utc_now_str(), sub_row[0]))
             sync_family_entitlements(conn, fam_id, sub_row[1], source="plan", source_ref=f"sub:{sub_row[0]}")
-            _create_invoice(conn, fam_id, sub_row[0], None, sub_row[1], obj.get("currency") or sub_row[3],
-                            _safe_int(obj.get("amount_cents"), sub_row[4]), status="paid", provider_inv=event_id)
+            _create_invoice(conn, fam_id, sub_row[0], None, sub_row[1], (obj.get("currency") or sub_row[3]).upper(),
+                            _safe_int(obj.get("amount_cents") or obj.get("amount_paid") or obj.get("amount_total"), sub_row[4]), status="paid", provider_inv=event_id)
             write_audit_fn(conn, None, "billing_invoice_paid", "subscription", sub_row[0])
         return
 
@@ -394,8 +401,8 @@ def handle_webhook_event(conn, event_type, event_id, data, business_config, writ
         if sub_row:
             retries = int(sub_row[4] or 0) + 1
             err_msg = (obj.get("error") or "Card declined (test)")[:200]
-            _create_invoice(conn, fam_id, sub_row[0], None, sub_row[1], obj.get("currency") or sub_row[2],
-                            _safe_int(obj.get("amount_cents"), sub_row[3]), status="failed", provider_inv=event_id)
+            _create_invoice(conn, fam_id, sub_row[0], None, sub_row[1], (obj.get("currency") or sub_row[2]).upper(),
+                            _safe_int(obj.get("amount_cents") or obj.get("amount_due") or obj.get("amount_total"), sub_row[3]), status="failed", provider_inv=event_id)
             if retries >= max_retries:
                 cur.execute("UPDATE subscriptions SET status = 'downgraded', plan_key = 'free', dunning_retry_count = ?, last_payment_error = ?, updated_at = ? WHERE id = ?",
                             (retries, err_msg, _utc_now_str(), sub_row[0]))
@@ -588,6 +595,11 @@ def handle_post(handler, conn, user, path, data, ctx):
         """, (user["family_id"], user["id"], plan_key, currency, amount_cents, bmode, provider.name, json.dumps(meta), _utc_now_str()))
         oid = cur.lastrowid
         sess = provider.create_checkout(oid, {"plan_key": plan_key, "interval": eff_interval, "name_en": plan_key.replace("_", " ").title()}, currency, amount_cents, "")
+        if sess.get("error") or not sess.get("session_id"):
+            cur.execute("UPDATE billing_orders SET status = 'failed' WHERE id = ?", (oid,))
+            conn.commit()
+            handler._send_json({"error": sess.get("error") or "Payment session creation failed"}, 502)
+            return True
         cur.execute("UPDATE billing_orders SET provider_session_id = ? WHERE id = ?", (sess["session_id"], oid))
         record_event(conn, "checkout_started", {"plan_key": plan_key, "currency": currency}, user, "")
         write_audit(conn, user, "checkout_started", "billing_order", oid, metadata={"plan_key": plan_key, "interval": eff_interval, "currency": currency})
