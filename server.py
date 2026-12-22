@@ -407,7 +407,7 @@ def _compute_launch_readiness(conn):
     placeholder_plans = sum(1 for p in BUSINESS_CONFIG.get("plans", []) if p.get("is_placeholder"))
     flags = {f["key"]: f["enabled"] for f in _get_all_flags(conn)}
 
-    billing_live = (os.environ.get("STRIPE_SECRET_KEY") or "").strip().startswith("sk_")
+    billing_live = (os.environ.get("STRIPE_SECRET_KEY") or "").strip().startswith(("sk_", "rk_"))
     wa_live = _present("WHATSAPP_ACCESS_TOKEN") and _present("WHATSAPP_PHONE_NUMBER_ID")
     checks = [
         {"key": "storage_wal", "label": "SQLite WAL & writable data dir", "status": "ok" if (writable and str(journal_mode).lower() == "wal") else "warn", "detail": f"DATA_DIR={DATA_DIR} · writable={writable} · mode={journal_mode}"},

@@ -608,7 +608,7 @@ class StripeLiveBillingProvider(BillingProvider):
 
 
 def get_billing_provider():
-    if (os.environ.get("STRIPE_SECRET_KEY") or "").strip().startswith("sk_"):
+    if (os.environ.get("STRIPE_SECRET_KEY") or "").strip().startswith(("sk_", "rk_")):
         return StripeLiveBillingProvider()
     return HostedTestBillingProvider()
 
