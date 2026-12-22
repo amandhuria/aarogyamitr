@@ -124,10 +124,17 @@ async function prtDownloadCsv() {
   prtToast("Reconciliation CSV downloaded");
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   document.querySelectorAll("[data-icon]").forEach((el) => {
     el.innerHTML = window.iconSvg(el.getAttribute("data-icon"), parseInt(el.getAttribute("data-icon-size") || "20", 10));
   });
-  if (prtDemo()) document.getElementById("prt-demo-box").style.display = "block";
+  if (prtDemo()) {
+    try {
+      const cfg = await (await fetch("/api/public/config")).json();
+      if (cfg.demo_enabled !== false) document.getElementById("prt-demo-box").style.display = "block";
+    } catch (_) {
+      document.getElementById("prt-demo-box").style.display = "block";
+    }
+  }
   if (prtToken) loadPrtDash();
 });

@@ -198,6 +198,19 @@ async function loadAdminOverview() {
         <div class="list-row"><div><strong>${esc(c.code)}</strong><div class="meta-txt">Grants ${esc(c.grants_plan_key)} · ${c.duration_months}mo · ${c.redeemed_count}/${c.max_redemptions} used</div></div><span class="badge ${c.active ? "badge-good" : "badge-neutral"}">${c.active ? "Active" : "Off"}</span></div>`).join("");
     } catch (_) {}
 
+    // Launch readiness checklist (booleans only, never secret values)
+    try {
+      const lr = await admFetch("/api/admin/launch-readiness");
+      const rBox = document.getElementById("adm-readiness-list");
+      if (rBox) {
+        rBox.innerHTML = (lr.checks || []).map((c) => `
+          <div class="list-row">
+            <div><strong>${esc(c.label)}</strong><div class="meta-txt">${esc(c.detail)}</div></div>
+            <span class="badge ${c.status === "ok" ? "badge-good" : (c.status === "block" ? "badge-urgent" : "badge-watch")}">${esc(c.status)}</span>
+          </div>`).join("");
+      }
+    } catch (_) {}
+
     // Spec 2 Phase F Partners, Directory & Unit Economics
     try {
       const prt = await admFetch("/api/admin/partners");
@@ -401,10 +414,25 @@ async function admCreateCoupon(e) {
   loadAdminOverview();
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+async function admBackupNow() {
+  try {
+    const res = await admFetch("/api/admin/backup-now", { method: "POST" });
+    admToast(res.ok ? `Backup created: ${res.filename}` : "Backup skipped");
+    loadAdminOverview();
+  } catch (err) { admToast(err.message); }
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
   document.querySelectorAll("[data-icon]").forEach((el) => {
     el.innerHTML = window.iconSvg(el.getAttribute("data-icon"), parseInt(el.getAttribute("data-icon-size") || "20", 10));
   });
-  if (isDemo()) document.getElementById("adm-demo-box").style.display = "block";
+  if (isDemo()) {
+    try {
+      const cfg = await (await fetch("/api/public/config")).json();
+      if (cfg.demo_enabled !== false) document.getElementById("adm-demo-box").style.display = "block";
+    } catch (_) {
+      document.getElementById("adm-demo-box").style.display = "block";
+    }
+  }
   if (admToken) loadAdminOverview();
 });

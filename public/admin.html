@@ -78,6 +78,13 @@
             <h1 class="page-title">Pilot pipeline</h1>
             <button class="btn btn-secondary" onclick="loadAdminOverview()" type="button"><span data-icon="refresh" data-icon-size="18"></span><span>Refresh</span></button>
           </div>
+          <div class="card stack-sm" id="adm-readiness-card">
+            <div class="row-between wrap">
+              <h2 class="card-title">Launch readiness</h2>
+              <button class="btn btn-secondary" onclick="admBackupNow()" type="button">Run DB backup</button>
+            </div>
+            <div id="adm-readiness-list" class="list-group"></div>
+          </div>
           <div class="card admin-table-wrap">
             <table class="admin-table">
               <thead><tr><th>Ref</th><th>Caregiver</th><th>Country / City</th><th>Language / Concern</th><th>Status</th><th>Action</th></tr></thead>

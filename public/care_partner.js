@@ -266,10 +266,15 @@ async function cpOpenReport(pid) {
   window.open(url, "_blank");
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   cpHydrateIcons();
   if (new URLSearchParams(window.location.search).get("demo") === "1") {
-    document.getElementById("cp-demo-box").style.display = "flex";
+    try {
+      const cfg = await (await fetch("/api/public/config")).json();
+      if (cfg.demo_enabled !== false) document.getElementById("cp-demo-box").style.display = "flex";
+    } catch (_) {
+      document.getElementById("cp-demo-box").style.display = "flex";
+    }
   }
   if (cpToken) loadCpQueue();
   else showCpShell(false, false);

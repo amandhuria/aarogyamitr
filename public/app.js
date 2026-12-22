@@ -139,7 +139,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (advChk) advChk.checked = showAdvOnHome;
   const savedLang = localStorage.getItem("aarogya_lang") || "en";
   await window.AM_I18N.init(savedLang);
-  const demoFlag = isDemoUrl();
+  let demoAllowed = true;
+  try {
+    const pubCfg = await (await fetch(`${API_BASE}/api/public/config`)).json();
+    demoAllowed = pubCfg.demo_enabled !== false;
+  } catch (_) {}
+  const demoFlag = isDemoUrl() && demoAllowed;
   ["landing-demo-section", "p-demo-switch-wrap", "cg-demo-switch-wrap"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.style.display = demoFlag ? "block" : "none";
