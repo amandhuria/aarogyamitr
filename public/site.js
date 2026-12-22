@@ -185,8 +185,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     else if (tz.includes("London")) sel.value = "GBP";
     else if (tz.includes("Dubai")) sel.value = "AED";
     else if (tz.includes("Toronto") || tz.includes("Vancouver")) sel.value = "CAD";
-    else if (tz.includes("Kolkata") || tz.includes("Calcutta")) sel.value = "INR";
-    else sel.value = "USD";
+    else if (tz.includes("America")) sel.value = "USD";
+    else sel.value = "INR";
     renderPricingCards();
   } catch (_) {}
 });

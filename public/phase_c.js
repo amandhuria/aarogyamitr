@@ -3,7 +3,7 @@
 
 let pcSubData = null;
 let pcPublicCfg = null;
-let pcCurrency = localStorage.getItem("aarogya_currency") || "USD";
+let pcCurrency = localStorage.getItem("aarogya_currency") || "INR";
 
 function pcFmtMoney(usd, currency, cfg) {
   const cur = (cfg && cfg.currencies && cfg.currencies[currency]) || { symbol: "US$", rate_from_usd: 1.0 };
