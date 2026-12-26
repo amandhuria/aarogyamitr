@@ -102,6 +102,7 @@
       </form>
 
       <form id="landing-form-login" class="stack-sm" style="display:none;" onsubmit="submitLogin(event)">
+        <div id="auth-error-banner" class="urgent-box" role="alert" style="display:none;"></div>
         <div class="field"><label for="l-login-email" data-i18n="auth.ph_email">Email address</label><input type="email" id="l-login-email" class="input" required data-i18n-placeholder="auth.ph_email"></div>
         <div class="field"><label for="l-login-pass" data-i18n="auth.ph_password_login">Password</label><input type="password" id="l-login-pass" class="input" required data-i18n-placeholder="auth.ph_password_login"></div>
         <button type="submit" class="btn btn-primary btn-lg btn-full" data-i18n="auth.btn_login">Sign in</button>
@@ -631,7 +632,27 @@
                   <option value="active" data-i18n="care.fit_active">Active / Athletic</option>
                 </select>
               </div>
+              <div class="field">
+                <label for="prof-diet" data-i18n="me.diet_lbl">Dietary preference</label>
+                <select id="prof-diet" class="input">
+                  <option value="vegetarian" data-i18n="me.diet_veg">Vegetarian</option>
+                  <option value="eggetarian" data-i18n="me.diet_egg">Eggetarian</option>
+                  <option value="non_vegetarian" data-i18n="me.diet_nonveg">Non-vegetarian</option>
+                  <option value="vegan" data-i18n="me.diet_vegan">Vegan</option>
+                  <option value="jain" data-i18n="me.diet_jain">Jain</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="prof-glucose-unit" data-i18n="me.glucose_unit">Blood sugar unit</label>
+                <select id="prof-glucose-unit" class="input">
+                  <option value="mg_dl">mg/dL (India / US)</option>
+                  <option value="mmol_l">mmol/L (AU / UK / CA)</option>
+                </select>
+              </div>
+              <div class="field"><label for="prof-cuisine" data-i18n="me.cuisine_lbl">Regional cuisine</label><input type="text" id="prof-cuisine" class="input" data-i18n-placeholder="me.cuisine_ph"></div>
             </div>
+            <div class="field"><label for="prof-allergies" data-i18n="me.allergies_lbl">Food allergies / avoid</label><input type="text" id="prof-allergies" class="input" data-i18n-placeholder="me.allergies_ph"></div>
+            <div class="field"><label for="prof-mobility" data-i18n="me.mobility_lbl">Mobility limits</label><input type="text" id="prof-mobility" class="input" data-i18n-placeholder="me.mobility_ph"></div>
             <div class="field">
               <span style="font-weight:700;font-size:0.92rem;" data-i18n="me.ailments">Health conditions</span>
               <div class="chips-wrap" id="ailments-chips"></div>
@@ -993,6 +1014,12 @@
               <button class="seg-btn" data-lang-btn="en" onclick="setLanguage('en')" type="button">English</button>
               <button class="seg-btn" data-lang-btn="hi" onclick="setLanguage('hi')" type="button">हिन्दी</button>
             </div>
+            <h2 class="card-title" style="margin-top:0.5rem;" data-i18n="me.text_size">Text size</h2>
+            <div class="seg-bar">
+              <button class="seg-btn active" data-size-btn="normal" onclick="setTextSize('normal')" type="button" data-i18n="me.size_normal">Normal</button>
+              <button class="seg-btn" data-size-btn="large" onclick="setTextSize('large')" type="button" data-i18n="me.size_large">Large</button>
+              <button class="seg-btn" data-size-btn="xlarge" onclick="setTextSize('xlarge')" type="button" data-i18n="me.size_xlarge">Extra large</button>
+            </div>
             <h2 class="card-title" style="margin-top:0.5rem;" data-i18n="me.appearance">Appearance</h2>
             <div class="seg-bar">
               <button class="seg-btn" data-theme-btn="light" onclick="setTheme('light')" type="button"><span data-icon="sun" data-icon-size="18"></span> <span data-i18n="me.theme_light">Light</span></button>
@@ -1080,6 +1107,12 @@
       <h2 class="page-title" id="timer-title">Exercise</h2>
       <p class="muted-txt" id="timer-sub"></p>
       <div class="timer-num" id="timer-display">01:00</div>
+      <div class="audio-controls-bar" role="group" aria-label="Voice guidance controls">
+        <button class="btn btn-secondary" id="btn-audio-mute" onclick="toggleAudioMute()" type="button" data-i18n="audio.mute">Mute</button>
+        <button class="btn btn-secondary" id="btn-audio-speed" onclick="toggleAudioSpeed()" type="button">0.9x</button>
+        <button class="btn btn-secondary" id="btn-audio-replay" onclick="replayTimerExerciseAudio()" type="button" data-i18n="audio.replay">Replay guide</button>
+      </div>
+      <div class="audio-caption-box" id="timer-caption" aria-live="polite" style="display:none;"></div>
       <div class="row-gap wrap" style="justify-content:center;">
         <button class="btn btn-primary btn-lg" onclick="toggleTimer()" id="btn-timer-toggle" type="button" data-i18n="action.pause">Pause</button>
         <button class="btn btn-soft btn-lg" onclick="finishTimedExercise()" type="button" data-i18n="action.complete">Done</button>

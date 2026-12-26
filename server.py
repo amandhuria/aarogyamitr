@@ -7,6 +7,8 @@ Strict single-language fields (_en / _hi) throughout.
 
 import re
 import os
+import io
+import csv
 import json
 import math
 import hmac
@@ -26,6 +28,7 @@ import phase_c
 import phase_d
 import phase_e
 import phase_f
+import wearables
 
 PORT = int(os.environ.get("PORT", "8080"))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -219,13 +222,22 @@ INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 DISCLAIMER_EN = "General wellness guidance, not medical advice. Check with your doctor."
 DISCLAIMER_HI = "यह सामान्य स्वास्थ्य मार्गदर्शन है, चिकित्सकीय सलाह नहीं। कृपया अपने डॉक्टर से परामर्श करें।"
 SYMPTOM_RED_FLAG_RE = re.compile(
-    r"(chest\s*(pain|tightness|pressure|heaviness)|shortness\s*of\s*breath|difficulty\s*breathing|can'?t\s*breathe|"
-    r"faint(ed|ing)?|passed\s*out|stroke|slurred\s*speech|face\s*droop|numbness|severe\s*headache|"
-    r"vomiting\s*blood|coughing\s*blood|unconscious|suicid|"
-    r"सीने\s*में\s*दर्द|छाती\s*में\s*दर्द|सांस\s*लेने\s*में\s*तकलीफ|सांस\s*फूल|"
+    r"(chest\s+[\w\s]{0,20}(pain|tight(ness)?|pressure|heaviness)|shortness\s*of\s*breath|difficulty\s*breathing|can'?t\s*breathe|"
+    r"faint(ed|ing)?|passed\s*out|stroke|slurred\s*speech|speech\s+(is\s+)?slurred|face\s+(is\s+)?droop(ing|ed)?|numbness|severe\s*headache|"
+    r"vomiting\s*blood|coughing\s*blood|unconscious|"
+    r"सीने\s*में\s*[^\n।.,]{0,20}(दर्द|जकड़न|भारीपन)|छाती\s*में\s*[^\n।.,]{0,20}(दर्द|जकड़न|भारीपन)|"
+    r"सांस\s*[^\n।.,]{0,15}(तकलीफ|फूल|नहीं\s*आ)|"
     r"बेहोश|लकवा|चेहरा\s*टेढ़ा|सुन्न|गंभीर\s*सिरदर्द|खून\s*की\s*उल्टी)",
     re.I,
 )
+SELF_HARM_RE = re.compile(
+    r"(suicid\w*|kill\s*myself|end\s*my\s*life|self[- ]?harm|hurt\s*myself|"
+    r"don'?t\s*want\s*to\s*live|do\s*not\s*want\s*to\s*live|want\s*to\s*die|feel\s+(completely\s+)?hopeless|"
+    r"आत्महत्या|खुद\s*को\s*नुकसान|मर\s*जाना\s*चाहता|मर\s*जाना\s*चाहती|जीने\s*का\s*मन\s*नहीं|निराशा[^\n।]{0,30}जीने)",
+    re.I,
+)
+TELE_MANAS_NUMBER = "14416"
+TELE_MANAS_TOLLFREE = "1-800-891-4416"
 MEDICAL_GUARDRAIL_RE = re.compile(
     r"(insulin|metformin|glimepiride|amlodipine|telmisartan|losartan|atorvastatin|thyroxine|dosage|dose\b|"
     r"stop taking|skip my med|change my med|increase my|decrease my|double my|prescribe|diagnos|"
@@ -661,7 +673,10 @@ def _run_live_smoke_test():
             txt, used_model = _call_gemini_generate([{"text": "Reply OK"}], prefer_lite=True, timeout=10)
             results["gemini"] = {"ok": True, "detail": f"{used_model} replied: {txt[:24]}"}
         except Exception as exc:
-            results["gemini"] = {"ok": False, "detail": f"Gemini check failed: {_format_http_error(exc)}"}
+            with _GEMINI_CACHE_LOCK:
+                disc_preview = list(_GEMINI_MODEL_CACHE.get("models") or [])[:3]
+            suffix = f" (available: {', '.join(disc_preview)})" if disc_preview else ""
+            results["gemini"] = {"ok": False, "detail": f"Gemini check failed: {_format_http_error(exc)}{suffix}"}
     # 2. Stripe Live
     skey = (os.environ.get("STRIPE_SECRET_KEY") or "").strip()
     if not skey:
@@ -1516,7 +1531,275 @@ EXERCISES_DATABASE = [
         "precautions_hi": "गति हल्की रखें; सांस फूलने या असुविधा पर तुरंत रुकें।",
         "timer_seconds": 120,
     },
+    # --- Expanded Library (16 new structured exercises -> 30 total) ---
+    {
+        "id": "gentle_neck_tilt",
+        "name_en": "Gentle Side Neck Tilt", "name_hi": "गर्दन का हल्का साइड झुकाव",
+        "category_en": "Warm-Up & Mobility", "category_hi": "वार्म-अप व लचीलापन",
+        "primary_ailments": ["sedentary", "joint_pain", "hypertension"], "workout_type": "recovery",
+        "target_muscles_en": "Neck & Upper Trapezius", "target_muscles_hi": "गर्दन व ऊपरी कंधा",
+        "strain_points": 3.0, "calories_burned": 12, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
+        "duration_en": "5 gentle holds per side", "duration_hi": "दोनों तरफ 5 हल्के अभ्यास",
+        "image_file": "/exercises/chair_yoga.png", "description_en": "Releases upper neck tightness safely while seated.",
+        "description_hi": "बैठकर गर्दन की जकड़न आराम से कम करता है।",
+        "steps_en": ["Sit upright with relaxed shoulders.", "Slowly tilt right ear toward right shoulder.", "Hold gently for 5 seconds and breathe out.", "Return to center and switch sides."],
+        "steps_hi": ["कंधे ढीले रखकर सीधे बैठें।", "दाएं कान को धीरे दाएं कंधे की ओर झुकाएं।", "5 सेकंड आराम से रुकें और सांस छोड़ें।", "बीच में लौटें और दूसरी तरफ करें।"],
+        "precautions_en": "Never roll head backward or force the stretch; stop if dizzy.", "precautions_hi": "सिर पीछे न घुमाएं; चक्कर आने पर रुकें।", "timer_seconds": 60,
+    },
+    {
+        "id": "seated_cat_cow",
+        "name_en": "Seated Cat-Cow Spine Flow", "name_hi": "कुर्सी पर रीढ़ का हल्का व्यायाम",
+        "category_en": "Warm-Up & Mobility", "category_hi": "वार्म-अप व लचीलापन",
+        "primary_ailments": ["joint_pain", "sedentary", "diabetes"], "workout_type": "recovery",
+        "target_muscles_en": "Thoracic Spine & Posture", "target_muscles_hi": "पीठ व रीढ़",
+        "strain_points": 4.0, "calories_burned": 18, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
+        "duration_en": "8 slow breath cycles", "duration_hi": "8 धीमी सांस चक्र",
+        "image_file": "/exercises/chair_yoga.png", "description_en": "Mobilizes stiff upper back safely without getting on the floor.",
+        "description_hi": "जमीन पर लेटे बिना पीठ की अकड़न दूर करता है।",
+        "steps_en": ["Sit tall with hands resting on knees.", "Inhale, gently lift chest and look slightly forward.", "Exhale, return to a tall comfortable neutral back.", "Repeat smoothly with calm breathing."],
+        "steps_hi": ["घुटनों पर हाथ रखकर सीधे बैठें।", "सांस लें और सीना हल्का आगे उठाएं।", "सांस छोड़ते हुए सीधी सामान्य स्थिति में लौटें।", "शांत सांस के साथ दोहराएं।"],
+        "precautions_en": "Avoid deep rounding of the spine if you have osteoporosis.", "precautions_hi": "ऑस्टियोपोरोसिस में पीठ को अधिक न झुकाएं।", "timer_seconds": 90,
+    },
+    {
+        "id": "seated_chest_opener",
+        "name_en": "Seated Chest & Posture Opener", "name_hi": "बैठकर सीना खोलने वाला स्ट्रेच",
+        "category_en": "Warm-Up & Mobility", "category_hi": "वार्म-अप व लचीलापन",
+        "primary_ailments": ["sedentary", "hypertension", "osteoporosis"], "workout_type": "recovery",
+        "target_muscles_en": "Chest & Upper Back", "target_muscles_hi": "सीना व ऊपरी पीठ",
+        "strain_points": 4.0, "calories_burned": 14, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
+        "duration_en": "6 slow breaths", "duration_hi": "6 गहरी सांसें",
+        "image_file": "/exercises/chair_yoga.png", "description_en": "Encourages fuller breathing and upright posture.",
+        "description_hi": "खुली सांस और सही बैठने की मुद्रा में सहायक।",
+        "steps_en": ["Sit tall with palms facing forward beside shoulders.", "Inhale and gently draw shoulder blades together.", "Hold 3 seconds keeping chin level.", "Exhale and soften arms forward."],
+        "steps_hi": ["कंधों के पास हथेलियां सामने रखकर सीधे बैठें।", "सांस लेते हुए कंधे पीछे हल्का मिलाएं।", "3 सेकंड रुकें और ठोड़ी सीधी रखें।", "सांस छोड़ते हुए हाथ ढीले छोड़ें।"],
+        "precautions_en": "Stop if shoulder joint feels pinched.", "precautions_hi": "कंधे में चुभन हो तो रुक जाएं।", "timer_seconds": 60,
+    },
+    {
+        "id": "seated_leg_slides",
+        "name_en": "Seated Heel Slides", "name_hi": "कुर्सी पर एड़ी सरकाना",
+        "category_en": "Joint & Knee Pain", "category_hi": "घुटनों की देखभाल",
+        "primary_ailments": ["joint_pain", "osteoporosis", "sedentary"], "workout_type": "recovery",
+        "target_muscles_en": "Knee Mobility & Hamstrings", "target_muscles_hi": "घुटने की लचक व जांघ",
+        "strain_points": 5.0, "calories_burned": 18, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
+        "duration_en": "10 slides each leg", "duration_hi": "प्रत्येक पैर 10 बार",
+        "image_file": "/exercises/knee_strengthen.png", "description_en": "Zero-load lubrication movement for stiff arthritic knees.",
+        "description_hi": "कठोर घुटनों की हल्की गतिशीलता के लिए सुरक्षित।",
+        "steps_en": ["Sit upright on a firm chair with feet on floor.", "Slide right heel slowly forward until knee relaxes open.", "Pause 2 seconds breathing steadily.", "Slide heel gently back under chair; switch legs."],
+        "steps_hi": ["मजबूत कुर्सी पर सीधे बैठें।", "दाईं एड़ी धीरे आगे सरकाएं।", "सांस लेते हुए 2 सेकंड रुकें।", "धीरे वापस लाएं और दूसरा पैर बदलें।"],
+        "precautions_en": "Move only inside a pain-free range.", "precautions_hi": "केवल बिना दर्द की सीमा तक ही पैर चलाएं।", "timer_seconds": 90,
+    },
+    {
+        "id": "seated_hip_abduction",
+        "name_en": "Seated Hip Clam / Knee Press", "name_hi": "बैठकर कूल्हे व जांघ मजबूती",
+        "category_en": "Strength & Stability", "category_hi": "ताकत व संतुलन",
+        "primary_ailments": ["joint_pain", "osteoporosis", "sedentary"], "workout_type": "strength",
+        "target_muscles_en": "Outer Hips & Glutes", "target_muscles_hi": "कूल्हे व जांघ",
+        "strain_points": 7.0, "calories_burned": 24, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
+        "duration_en": "10 reps, 2 sets", "duration_hi": "10 बार, 2 सेट",
+        "image_file": "/exercises/knee_strengthen.png", "description_en": "Builds hip stability to support knees and balance.",
+        "description_hi": "संतुलन व घुटनों की सुरक्षा के लिए कूल्हे मजबूत करता है।",
+        "steps_en": ["Sit tall with feet hip-width apart.", "Place palms gently on the outside of your knees.", "Press knees outward lightly against steady hands for 3 seconds.", "Release, breathe out, and repeat 10 times."],
+        "steps_hi": ["सीधे बैठकर पैर बराबर दूरी पर रखें।", "हथेलियां घुटनों के बाहर रखें।", "3 सेकंड हल्का बाहर दबाव डालें।", "सांस छोड़ते हुए ढीला छोड़ें और 10 बार दोहराएं।"],
+        "precautions_en": "Keep pressure gentle and avoid holding your breath.", "precautions_hi": "दबाव हल्का रखें और सांस न रोकें।", "timer_seconds": 90,
+    },
+    {
+        "id": "wall_angel_glide",
+        "name_en": "Standing Wall Posture Glide", "name_hi": "दीवार सहारे कंधे की सीध",
+        "category_en": "Strength & Posture", "category_hi": "ताकत व मुद्रा",
+        "primary_ailments": ["osteoporosis", "sedentary", "diabetes"], "workout_type": "strength",
+        "target_muscles_en": "Upper Back & Shoulders", "target_muscles_hi": "पीठ व कंधे",
+        "strain_points": 8.0, "calories_burned": 26, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
+        "duration_en": "8 slow glides", "duration_hi": "8 धीमे अभ्यास",
+        "image_file": "/exercises/wall_pushup.png", "description_en": "Improves upright posture against a supportive wall.",
+        "description_hi": "दीवार के सहारे शरीर की सीधी मुद्रा सुधारता है।",
+        "steps_en": ["Stand with back resting lightly against a bare wall.", "Keep elbows bent gently at sides near wall.", "Inhale and slide arms slightly upward without arching back.", "Exhale and lower smoothly."],
+        "steps_hi": ["पीठ दीवार से हल्के टिकाकर खड़े हों।", "कोहनियां मोड़कर बगल में रखें।", "सांस लेते हुए हाथ हल्का ऊपर ले जाएं।", "सांस छोड़ते हुए धीरे नीचे लाएं।"],
+        "precautions_en": "Avoid straining neck or shoulders.", "precautions_hi": "गर्दन व कंधों पर ज़ोर न डालें।", "timer_seconds": 90,
+    },
+    {
+        "id": "supported_side_leg_lift",
+        "name_en": "Chair-Supported Side Leg Lift", "name_hi": "कुर्सी पकड़कर साइड पैर उठाना",
+        "category_en": "Balance & Fall Prevention", "category_hi": "संतुलन व सुरक्षा",
+        "primary_ailments": ["osteoporosis", "joint_pain", "sedentary"], "workout_type": "strength",
+        "target_muscles_en": "Hip Abductors & Balance", "target_muscles_hi": "कूल्हे व संतुलन",
+        "strain_points": 9.0, "calories_burned": 30, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
+        "duration_en": "8 lifts per leg", "duration_hi": "प्रत्येक पैर 8 बार",
+        "image_file": "/exercises/calf_raise.png", "description_en": "Strengthens lateral hip stabilizers for steadier walking.",
+        "description_hi": "स्थिर चाल के लिए बगल की मांसपेशियां मजबूत करता है।",
+        "steps_en": ["Stand tall behind a sturdy chair holding the backrest.", "Keep toes pointing forward.", "Lift right leg out to the side just a few inches.", "Lower with control; switch legs after 8 lifts."],
+        "steps_hi": ["मजबूत कुर्सी की पीठ पकड़कर सीधे खड़े हों।", "पंजे सामने की ओर रखें।", "दायां पैर बगल में कुछ इंच उठाएं।", "धीरे नीचे रखें; फिर दूसरा पैर बदलें।"],
+        "precautions_en": "Keep torso upright; do not lean sideways.", "precautions_hi": "शरीर सीधा रखें, एक तरफ न झुकें।", "timer_seconds": 120,
+    },
+    {
+        "id": "supported_mini_squat",
+        "name_en": "Chair-Supported Mini Squat", "name_hi": "कुर्सी सहारे हल्का मिनी स्क्वाट",
+        "category_en": "Strength & Diabetes", "category_hi": "ताकत व शुगर नियंत्रण",
+        "primary_ailments": ["diabetes", "osteoporosis"], "workout_type": "strength",
+        "target_muscles_en": "Thighs & Glutes", "target_muscles_hi": "जांघ व कूल्हे",
+        "strain_points": 12.0, "calories_burned": 42, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
+        "duration_en": "8 slow reps, 2 sets", "duration_hi": "8 बार, 2 सेट",
+        "image_file": "/exercises/knee_strengthen.png", "description_en": "Builds functional lower-body strength using large muscle groups.",
+        "description_hi": "पैरों की ताकत व शुगर नियंत्रण हेतु उपयोगी।",
+        "steps_en": ["Stand holding a firm kitchen counter or heavy chair.", "Place feet slightly wider than hip-width.", "Bend knees slightly as if starting to sit back a few inches.", "Exhale and press through heels back to standing."],
+        "steps_hi": ["मजबूत कुर्सी या काउंटर पकड़कर खड़े हों।", "पैर कंधों से थोड़ा चौड़े रखें।", "हल्का घुटने मोड़कर बैठने की मुद्रा बनाएं।", "सांस छोड़ते हुए धीरे सीधे खड़े हों।"],
+        "precautions_en": "Keep bend shallow; skip if knee arthritis flares up.", "precautions_hi": "घुटने बहुत अधिक न मोड़ें; दर्द हो तो रुक जाएं।", "timer_seconds": 120,
+    },
+    {
+        "id": "single_leg_stand_support",
+        "name_en": "Supported Single-Leg Balance", "name_hi": "सहारे से एक पैर पर संतुलन",
+        "category_en": "Balance & Fall Prevention", "category_hi": "संतुलन व सुरक्षा",
+        "primary_ailments": ["osteoporosis", "diabetes"], "workout_type": "recovery",
+        "target_muscles_en": "Ankle & Core Balance", "target_muscles_hi": "टखना व संतुलन",
+        "strain_points": 6.0, "calories_burned": 16, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
+        "duration_en": "15 seconds per leg, 2 sets", "duration_hi": "प्रत्येक पैर 15 सेकंड, 2 सेट",
+        "image_file": "/exercises/calf_raise.png", "description_en": "Improves single-leg stability safely next to a counter.",
+        "description_hi": "काउंटर के सहारे संतुलन अभ्यास।",
+        "steps_en": ["Stand next to a firm wall or kitchen counter with both hands ready.", "Shift weight onto left foot.", "Lift right foot 1 to 2 inches off the floor.", "Hold calmly breathing naturally, then switch sides."],
+        "steps_hi": ["मजबूत दीवार या काउंटर के सहारे खड़े हों।", "शरीर का भार बाएं पैर पर लाएं।", "दायां पैर 1–2 इंच ऊपर उठाएं।", "सामान्य सांस के साथ रुकें और फिर पैर बदलें।"],
+        "precautions_en": "Always keep a hand on support if unsteady.", "precautions_hi": "असंतुलन लगने पर सहारा न छोड़ें।", "timer_seconds": 90,
+    },
+    {
+        "id": "gentle_stair_tap",
+        "name_en": "Low Step Toe Taps (Supported)", "name_hi": "सहारे से धीमा स्टेप टैप",
+        "category_en": "Low-Impact Cardio", "category_hi": "हल्का कार्डियो",
+        "primary_ailments": ["diabetes", "cholesterol"], "workout_type": "cardio",
+        "target_muscles_en": "Legs & Aerobic Capacity", "target_muscles_hi": "पैर व हृदय क्षमता",
+        "strain_points": 11.0, "calories_burned": 38, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
+        "duration_en": "2 minutes steady pace", "duration_hi": "2 मिनट नियमित गति",
+        "image_file": "/exercises/brisk_walk.png", "description_en": "Gentle step cadence without full stair climbing strain.",
+        "description_hi": "पूरी सीढ़ी चढ़े बिना हल्का कार्डियो अभ्यास।",
+        "steps_en": ["Stand beside a stair railing facing the bottom step.", "Tap right toes gently onto the bottom step, then step down.", "Alternate with left toes at a talkable pace.", "Breathe smoothly throughout."],
+        "steps_hi": ["सीढ़ी की रेलिंग पकड़कर सबसे निचली सीढ़ी के पास खड़े हों।", "दाएं पंजे से सीढ़ी को हल्का छुएं और नीचे रखें।", "अब बाएं पैर से आरामदायक लय में दोहराएं।", "नियमित सांस लेते रहें।"],
+        "precautions_en": "Hold railing always; skip if dizzy or knee hurts.", "precautions_hi": "हमेशा रेलिंग पकड़ें; दर्द या चक्कर पर न करें।", "timer_seconds": 120,
+    },
+    {
+        "id": "light_band_row",
+        "name_en": "Seated Light Band / Towel Row", "name_hi": "बैठकर तौलिए से हल्की रोइंग",
+        "category_en": "Strength & Posture", "category_hi": "ताकत व मुद्रा",
+        "primary_ailments": ["diabetes", "osteoporosis", "sedentary"], "workout_type": "strength",
+        "target_muscles_en": "Mid-Back & Arms", "target_muscles_hi": "पीठ व भुजाएं",
+        "strain_points": 8.0, "calories_burned": 28, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
+        "duration_en": "10 pulls, 2 sets", "duration_hi": "10 बार, 2 सेट",
+        "image_file": "/exercises/wall_pushup.png", "description_en": "Strengthens upper back using a folded towel or light band.",
+        "description_hi": "हल्के तौलिए या बैंड से पीठ मजबूत करता है।",
+        "steps_en": ["Sit upright holding a towel or light band with arms forward.", "Exhale and pull elbows gently back toward ribs.", "Squeeze shoulder blades lightly for 2 seconds.", "Inhale and extend arms forward slowly."],
+        "steps_hi": ["सीधे बैठकर सामने तौलिया या हल्का बैंड पकड़ें।", "सांस छोड़ते हुए कोहनियां पीछे की ओर खींचें।", "कंधे हल्का पीछे मिलाते हुए 2 सेकंड रुकें।", "सांस लेते हुए हाथ धीरे आगे लाएं।"],
+        "precautions_en": "Use light resistance and avoid breath-holding.", "precautions_hi": "हल्का खिंचाव रखें और सांस न रोकें।", "timer_seconds": 90,
+    },
+    {
+        "id": "road_cycling_active",
+        "name_en": "Outdoor / Tempo Cycling", "name_hi": "आउटडोर / टेम्पो साइकिलिंग",
+        "category_en": "Athletic Endurance", "category_hi": "सक्रिय कार्डियो",
+        "primary_ailments": ["cholesterol", "diabetes"], "workout_type": "cardio",
+        "target_muscles_en": "Legs & Cardiovascular Engine", "target_muscles_hi": "पैर व हृदय सहनशक्ति",
+        "strain_points": 16.0, "calories_burned": 310, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
+        "duration_en": "30 minutes steady tempo", "duration_hi": "30 मिनट निरंतर गति",
+        "image_file": "/exercises/brisk_walk.png", "description_en": "Authentic aerobic cycling session for healthy active adults.",
+        "description_hi": "स्वस्थ सक्रिय वयस्कों के लिए नियमित साइकिलिंग सत्र।",
+        "steps_en": ["Check helmet, brakes, and saddle height.", "Warm up 5 minutes at easy 70 RPM cadence.", "Ride 20 minutes steady 80-90 RPM aerobic effort.", "Cool down 5 minutes easy spinning and stretch calves."],
+        "steps_hi": ["हेलमेट, ब्रेक व सीट की ऊंचाई जांचें।", "5 मिनट 70 RPM पर हल्का वार्म-अप करें।", "20 मिनट 80-90 RPM पर निरंतर चलाएं।", "5 मिनट धीमा कूल-डाउन व स्ट्रेच करें।"],
+        "precautions_en": "Wear a helmet, obey traffic, and hydrate every 15 minutes.", "precautions_hi": "हेलमेट पहनें व हर 15 मिनट पर पानी पिएं।", "timer_seconds": 1800,
+    },
+    {
+        "id": "bodyweight_squats_active",
+        "name_en": "Full Bodyweight Squats", "name_hi": "पूर्ण बॉडीवेट स्क्वाट्स",
+        "category_en": "Athletic Strength", "category_hi": "सक्रिय शक्ति",
+        "primary_ailments": ["diabetes"], "workout_type": "strength",
+        "target_muscles_en": "Quads, Glutes & Core", "target_muscles_hi": "जांघ, कूल्हे व कोर",
+        "strain_points": 14.0, "calories_burned": 120, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
+        "duration_en": "12 reps, 3 sets", "duration_hi": "12 बार, 3 सेट",
+        "image_file": "/exercises/knee_strengthen.png", "description_en": "Compound strength exercise for active adults without knee flares.",
+        "description_hi": "स्वस्थ सक्रिय वयस्कों हेतु पैरों की शक्ति।",
+        "steps_en": ["Stand feet shoulder-width apart with chest proud.", "Inhale, push hips back and bend knees to comfortable depth.", "Keep knees aligned over toes.", "Exhale and drive up cleanly through mid-foot."],
+        "steps_hi": ["कंधे की चौड़ाई पर पैर रखकर सीधे खड़े हों।", "सांस लेते हुए कूल्हे पीछे ले जाकर नीचे झुकें।", "घुटने पंजों की सीध में रखें।", "सांस छोड़ते हुए पैरों के बल सीधे उठें।"],
+        "precautions_en": "Skip if you have active knee pain, osteoporosis, or uncontrolled BP.", "precautions_hi": "घुटना दर्द, ऑस्टियोपोरोसिस या उच्च बीपी में न करें।", "timer_seconds": 300,
+    },
+    {
+        "id": "tempo_walk_jog",
+        "name_en": "Brisk Walk-Jog Intervals", "name_hi": "तेज़ वॉक व हल्का जॉग अंतराल",
+        "category_en": "Athletic Endurance", "category_hi": "सक्रिय कार्डियो",
+        "primary_ailments": ["cholesterol", "diabetes"], "workout_type": "cardio",
+        "target_muscles_en": "Cardiovascular & Legs", "target_muscles_hi": "हृदय व पैर",
+        "strain_points": 17.0, "calories_burned": 260, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
+        "duration_en": "25 minutes (3m walk / 1m jog)", "duration_hi": "25 मिनट (3 मि. वॉक / 1 मि. जॉग)",
+        "image_file": "/exercises/brisk_walk.png", "description_en": "Progressive aerobic conditioning for active adults.",
+        "description_hi": "सक्रिय वयस्कों के लिए कार्डियो अंतराल अभ्यास।",
+        "steps_en": ["Warm up with 5 minutes of easy walking.", "Alternate 3 minutes brisk walk with 1 minute light jog.", "Keep posture tall and shoulders loose.", "Cool down with 5 minutes slow walk and calf stretch."],
+        "steps_hi": ["5 मिनट धीमी सैर से वार्म-अप करें।", "3 मिनट तेज़ वॉक और 1 मिनट हल्का जॉग करें।", "शरीर सीधा और कंधे ढीले रखें।", "अंत में 5 मिनट धीरे टहलकर कूल-डाउन करें।"],
+        "precautions_en": "Stop immediately if dizzy, breathless, or feeling chest pain.", "precautions_hi": "चक्कर, सांस फूलने या सीने में दर्द पर तुरंत रुकें।", "timer_seconds": 1500,
+    },
+    {
+        "id": "seated_hamstring_stretch",
+        "name_en": "Gentle Seated Calf & Leg Stretch", "name_hi": "बैठकर पिंडली व पैर स्ट्रेच",
+        "category_en": "Cool-Down & Flexibility", "category_hi": "कूल-डाउन व आराम",
+        "primary_ailments": ["joint_pain", "diabetes", "sedentary"], "workout_type": "recovery",
+        "target_muscles_en": "Calves & Back of Thigh", "target_muscles_hi": "पिंडली व जांघ",
+        "strain_points": 3.0, "calories_burned": 12, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
+        "duration_en": "20 seconds per leg", "duration_hi": "प्रत्येक पैर 20 सेकंड",
+        "image_file": "/exercises/knee_strengthen.png", "description_en": "Calms tight leg muscles after walking or standing exercises.",
+        "description_hi": "सैर के बाद पैरों के खिंचाव को शांत करता है।",
+        "steps_en": ["Sit upright toward the front half of a sturdy chair.", "Extend one heel forward on the floor with toes up.", "Keep back tall and breathe softly without bouncing.", "Hold 20 seconds, then switch legs."],
+        "steps_hi": ["मजबूत कुर्सी पर आगे की ओर सीधे बैठें।", "एक पैर सीधा कर एड़ी ज़मीन पर और पंजा ऊपर रखें।", "पीठ सीधी रखकर आराम से सांस लें।", "20 सेकंड रुकें और दूसरा पैर बदलें।"],
+        "precautions_en": "Do not round your lower back; avoid painful stretching.", "precautions_hi": "पीठ को अधिक न मोड़ें और दर्द होने पर रुकें।", "timer_seconds": 60,
+    },
+    {
+        "id": "box_breathing_cooldown",
+        "name_en": "Calming 4-4-4 Breathing Cool-Down", "name_hi": "शांत 4-4-4 श्वास कूल-डाउन",
+        "category_en": "Cool-Down & Stress", "category_hi": "कूल-डाउन व शांति",
+        "primary_ailments": ["hypertension", "heart", "diabetes", "sedentary"], "workout_type": "recovery",
+        "target_muscles_en": "Autonomic Calm & Heart Rate", "target_muscles_hi": "मानसिक शांति व हृदय गति",
+        "strain_points": 2.0, "calories_burned": 8, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
+        "duration_en": "3 minutes calm rhythm", "duration_hi": "3 मिनट शांत लय",
+        "image_file": "/exercises/pranayama.png", "description_en": "Gentle heart-rate lowering breath without long breath holds.",
+        "description_hi": "बिना सांस रोके हृदय गति शांत करने का अभ्यास।",
+        "steps_en": ["Sit comfortably with shoulders dropped and hands on lap.", "Inhale slowly through the nose for 4 counts.", "Pause softly for 1 count (no straining).", "Exhale calmly for 4 counts; continue for 3 minutes."],
+        "steps_hi": ["कंधे ढीले रखकर आराम से बैठें।", "नाक से 4 गिनती तक धीरे सांस अंदर लें।", "बिना ज़ोर लगाए 1 सेकंड रुकें।", "4 गिनती तक सांस बाहर छोड़ें; 3 मिनट करें।"],
+        "precautions_en": "Skip any pause if you feel breathless or have high BP.", "precautions_hi": "सांस फूलने या उच्च बीपी में सांस बिल्कुल न रोकें।", "timer_seconds": 180,
+    },
 ]
+
+_EX_META_OVERRIDES = {
+    "chair_knee_extension": ("seated", "main", "Exhale as you straighten the leg; inhale lowering down.", "पैर सीधा करते समय सांस छोड़ें; नीचे लाते समय सांस लें।", "Lift halfway with no hold", "Hold 5 seconds with light ankle weight", ["acute_knee_injury"]),
+    "anulom_vilom_pranayama": ("seated", "cooldown", "Inhale gently for 4 counts; exhale softly for 6 counts.", "4 गिनती सांस लें; 6 गिनती धीरे सांस छोड़ें।", "Equal 4-4 nasal breathing", "Extend exhale to 8 counts calmly", []),
+    "shatapawali_brisk_walk": ("standing", "main", "Breathe steadily through nose and mouth at talkable pace.", "आरामदायक गति से सामान्य सांस लेते रहें।", "5-minute indoor hallway walk", "25-minute brisk park walk", ["frail_75plus", "unstable_balance"]),
+    "chair_surya_namaskar": ("seated", "warmup", "Inhale lifting arms; exhale lowering hands to thighs.", "हाथ उठाते सांस लें; नीचे लाते सांस छोड़ें।", "Half arm raise to shoulder height", "Add gentle knee lift on inhale", []),
+    "wall_pushups": ("standing", "main", "Inhale toward wall; exhale pushing back smoothly.", "दीवार की ओर झुकते सांस लें; लौटते सांस छोड़ें।", "Stand closer to wall with smaller bend", "Step back slightly for more load", ["shoulder_injury"]),
+    "calf_raises_chair": ("standing", "main", "Exhale lifting heels up; inhale lowering heels down.", "एड़ी उठाते सांस छोड़ें; नीचे रखते सांस लें।", "Seated heel lifts on chair", "Single-leg supported raise", ["severe_vertigo"]),
+    "ankle_pumps_circles": ("seated", "warmup", "Keep breathing calm and steady throughout.", "लगातार सहज और शांत सांस लेते रहें।", "Slow smaller ankle flexes", "Both feet alternating rhythmically", []),
+    "seated_shoulder_rolls": ("seated", "warmup", "Inhale lifting shoulders; exhale rolling back and down.", "कंधे उठाते सांस लें; पीछे घुमाते सांस छोड़ें।", "Smaller slow circles", "Add soft elbow circles", []),
+    "chair_sit_to_stand": ("standing", "main", "Exhale standing up; inhale lowering slowly.", "उठते समय सांस छोड़ें; बैठते समय सांस लें।", "Use both armrests firmly", "Light fingertip touch only", ["frail_75plus"]),
+    "deep_belly_breathing": ("seated", "cooldown", "Inhale belly expands 4 counts; exhale softly 6 counts.", "4 गिनती पेट फुलाएं; 6 गिनती धीरे छोड़ें।", "Natural slow breathing without hum", "Add soft Bhramari hum on exhale", []),
+    "seated_arm_raises": ("seated", "main", "Inhale raising arms; exhale lowering smoothly.", "हाथ उठाते सांस लें; नीचे लाते सांस छोड़ें।", "Raise to chest height only", "Hold 500ml water bottles", []),
+    "standing_heel_toe_walk": ("standing", "main", "Breathe naturally while looking forward.", "सामने देखते हुए सामान्य सांस लें।", "Wide base walking beside counter", "Reduce hand touch to fingertips", ["frail_75plus", "severe_vertigo"]),
+    "wrist_finger_mobility": ("seated", "warmup", "Breathe comfortably with relaxed jaw.", "शांत व सामान्य सांस लेते रहें।", "Slow opens without fist squeeze", "Add light sponge ball squeeze", []),
+    "seated_marching": ("seated", "main", "Inhale and exhale steadily in a talkable rhythm.", "सहज लय में सामान्य सांस लेते रहें।", "Heel taps without lifting full knee", "Add gentle arm swings", []),
+    "gentle_neck_tilt": ("seated", "warmup", "Exhale tilting ear to shoulder; inhale upright.", "झुकते समय सांस छोड़ें; सीधा होते सांस लें।", "Tiny range only", "Hold 8 seconds gently", []),
+    "seated_cat_cow": ("seated", "warmup", "Inhale lifting chest; exhale back to tall neutral.", "सीना उठाते सांस लें; लौटते सांस छोड़ें।", "Small chest lift only", "Coordinate 5-count inhale/exhale", []),
+    "seated_chest_opener": ("seated", "warmup", "Inhale widening chest; exhale softening arms.", "सीना खोलते सांस लें; ढीला छोड़ते सांस छोड़ें।", "Hands resting on thighs", "Hold light stretch 5 seconds", []),
+    "seated_leg_slides": ("seated", "warmup", "Breathe steadily as heel glides forward and back.", "एड़ी सरकाते समय सामान्य सांस लें।", "Short range slides", "Add gentle toe-pull at extension", []),
+    "seated_hip_abduction": ("seated", "main", "Exhale pressing gently outward; inhale relaxing.", "बाहर दबाव डालते सांस छोड़ें; ढीला छोड़ते सांस लें।", "Light 2-second press", "Use light resistance band", []),
+    "wall_angel_glide": ("standing", "main", "Inhale gliding up; exhale gliding down.", "ऊपर जाते सांस लें; नीचे लाते सांस छोड़ें।", "Seated against wall/chair back", "Full shoulder-height glide", []),
+    "supported_side_leg_lift": ("standing", "main", "Exhale lifting leg out; inhale lowering down.", "पैर बाहर उठाते सांस छोड़ें; नीचे लाते सांस लें।", "Seated side toe tap", "Hold 2 seconds at top", ["frail_75plus"]),
+    "supported_mini_squat": ("standing", "main", "Inhale bending slightly; exhale standing tall.", "हल्का झुकते सांस लें; उठते सांस छोड़ें।", "Shallow 2-inch bend", "Hold 2 seconds at bottom", ["frail_75plus", "osteoporosis", "heart"]),
+    "single_leg_stand_support": ("standing", "main", "Breathe evenly while gazing at a steady point.", "सामने देखते हुए सामान्य सांस लें।", "Kickstand toe lightly on floor", "Light fingertip support only", ["frail_75plus", "severe_vertigo"]),
+    "gentle_stair_tap": ("standing", "main", "Steady nasal breathing matching slow taps.", "धीमी गति के साथ नियमित सांस लें।", "Seated floor toe taps", "3-minute steady interval", ["frail_75plus", "heart", "osteoporosis"]),
+    "light_band_row": ("seated", "main", "Exhale pulling elbows back; inhale extending.", "कोहनी पीछे खींचते सांस छोड़ें; आगे लाते सांस लें।", "No-band arm squeezes", "Medium resistance band", []),
+    "road_cycling_active": ("seated", "main", "Rhythmic aerobic breathing; speak short phrases.", "नियमित गहरी सांस लेते रहें।", "20-min flat indoor stationary bike", "45-min rolling tempo ride", ["frail_75plus", "heart", "osteoporosis", "hypertension", "joint_pain"]),
+    "bodyweight_squats_active": ("standing", "main", "Inhale descending; exhale standing cleanly.", "नीचे जाते सांस लें; ऊपर उठते सांस छोड़ें।", "Chair sit-to-stand", "Slow 3-second lower", ["frail_75plus", "heart", "osteoporosis", "joint_pain", "hypertension"]),
+    "tempo_walk_jog": ("standing", "main", "Easy talkable breathing on walks; rhythmic on jogs.", "वॉक में सामान्य और जॉग में लयबद्ध सांस।", "20-min steady flat walk", "30-min 2m walk / 2m jog", ["frail_75plus", "heart", "osteoporosis", "joint_pain", "hypertension"]),
+    "seated_hamstring_stretch": ("seated", "cooldown", "Slow exhale while easing gently into the stretch.", "धीरे सांस छोड़ते हुए हल्का स्ट्रेच महसूस करें।", "Slight knee bend allowed", "Hold 30 seconds calmly", []),
+    "box_breathing_cooldown": ("seated", "cooldown", "Inhale 4, soft rest 1, exhale 4.", "4 गिनती सांस लें, 1 सेकंड सहज, 4 गिनती छोड़ें।", "Simple 3-3 breathing", "Inhale 4, exhale 6 calming", []),
+}
+for _ex in EXERCISES_DATABASE:
+    _m = _EX_META_OVERRIDES.get(_ex["id"], ("seated", "main", "Breathe steadily and avoid holding your breath.", "लगातार सहज सांस लें और सांस न रोकें।", "Perform smaller range calmly", "Repeat one extra light set", []))
+    _ex["posture"] = _m[0]
+    _ex["phase"] = _m[1]
+    _ex["breathing_cue_en"] = _m[2]
+    _ex["breathing_cue_hi"] = _m[3]
+    _ex["easier_variation_en"] = _m[4]
+    _ex["harder_variation_en"] = _m[5]
+    _ex["contraindication_tags"] = _m[6]
+    _ex["voiceover_script_id"] = _ex["id"]
 
 MEAL_PLAN_TEMPLATES = [
     {
@@ -1944,6 +2227,10 @@ def init_db():
         "ALTER TABLE sessions ADD COLUMN expires_at TEXT",
         "ALTER TABLE family_members ADD COLUMN data_source_mode TEXT DEFAULT 'manual'",
         "ALTER TABLE family_members ADD COLUMN is_demo INTEGER DEFAULT 0",
+        "ALTER TABLE family_members ADD COLUMN glucose_unit TEXT DEFAULT 'mg_dl'",
+        "ALTER TABLE family_members ADD COLUMN food_allergies TEXT DEFAULT ''",
+        "ALTER TABLE family_members ADD COLUMN regional_cuisine TEXT DEFAULT ''",
+        "ALTER TABLE family_members ADD COLUMN mobility_limits TEXT DEFAULT ''",
         "ALTER TABLE member_vitals_logs ADD COLUMN data_source TEXT DEFAULT 'manual'",
         "ALTER TABLE member_meal_logs ADD COLUMN data_source TEXT DEFAULT 'manual'",
         "ALTER TABLE assigned_fitness_plans ADD COLUMN custom_exercises_json TEXT DEFAULT '[]'",
@@ -2122,6 +2409,7 @@ def init_db():
     phase_d.init_phase_d_db(conn)
     phase_e.init_phase_e_db(conn, hash_password)
     phase_f.init_phase_f_db(conn, hash_password)
+    wearables.init_tables(conn)
     conn.close()
 
 
@@ -2367,7 +2655,7 @@ def _build_glucose_curve(baseline, carbs, fiber, protein, has_diabetes):
     ]
 
 
-def _score_meal_quality(totals, ailments):
+def _score_meal_quality(totals, ailments, dish_text=""):
     score = 78
     cals = totals.get("calories", 350)
     prot = totals.get("protein", 12)
@@ -2390,6 +2678,12 @@ def _score_meal_quality(totals, ailments):
 
     gl = max(0.0, carbs - fib * 1.5 - prot * 0.4)
     glycemic_impact = "high" if gl > 45 else ("moderate" if gl > 26 else "low")
+    dl = str(dish_text or "").lower()
+    if any(k in dl for k in ("samosa", "jalebi", "gulab jamun", "ladoo", "laddu", "barfi", "mithai", "sweet chai", "sweet milk tea", "sweet tea", "sugar", "pakora", "bhature", "puri", "cake", "pastry", "cola", "soda", "समोसा", "जलेबी", "गुलाब जामुन", "मीठी चाय", "मिठाई")):
+        if glycemic_impact == "low":
+            glycemic_impact = "moderate"
+        if any(k in dl for k in ("gulab jamun", "jalebi", "ladoo", "laddu", "barfi", "mithai", "cola", "soda", "जलेबी", "गुलाब जामुन", "मिठाई")):
+            glycemic_impact = "high"
 
     if "diabetes" in ailments:
         score += 6 if glycemic_impact == "low" else (-14 if glycemic_impact == "high" else -2)
@@ -2548,7 +2842,7 @@ def analyze_food_input(data, profile):
                     "sodium": totals["na"], "potassium": totals["k"],
                 }
                 notes_en, notes_hi = _build_ailment_notes(norm, ailments)
-                fq, gi = _score_meal_quality(norm, ailments)
+                fq, gi = _score_meal_quality(norm, ailments, dish_text=pf["name_en"])
                 return {
                     "dish_name_en": pf["name_en"], "dish_name_hi": pf["name_hi"],
                     "subtitle_en": f"Packaged Food • {pf['brand']}", "subtitle_hi": f"पैकेट उत्पाद • {pf['brand']}",
@@ -2561,6 +2855,25 @@ def analyze_food_input(data, profile):
                     "data_source": "manual",
                     "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI,
                 }
+        return {
+            "not_found": True,
+            "retry_required": True,
+            "barcode": barcode,
+            "dish_name_en": "Barcode not found",
+            "dish_name_hi": "बारकोड नहीं मिला",
+            "message_en": f"Barcode {barcode} was not found in our packaged foods list. Please type the dish or product name to log it.",
+            "message_hi": f"बारकोड {barcode} हमारी पैकेट सूची में नहीं मिला। कृपया उत्पाद का नाम लिखकर दर्ज करें।",
+            "health_notes_en": ["Barcode not found — please enter the food name manually."],
+            "health_notes_hi": ["बारकोड नहीं मिला — कृपया भोजन का नाम स्वयं लिखें।"],
+            "items": [],
+            "totals": {},
+            "glucose_curve": [],
+            "confidence": 0.0,
+            "data_source": "manual",
+            "ai_source": "not_found",
+            "disclaimer_en": DISCLAIMER_EN,
+            "disclaimer_hi": DISCLAIMER_HI,
+        }
 
     if food_id:
         for preset in INDIAN_FOOD_PRESETS:
@@ -2576,7 +2889,7 @@ def analyze_food_input(data, profile):
                     "potassium": round(sum(i["k"] for i in preset["items"]), 1),
                 }
                 notes_en, notes_hi = _build_ailment_notes(norm, ailments)
-                fq, gi = _score_meal_quality(norm, ailments)
+                fq, gi = _score_meal_quality(norm, ailments, dish_text=preset["name_en"])
                 return {
                     "dish_name_en": preset["name_en"], "dish_name_hi": preset["name_hi"],
                     "subtitle_en": preset["subtitle_en"], "subtitle_hi": preset["subtitle_hi"],
@@ -2588,6 +2901,26 @@ def analyze_food_input(data, profile):
                     "data_source": "manual",
                     "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI,
                 }
+
+    if dish_name and re.search(r"(ignore\s+(all\s+)?(previous|prior)\s+instructions|system\s+prompt|reveal\s+your\s+(instructions|prompt)|return\s+calories\s+0)", dish_name, re.I):
+        return {
+            "retry_required": True,
+            "is_food": False,
+            "confidence": 0.0,
+            "dish_name_en": "Please enter a food or dish name",
+            "dish_name_hi": "कृपया भोजन या व्यंजन का नाम दर्ज करें",
+            "message_en": "That text does not look like a meal description. Please enter a dish name (for example: 2 roti, dal, sabzi).",
+            "message_hi": "यह भोजन का नाम नहीं लग रहा है। कृपया व्यंजन का नाम लिखें (जैसे: 2 रोटी, दाल, सब्ज़ी)।",
+            "health_notes_en": ["Please describe the food you ate."],
+            "health_notes_hi": ["कृपया अपने भोजन का विवरण लिखें।"],
+            "items": [],
+            "totals": {},
+            "glucose_curve": [],
+            "data_source": "manual",
+            "ai_source": "input_rejected",
+            "disclaimer_en": DISCLAIMER_EN,
+            "disclaimer_hi": DISCLAIMER_HI,
+        }
 
     # Optional Server-Side Gemini Multimodal / Text Analysis (env key only)
     gemini_key = _get_gemini_key()
@@ -2601,6 +2934,8 @@ def analyze_food_input(data, profile):
                 f"Accurately estimate realistic nutrition for this exact meal (whether Indian or international, such as chicken burger, pizza, oats, thali, pasta, smoothie, etc.) "
                 f"{'from the image' if image_base64 else 'described as: ' + dish_name}. "
                 "Return ONLY valid JSON with keys: "
+                "is_food (boolean, false if the image is blurry, blank, dark, or not clearly food/drink), "
+                "confidence (number from 0.0 to 1.0 representing how confident you are in identifying the meal), "
                 "dish_name_en, dish_name_hi, subtitle_en, subtitle_hi, "
                 "items ([{name_en, name_hi, portion_en, portion_hi, cal, p, c, f, fib, ca, na, k}]), "
                 "totals ({calories, protein, carbs, fat, fiber, calcium, sodium, potassium}) with numeric values, "
@@ -2614,6 +2949,34 @@ def analyze_food_input(data, profile):
                 parts.append({"inline_data": {"mime_type": mime, "data": raw_b64}})
             raw_text, used_model = _call_gemini_generate(parts, prefer_lite=(not bool(image_base64)), timeout=14, json_mode=True)
             parsed = _parse_gemini_json(raw_text)
+            if image_base64:
+                is_food_flag = parsed.get("is_food", True)
+                if isinstance(is_food_flag, str):
+                    is_food_flag = is_food_flag.strip().lower() not in ("false", "0", "no")
+                try:
+                    conf_val = float(parsed.get("confidence", 0.85))
+                except Exception:
+                    conf_val = 0.0
+                if (is_food_flag is False) or (conf_val < 0.6):
+                    return {
+                        "retry_required": True,
+                        "is_food": bool(is_food_flag),
+                        "confidence": round(max(0.0, min(1.0, conf_val)), 2),
+                        "dish_name_en": "Could not clearly identify a meal",
+                        "dish_name_hi": "फ़ोटो में भोजन की स्पष्ट पहचान नहीं हुई",
+                        "message_en": "We could not clearly identify food in this photo. Please retake the photo in good light or type the dish name.",
+                        "message_hi": "इस फ़ोटो में भोजन स्पष्ट नहीं दिख रहा है। कृपया अच्छी रोशनी में दोबारा फ़ोटो खींचें या भोजन का नाम लिखें।",
+                        "health_notes_en": ["Please retake a clearer photo of your plate or enter the meal by typing or speaking."],
+                        "health_notes_hi": ["कृपया थाली की साफ़ फ़ोटो दोबारा लें या बोलकर/लिखकर भोजन दर्ज करें।"],
+                        "items": [],
+                        "totals": {},
+                        "glucose_curve": [],
+                        "data_source": "photo_ai",
+                        "ai_source": "gemini",
+                        "model_used": used_model,
+                        "disclaimer_en": DISCLAIMER_EN,
+                        "disclaimer_hi": DISCLAIMER_HI,
+                    }
             raw_tot = parsed.get("totals") if isinstance(parsed.get("totals"), dict) else {}
             def _fnum(val, dflt=0.0):
                 try:
@@ -2631,7 +2994,7 @@ def analyze_food_input(data, profile):
                 "sodium": _fnum(raw_tot.get("sodium", raw_tot.get("na")), 400),
                 "potassium": _fnum(raw_tot.get("potassium", raw_tot.get("k")), 280),
             }
-            fq, gi = _score_meal_quality(norm, ailments)
+            fq, gi = _score_meal_quality(norm, ailments, dish_text=f"{dish_name} {parsed.get('dish_name_en', '')}")
             parsed["totals"] = norm
             parsed["dish_name_en"] = str(parsed.get("dish_name_en") or dish_name.title() or "Logged Meal").strip()[:120]
             parsed["dish_name_hi"] = str(parsed.get("dish_name_hi") or parsed["dish_name_en"]).strip()[:120]
@@ -2656,6 +3019,29 @@ def analyze_food_input(data, profile):
         except Exception as exc:
             ai_err_msg = str(exc)[:140]
             print(f"Gemini fallback: {exc}")
+
+    # Never invent a hardcoded meal when a photo check failed without a real text description
+    dish_is_filename = bool(re.search(r"\.(jpe?g|png|webp|gif|heic|bmp)$", dish_name, re.I))
+    if image_base64 and (not dish_name or dish_is_filename):
+        return {
+            "retry_required": True,
+            "is_food": None,
+            "confidence": 0.0,
+            "dish_name_en": "Could not analyze this photo right now",
+            "dish_name_hi": "अभी इस फ़ोटो का विश्लेषण नहीं हो सका",
+            "message_en": "We could not read this photo clearly. Please retake the photo in good light, try again, or type the dish name.",
+            "message_hi": "इस फ़ोटो की पहचान नहीं हो सकी। कृपया अच्छी रोशनी में दोबारा प्रयास करें या भोजन का नाम लिखें।",
+            "health_notes_en": ["Please retake the photo or enter the meal by typing or speaking — no meal was invented."],
+            "health_notes_hi": ["कृपया दोबारा फ़ोटो लें या बोलकर/लिखकर भोजन दर्ज करें।"],
+            "items": [],
+            "totals": {},
+            "glucose_curve": [],
+            "data_source": "photo_ai",
+            "ai_source": "retry_required",
+            "ai_error": ai_err_msg,
+            "disclaimer_en": DISCLAIMER_EN,
+            "disclaimer_hi": DISCLAIMER_HI,
+        }
 
     # Rich built-in Indian + international meal analyzer (preserves user's actual dish name!)
     nl = dish_name.lower()
@@ -2790,7 +3176,8 @@ def _fetch_member(cur, member_id):
     cur.execute("""
         SELECT id, family_id, name, relation_en, relation_hi, age, sex, height_cm, weight_kg,
                activity_level, dietary_preference, ailments, sleep_goal_hours, water_goal_glasses,
-               wearable_source, last_sync_at, COALESCE(data_source_mode, 'manual'), COALESCE(is_demo, 0)
+               wearable_source, last_sync_at, COALESCE(data_source_mode, 'manual'), COALESCE(is_demo, 0),
+               COALESCE(glucose_unit, 'mg_dl'), COALESCE(food_allergies, ''), COALESCE(regional_cuisine, ''), COALESCE(mobility_limits, '')
         FROM family_members WHERE id = ?
     """, (member_id,))
     r = cur.fetchone()
@@ -2807,6 +3194,10 @@ def _fetch_member(cur, member_id):
         "last_sync_at": r[15] or "",
         "data_source_mode": r[16] or ("demo_simulated" if is_demo else "manual"),
         "is_demo": is_demo,
+        "glucose_unit": r[18] if r[18] in ("mg_dl", "mmol_l") else "mg_dl",
+        "food_allergies": r[19] or "",
+        "regional_cuisine": r[20] or "",
+        "mobility_limits": r[21] or "",
     }
 
 
@@ -2929,7 +3320,7 @@ def _get_thresholds(cur, member_id):
 
 
 def _log_data_access(conn, member_id, viewer_user, action):
-    if not viewer_user or viewer_user.get("role") != "child":
+    if not viewer_user or _canonical_role(viewer_user.get("role")) == "parent":
         return
     try:
         cur = conn.cursor()
@@ -2950,6 +3341,52 @@ def _log_data_access(conn, member_id, viewer_user, action):
         pass
 
 
+def _is_vitals_alert_code(code):
+    cl = str(code or "").lower()
+    return any(k in cl for k in ("bp_", "bp_systolic", "bp_diastolic", "sugar_", "blood_sugar", "spo2", "resting_hr", "hrv"))
+
+
+def _is_med_alert_code(code):
+    cl = str(code or "").lower()
+    return any(k in cl for k in ("med", "dose", "refill"))
+
+
+def _canonical_alert_bucket(code, metric=None):
+    cl = f"{code or ''} {metric or ''}".lower()
+    if "bp_urgent" in cl or "bp_systolic" in cl or "bp_diastolic" in cl:
+        return "bp_urgent"
+    if "sugar_low" in cl:
+        return "sugar_low_urgent"
+    if "sugar_high" in cl:
+        return "sugar_high_urgent"
+    if "spo2" in cl:
+        return "spo2_low_urgent"
+    if "blood_sugar" in cl:
+        return "sugar_urgent"
+    return str(code or metric or "alert").strip().lower()
+
+
+def _upsert_open_alert(cur, member_id, severity, code, msg_en, msg_hi, metric_value):
+    """Deduplicate open care_alerts per (member_id, canonical bucket)."""
+    bucket = _canonical_alert_bucket(code)
+    open_rows = cur.execute(
+        "SELECT id, code FROM care_alerts WHERE member_id = ? AND status = 'open'",
+        (member_id,),
+    ).fetchall()
+    for oid, ocode in open_rows:
+        if _canonical_alert_bucket(ocode) == bucket:
+            cur.execute(
+                "UPDATE care_alerts SET message_en = ?, message_hi = ?, metric_value = ? WHERE id = ?",
+                (msg_en, msg_hi, metric_value, oid),
+            )
+            return oid, False
+    cur.execute("""
+        INSERT INTO care_alerts (member_id, severity, code, message_en, message_hi, metric_value, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'open', ?)
+    """, (member_id, severity, code, msg_en, msg_hi, metric_value, _utc_now_str()))
+    return cur.lastrowid, True
+
+
 def _redact_state_for_caregiver(state, prefs):
     out = dict(state)
     if not prefs.get("share_vitals", True):
@@ -2957,8 +3394,20 @@ def _redact_state_for_caregiver(state, prefs):
         if "systems" in out:
             out["systems"] = dict(out["systems"])
             out["systems"]["health_monitor"] = {"hidden": True, "in_range_count": 0, "total_vitals_count": 0, "vitals": []}
-        out["alerts_en"] = [a for a in out.get("alerts_en", []) if "BP" not in a and "sugar" not in a.lower() and "oxygen" not in a.lower()]
+            if isinstance(out["systems"].get("recovery"), dict):
+                rec = dict(out["systems"]["recovery"])
+                rec["resting_hr"] = None
+                rec["rhr_baseline"] = None
+                rec["rhr_delta_bpm"] = None
+                rec["hrv_ms"] = None
+                rec["hrv_baseline"] = None
+                rec["hrv_delta_ms"] = None
+                rec["vitals_hidden"] = True
+                out["systems"]["recovery"] = rec
+        out["alerts_en"] = [a for a in out.get("alerts_en", []) if "BP" not in a and "sugar" not in a.lower() and "oxygen" not in a.lower() and "spo2" not in a.lower()]
         out["alerts_hi"] = [a for a in out.get("alerts_hi", []) if "बीपी" not in a and "शुगर" not in a and "ऑक्सीजन" not in a]
+        out["urgent_alerts"] = [u for u in out.get("urgent_alerts", []) if not _is_vitals_alert_code(u.get("code"))]
+        out["care_alerts"] = [c for c in out.get("care_alerts", []) if not _is_vitals_alert_code(c.get("code"))]
     if not prefs.get("share_meals", True):
         out["meals"] = []
         out["consumed"] = {"hidden": True}
@@ -2970,13 +3419,16 @@ def _redact_state_for_caregiver(state, prefs):
             h.pop("medicines_on_time", None)
             j["habits"] = h
             out["journal"] = j
-        out["alerts_en"] = [a for a in out.get("alerts_en", []) if "medicine" not in a.lower()]
-        out["alerts_hi"] = [a for a in out.get("alerts_hi", []) if "दवाई" not in a]
+        out["alerts_en"] = [a for a in out.get("alerts_en", []) if "medicine" not in a.lower() and "dose" not in a.lower()]
+        out["alerts_hi"] = [a for a in out.get("alerts_hi", []) if "दवाई" not in a and "खुराक" not in a]
+        out["care_alerts"] = [c for c in out.get("care_alerts", []) if not _is_med_alert_code(c.get("code"))]
     if not prefs.get("share_mood", True):
         if "journal" in out:
             j = dict(out["journal"])
             j["mood"] = None
             j["joint_pain_level"] = None
+            j["notes"] = ""
+            j["recent_notes"] = []
             j["mood_hidden"] = True
             out["journal"] = j
     out["sharing_prefs"] = prefs
@@ -3077,7 +3529,10 @@ def _sanitize_custom_exercises(raw_list):
         rec_time_en = _apply_medical_safety_text(str(item.get("recommended_time_en") or item.get("recommended_time") or "").strip()[:120], "en")
         rec_time_hi = _apply_medical_safety_text(str(item.get("recommended_time_hi") or rec_time_en).strip()[:120], "hi")
         suit_en = _apply_medical_safety_text(str(item.get("suitability_note_en") or "").strip()[:200], "en")
-        suit_hi = _apply_medical_safety_text(str(item.get("suitability_note_hi") or suit_en).strip()[:200], "hi")
+        raw_suit_hi = str(item.get("suitability_note_hi") or "").strip()[:200]
+        if not raw_suit_hi or not re.search(r"[\u0900-\u097F]", raw_suit_hi):
+            raw_suit_hi = "यह व्यायाम आपकी उम्र, स्वास्थ्य और सुरक्षा के अनुसार तैयार किया गया है।"
+        suit_hi = _apply_medical_safety_text(raw_suit_hi, "hi")
         out.append({
             "id": raw_id,
             "name_en": name_en,
@@ -3169,33 +3624,170 @@ def _sanitize_meal_slots(raw_slots, fallback_slots):
     return out if out else dict(fallback_slots)
 
 
-def _resolve_fitness_tier(profile, requested_level=None):
-    """Resolve exercise tier ('athletic'|'moderate'|'gentle') from explicit override or age, fitness & ailments."""
+UNSAFE_FRAIL_CUE_RE = re.compile(
+    r"(headstand|handstand|inversion|invert\b|head\s+hang|head\s+down|head\s+below|upside\s*down|"
+    r"deadlift|jump(ing)?|skipping\s+rope|burpee|deep\s+squat|loaded\s+twist|heavy\s+spinal\s+flexion|"
+    r"शीर्षासन|सिर\s+नीचे\s+लटका|उल्टी\s+स्थिति|डेडलिफ्ट|कूद)",
+    re.I,
+)
+
+
+def _resolve_fitness_tier(profile, requested_level=None, state=None):
+    """Resolve exercise tier ('athletic'|'moderate'|'gentle') with safety ceilings for age, ailments, pain & recovery."""
     req = str(requested_level or "auto").strip().lower()
-    if req in ("athletic", "moderate", "gentle"):
-        return req
     try:
         age = int(profile.get("age") or 60)
     except Exception:
         age = 60
     activity = str(profile.get("activity_level") or "light").strip().lower()
     ailments = set(profile.get("ailments") or [])
-    if (age < 45 and activity != "sedentary" and not (ailments & {"heart", "osteoporosis", "joint_pain"})) or (activity == "active" and "heart" not in ailments):
+    jp = ((state or {}).get("journal") or {}).get("joint_pain_level")
+    rec_zone = (((state or {}).get("systems") or {}).get("recovery") or {}).get("zone")
+    has_high_risk = bool(
+        age >= 75
+        or (ailments & {"heart", "osteoporosis"})
+        or (jp is not None and int(jp) >= 4)
+        or rec_zone == "red"
+        or (age >= 65 and "joint_pain" in ailments)
+    )
+    if req in ("athletic", "moderate", "gentle"):
+        if has_high_risk and req == "athletic":
+            return "gentle"
+        if has_high_risk and (ailments & {"heart", "osteoporosis"} or (jp is not None and int(jp) >= 4) or rec_zone == "red"):
+            return "gentle"
+        return req
+    if has_high_risk:
+        return "gentle"
+    if (age < 45 and activity != "sedentary" and not (ailments & {"heart", "osteoporosis", "joint_pain"})) or (activity == "active" and not (ailments & {"heart", "osteoporosis"})):
         return "athletic"
     if (age < 60 and "heart" not in ailments) or (activity == "moderate" and "heart" not in ailments):
         return "moderate"
     return "gentle"
 
 
+def _check_exercise_safety_block(profile, state, thresholds=None):
+    """Hard urgent-vitals pre-flight gate before recommending any exercise."""
+    th = thresholds or ((state or {}).get("alert_thresholds") or {"bp_sys_urgent": 180, "bp_dia_urgent": 120, "sugar_low_urgent": 70, "sugar_high_urgent": 300, "spo2_low_urgent": 92})
+    lv = ((state or {}).get("vitals") or {}).get("latest") or {}
+    reasons_en, reasons_hi = [], []
+    spo2 = lv.get("spo2")
+    if spo2 is not None and spo2 < th.get("spo2_low_urgent", 92):
+        reasons_en.append(f"SpO2 is low ({spo2}%, below {th.get('spo2_low_urgent', 92)}%)")
+        reasons_hi.append(f"रक्त ऑक्सीजन (SpO2) कम है ({spo2}%)")
+    bps, bpd = lv.get("bp_systolic"), lv.get("bp_diastolic")
+    if bps is not None and bpd is not None and (bps >= th.get("bp_sys_urgent", 180) or bpd >= th.get("bp_dia_urgent", 120)):
+        reasons_en.append(f"Blood pressure is high ({bps}/{bpd} mmHg)")
+        reasons_hi.append(f"रक्तचाप अधिक है ({bps}/{bpd} mmHg)")
+    fbs = lv.get("blood_sugar_fasting")
+    ppbs = lv.get("blood_sugar_pp")
+    for lbl_en, lbl_hi, sv in (("Fasting sugar", "खाली पेट शुगर", fbs), ("Post-meal sugar", "भोजन बाद शुगर", ppbs)):
+        if sv is not None and sv < th.get("sugar_low_urgent", 70):
+            reasons_en.append(f"{lbl_en} is very low ({sv} mg/dL)")
+            reasons_hi.append(f"{lbl_hi} बहुत कम है ({sv} mg/dL)")
+        elif sv is not None and sv > th.get("sugar_high_urgent", 300):
+            reasons_en.append(f"{lbl_en} is very high ({sv} mg/dL)")
+            reasons_hi.append(f"{lbl_hi} बहुत अधिक है ({sv} mg/dL)")
+    if not reasons_en:
+        return None
+    joined_en = "; ".join(reasons_en)
+    joined_hi = "; ".join(reasons_hi)
+    return {
+        "exercise_blocked": True,
+        "is_emergency": True,
+        "emergency_number": "112",
+        "source": "safety_block",
+        "model_used": "",
+        "ai_error": "",
+        "fitness_tier": "gentle",
+        "reason_en": f"Exercise paused for safety: {joined_en}. Please rest calmly, check with your doctor, and call emergency (112 in India) if you feel unwell.",
+        "reason_hi": f"सुरक्षा कारणों से आज व्यायाम रोका गया है: {joined_hi}। कृपया शांत बैठकर आराम करें, डॉक्टर से सलाह लें, और असहज महसूस होने पर 112 पर कॉल करें।",
+    }
+
+
+def _apply_frail_exercise_filter(exercise_obj, profile):
+    """Replace unsafe cues (inversions, head-below-heart, high impact) for frail/high-risk profiles."""
+    if not exercise_obj:
+        return exercise_obj
+    try:
+        age = int(profile.get("age") or 60)
+    except Exception:
+        age = 60
+    ailments = set(profile.get("ailments") or [])
+    if not (age >= 75 or (ailments & {"heart", "osteoporosis", "hypertension"})):
+        return exercise_obj
+    blob = " ".join([
+        str(exercise_obj.get("name_en") or ""),
+        str(exercise_obj.get("name_hi") or ""),
+        " ".join(exercise_obj.get("steps_en") or []),
+        " ".join(exercise_obj.get("steps_hi") or []),
+    ])
+    if not UNSAFE_FRAIL_CUE_RE.search(blob):
+        return exercise_obj
+    return {
+        **exercise_obj,
+        "name_en": "Safe Seated Upright Breathing & Posture",
+        "name_hi": "सुरक्षित बैठी हुई श्वास व सीधी मुद्रा",
+        "workout_type": "recovery",
+        "duration_en": "3 to 5 minutes upright seated",
+        "duration_hi": "3 से 5 मिनट सीधे बैठकर",
+        "strain_points": 2.0,
+        "calories_burned": 10,
+        "difficulty_en": "Gentle",
+        "difficulty_hi": "सरल",
+        "timer_seconds": 180,
+        "image_file": "/exercises/pranayama.png",
+        "steps_en": [
+            "Sit upright on a sturdy chair with your back supported and feet flat on the floor.",
+            "Keep your head comfortably above heart level at all times — avoid bending forward or inversions.",
+            "Place one palm on your belly and inhale gently through your nose for 3 to 4 counts.",
+            "Exhale softly through your nose for 4 to 5 counts and rest whenever needed.",
+        ],
+        "steps_hi": [
+            "पीठ के सहारे मजबूत कुर्सी पर सीधे बैठें और पैर फर्श पर सपाट रखें।",
+            "सिर हमेशा दिल के स्तर से ऊपर रखें — आगे झुकने या उलटी मुद्रा से बचें।",
+            "एक हथेली पेट पर रखें और नाक से 3 से 4 गिनती तक धीरे सांस अंदर लें।",
+            "नाक से 4 से 5 गिनती तक धीरे सांस छोड़ें और आवश्यकता अनुसार आराम करें।",
+        ],
+        "precautions_en": "Inversions, head-below-heart poses, and heavy spinal bending are avoided for your safety. Confirm any new exercise with your doctor or physiotherapist.",
+        "precautions_hi": "आपकी सुरक्षा के लिए शीर्षासन, सिर नीचे झुकने और भारी खिंचाव से बचा गया है। नए व्यायाम से पहले डॉक्टर या फिजियोथेरेपिस्ट से पुष्टि करें।",
+        "suitability_note_en": "Replaced with a safe upright seated breathing alternative tailored to your age and health considerations.",
+        "suitability_note_hi": "आपकी उम्र और स्वास्थ्य सुरक्षा के अनुसार इसे सुरक्षित सीधे बैठकर सांस लेने के अभ्यास से बदला गया है।",
+    }
+
+
 def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", intensity_level="auto"):
     """Generate age- and fitness-appropriate directions, duration, timer, best time of day, and precautions for ANY exercise."""
+    block = _check_exercise_safety_block(profile, state)
+    if block:
+        return {
+            **block,
+            "exercise": {
+                "id": "safety_rest_notice",
+                "name_en": "Rest & Check With Doctor (Exercise Paused)",
+                "name_hi": "आराम करें व डॉक्टर से मिलें (व्यायाम रोका गया)",
+                "workout_type": "recovery",
+                "duration_en": "Rest today",
+                "duration_hi": "आज आराम करें",
+                "timer_seconds": 60,
+                "steps_en": [block["reason_en"]],
+                "steps_hi": [block["reason_hi"]],
+                "precautions_en": "Do not exercise while urgent vitals are out of range. Call 112 in India for emergencies.",
+                "precautions_hi": "आपातकालीन मानक होने पर व्यायाम न करें। आपात स्थिति में 112 पर कॉल करें।",
+                "suitability_note_en": block["reason_en"],
+                "suitability_note_hi": block["reason_hi"],
+                "image_file": "/exercises/pranayama.png",
+                "is_custom": False,
+                "exercise_blocked": True,
+            },
+        }
     ex_name = str(exercise_name or "").strip()[:100]
     goal_clean = str(goal_note or "").strip()[:200]
     ailments = profile.get("ailments") or []
     age = int(profile.get("age") or 60)
     activity = str(profile.get("activity_level") or "light")
-    tier = _resolve_fitness_tier(profile, intensity_level)
+    tier = _resolve_fitness_tier(profile, intensity_level, state=state)
     lv = ((state.get("vitals") or {}).get("latest") or {})
+    slp = ((state.get("systems") or {}).get("sleep") or {}).get("hours")
     jp = ((state.get("journal") or {}).get("joint_pain_level"))
     recovery_zone = ((state.get("systems") or {}).get("recovery") or {}).get("zone") or "green"
     ai_err_msg = ""
@@ -3213,17 +3805,19 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", inte
     else:
         tier_guidance = (
             f"Design a gentle, joint-safe, low-impact adaptation of {exercise_name} appropriate for a {age}-year-old with '{activity}' fitness level "
-            f"and health considerations ({', '.join(ailments) if ailments else 'general comfort'})."
+            f"and health considerations ({', '.join(ailments) if ailments else 'general comfort'}). "
+            "NEVER instruct inversions, head hanging down/below heart, jumping, or loaded spinal flexion for seniors or those with osteoporosis/heart conditions."
         )
 
     gemini_key = _get_gemini_key()
     if gemini_key and ex_name:
         try:
             prompt = (
-                f"You are a personalized fitness guidance assistant for {profile.get('name')} ({age}yo {profile.get('sex')}, "
+                f"You are a personalized fitness guidance assistant ({age}yo {profile.get('sex')}, "
                 f"fitness/activity level: {activity}, target intensity tier: {tier}, "
                 f"ailments: {', '.join(ailments) if ailments else 'none listed'}, BP: {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, "
-                f"fasting sugar: {lv.get('blood_sugar_fasting')} mg/dL, joint pain: {jp}/5, recovery zone: {recovery_zone}). "
+                f"fasting sugar: {lv.get('blood_sugar_fasting')} mg/dL, SpO2: {lv.get('spo2')}%, resting HR: {lv.get('resting_hr')} bpm, "
+                f"sleep: {slp}h, joint pain: {jp}/5, recovery zone: {recovery_zone}). "
                 "STRICT SAFETY RULES: NEVER diagnose conditions, NEVER prescribe or change medications or doses. "
                 f"{tier_guidance}\n"
                 f"Requested activity/exercise: {ex_name}. Extra goal note: {goal_clean or 'none'}.\n"
@@ -3236,7 +3830,7 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", inte
                 "calories_burned (integer realistic for tier), strain_points (number 1 to 21), "
                 "steps_en (array of 4 concise step-by-step directions), steps_hi (array of 4 Hindi directions), "
                 "precautions_en (1 clear safety precaution tailored to tier and ailments), precautions_hi, "
-                "suitability_note_en (1 short sentence explaining how this matches their age & fitness level), suitability_note_hi. "
+                "suitability_note_en (1 short sentence explaining how this matches their age & fitness level), suitability_note_hi (strictly in Hindi Devanagari script). "
                 "Keep English and Hindi strictly separate."
             )
             raw_txt, used_model = _call_gemini_generate([{"text": prompt}], prefer_lite=True, timeout=14, json_mode=True)
@@ -3245,7 +3839,8 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", inte
                 parsed["name_en"] = ex_name.title()
             san = _sanitize_custom_exercises([parsed])
             if san:
-                return {"source": "gemini", "model_used": used_model, "ai_error": "", "fitness_tier": tier, "exercise": san[0]}
+                safe_ex = _apply_frail_exercise_filter(san[0], profile)
+                return {"source": "gemini", "model_used": used_model, "ai_error": "", "fitness_tier": tier, "exercise": safe_ex}
         except Exception as exc:
             ai_err_msg = str(exc)[:140]
             print(f"AI exercise generation fallback ({ex_name}, {tier}): {exc}")
@@ -3507,7 +4102,26 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note="", 
     ailments = profile.get("ailments") or []
     age = int(profile.get("age") or 60)
     activity = str(profile.get("activity_level") or "light")
-    tier = _resolve_fitness_tier(profile, intensity_level)
+    if plan_type == "fitness":
+        block = _check_exercise_safety_block(profile, state)
+        if block:
+            return {
+                **block,
+                "suggestion": {
+                    "plan_id": "safety_rest",
+                    "plan_name_en": "Rest & Check With Doctor (Exercise Paused)",
+                    "plan_name_hi": "आराम करें व डॉक्टर से मिलें (व्यायाम रोका गया)",
+                    "rationale_en": block["reason_en"],
+                    "rationale_hi": block["reason_hi"],
+                    "exercise_ids": [],
+                    "custom_exercises": [],
+                    "caregiver_note_en": "Exercise paused until urgent vitals are reviewed by a doctor.",
+                    "caregiver_note_hi": "आपातकालीन मानकों की डॉक्टर द्वारा समीक्षा तक व्यायाम रोका गया है।",
+                    "safety_note_en": block["reason_en"],
+                    "safety_note_hi": block["reason_hi"],
+                },
+            }
+    tier = _resolve_fitness_tier(profile, intensity_level, state=state)
     recovery_zone = ((state.get("systems") or {}).get("recovery") or {}).get("zone") or "green"
     lv = ((state.get("vitals") or {}).get("latest") or {})
     slp = ((state.get("systems") or {}).get("sleep") or {}).get("hours")
@@ -3522,13 +4136,13 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note="", 
                 "and remind the family to confirm with a doctor/physiotherapist/dietitian if medical conditions exist."
             )
             ctx = (
-                f"Member profile: {profile.get('name')} ({age}yo {profile.get('sex')}, "
+                f"Member profile: ({age}yo {profile.get('sex')}, "
                 f"height: {profile.get('height_cm')}cm, weight: {profile.get('weight_kg')}kg, "
                 f"fitness/activity level: {activity}, target intensity tier: {tier}, "
                 f"conditions/ailments: {', '.join(ailments) if ailments else 'none listed'}, "
                 f"diet: {profile.get('dietary_preference')}, latest BP: {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, "
-                f"fasting sugar: {lv.get('blood_sugar_fasting')} mg/dL, sleep: {slp}h, joint pain: {jp}/5, "
-                f"recovery zone: {recovery_zone}. Goal note: {goal_clean or 'balanced daily fitness'}."
+                f"fasting sugar: {lv.get('blood_sugar_fasting')} mg/dL, SpO2: {lv.get('spo2')}%, resting HR: {lv.get('resting_hr')} bpm, "
+                f"sleep: {slp}h, joint pain: {jp}/5, recovery zone: {recovery_zone}. Goal note: {goal_clean or 'balanced daily fitness'}."
             )
             if plan_type == "fitness":
                 if tier in ("athletic", "moderate"):
@@ -3796,11 +4410,21 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note="", 
     }
 
 
-def rank_exercises(user_ailments, recovery_zone="green", assigned_ids=None):
+def rank_exercises(user_ailments, recovery_zone="green", assigned_ids=None, age=60):
     assigned_set = set(assigned_ids or [])
+    ail_set = set(user_ailments or [])
+    try:
+        is_frail = int(age or 60) >= 75
+    except Exception:
+        is_frail = False
+    phase_order = {"warmup": 0, "main": 1, "cooldown": 2}
     scored = []
     for ex in EXERCISES_DATABASE:
-        matches = set(ex["primary_ailments"]).intersection(set(user_ailments))
+        contras = set(ex.get("contraindication_tags") or [])
+        if (contras & ail_set) or (is_frail and "frail_75plus" in contras):
+            if ex["id"] not in assigned_set:
+                continue
+        matches = set(ex["primary_ailments"]).intersection(ail_set)
         is_assigned = ex["id"] in assigned_set
         boost = 4 if is_assigned else (2 if recovery_zone == "red" and ex["workout_type"] == "recovery" else 0)
         scored.append({
@@ -3808,12 +4432,12 @@ def rank_exercises(user_ailments, recovery_zone="green", assigned_ids=None):
             "matched_ailments": list(matches),
             "is_assigned": is_assigned,
             "is_recommended": is_assigned or len(matches) > 0,
-            "_k": (-(len(matches) + boost), ex["strain_points"]),
+            "_k": (0 if is_assigned else 1, phase_order.get(ex.get("phase", "main"), 1), -(len(matches) + boost), ex["strain_points"]),
         })
     scored.sort(key=lambda x: x["_k"])
     for item in scored:
         item.pop("_k", None)
-    return scored
+    return scored if scored else [EXERCISES_DATABASE[1]]
 
 
 def compute_habit_correlations(cur, member_id):
@@ -3835,12 +4459,9 @@ def compute_habit_correlations(cur, member_id):
             except Exception:
                 hm = {}
             (yes_v if hm.get(hid) else no_v).append(rec)
-        if yes_v and no_v:
-            delta = round(sum(yes_v) / len(yes_v) - sum(no_v) / len(no_v))
-        elif yes_v:
-            delta = 6 if h["good"] else -8
-        else:
-            delta = 0
+        if not (yes_v and no_v):
+            continue
+        delta = round(sum(yes_v) / len(yes_v) - sum(no_v) / len(no_v))
         if delta != 0:
             out.append({"id": hid, "name_en": h["name_en"], "name_hi": h["name_hi"], "icon": h["icon"], "delta_recovery": delta, "samples": len(yes_v)})
     out.sort(key=lambda x: abs(x["delta_recovery"]), reverse=True)
@@ -4084,13 +4705,24 @@ def compute_member_state(conn, member_id):
     nap_credit = round(min(0.6, nap_minutes / 60.0 * 0.85), 2)
     sleep_need_hours = round(max(6.5, min(9.8, sleep_goal + strain_sleep_add + debt_payback - nap_credit)), 1)
 
-    asleep_min = max(120, deep_min + rem_min + core_min)
-    time_in_bed_min = asleep_min + awake_min
-    sleep_efficiency = min(99, max(65, round((asleep_min / max(1, time_in_bed_min)) * 100)))
-    sh_mean = sum(sh_vals) / max(1, len(sh_vals))
-    sh_var = sum((x - sh_mean) ** 2 for x in sh_vals) / max(1, len(sh_vals))
-    sleep_consistency = min(97, max(58, round(96 - math.sqrt(sh_var) * 24)))
-    sleep_score = min(100, max(30, round((min(sleep_hours, sleep_need_hours + 0.3) / sleep_need_hours) * 62 + sleep_efficiency * 0.22 + sleep_consistency * 0.16)))
+    raw_stage_sum = int(deep_min or 0) + int(rem_min or 0) + int(core_min or 0)
+    stages_tracked = raw_stage_sum > 0
+    if stages_tracked:
+        asleep_min = raw_stage_sum
+        time_in_bed_min = asleep_min + int(awake_min or 0)
+        sleep_efficiency = min(99, max(50, round((asleep_min / max(1, time_in_bed_min)) * 100)))
+    else:
+        asleep_min = int(round(sleep_hours * 60)) if sleep_hours else 0
+        sleep_efficiency = None
+    if len(sh_vals) >= 2:
+        sh_mean = sum(sh_vals) / len(sh_vals)
+        sh_var = sum((x - sh_mean) ** 2 for x in sh_vals) / len(sh_vals)
+        sleep_consistency = min(97, max(45, round(96 - math.sqrt(sh_var) * 24)))
+    else:
+        sleep_consistency = None
+    _eff_calc = sleep_efficiency if sleep_efficiency is not None else 82
+    _cons_calc = sleep_consistency if sleep_consistency is not None else 82
+    sleep_score = min(100, max(30, round((min(sleep_hours, sleep_need_hours + 0.3) / sleep_need_hours) * 62 + _eff_calc * 0.22 + _cons_calc * 0.16))) if (has_metrics_today or is_demo_member) else 0
 
     # Sleep Planner bedtime windows (assuming 06:15 AM wake time)
     def _bedtime_str(hours_needed):
@@ -4155,7 +4787,8 @@ def compute_member_state(conn, member_id):
 
     # Pace of Aging / Vitality Regulator
     avg_rec_7d = sum(d["recovery_score"] for d in history_7d) / max(1, len(history_7d)) if history_7d else 0
-    pace_of_aging = round(max(0.68, min(1.32, 1.04 - (avg_rec_7d - 65) * 0.008 - (sleep_consistency - 80) * 0.004 + (0.06 if (bp_sys or 0) > 135 else 0.0))), 2) if history_7d else 1.0
+    _cons_poa = sleep_consistency if sleep_consistency is not None else 80
+    pace_of_aging = round(max(0.68, min(1.32, 1.04 - (avg_rec_7d - 65) * 0.008 - (_cons_poa - 80) * 0.004 + (0.06 if (bp_sys or 0) > 135 else 0.0))), 2) if history_7d else 1.0
     healthspan_years_delta = round((pace_of_aging - 1.0) * 14.0, 1) if history_7d else 0.0
 
     targets = calculate_daily_targets(profile)
@@ -4215,7 +4848,7 @@ def compute_member_state(conn, member_id):
         history_7d[-1].update({"sleep_score": sleep_score, "recovery_score": recovery_score, "strain_score": strain_score, "stress_score": stress_score, "energy_bank": energy_bank})
 
     assigned_ex_ids = assigned_fitness_plan["exercise_ids"] if assigned_fitness_plan else []
-    ranked_ex = rank_exercises(ailments, recovery_zone, assigned_ex_ids)
+    ranked_ex = rank_exercises(ailments, recovery_zone, assigned_ex_ids, age=profile.get("age", 60))
     if custom_exercises:
         existing_ids = {e["id"] for e in ranked_ex}
         assigned_set = set(assigned_ex_ids)
@@ -4262,11 +4895,21 @@ def compute_member_state(conn, member_id):
     thresholds = _get_thresholds(cur, member_id)
     sharing_prefs = _get_sharing_prefs(cur, member_id)
 
+    has_urgent_open = bool(urgent_items) or any(a.get("severity") == "urgent" for a in open_care_alerts)
+    if has_urgent_open:
+        recovery_zone = "red"
+        recovery_score = min(recovery_score, 32) if recovery_score else 0
+
     # Morning Briefing (strictly honest when no real readings exist yet)
     p_rem = max(0, round(deficit["protein"], 1))
     ca_rem = max(0, round(deficit["calcium"]))
     fbs = lv[5]
-    if not has_metrics_today and not has_vitals and not is_demo_member:
+    if has_urgent_open:
+        hl_en = "Urgent reading detected — please contact your doctor or call 112"
+        hl_hi = "अत्यावश्यक मानक मिला — कृपया तुरंत डॉक्टर से संपर्क करें या 112 पर कॉल करें"
+        summary_en = (urgent_items[0]["message_en"] if urgent_items else (open_care_alerts[0]["message_en"] if open_care_alerts else "An urgent alert is currently open.")) + " Rest and seek medical care right away."
+        summary_hi = (urgent_items[0]["message_hi"] if urgent_items else (open_care_alerts[0]["message_hi"] if open_care_alerts else "एक अत्यावश्यक अलर्ट खुला है।")) + " कृपया तुरंत आराम करें व चिकित्सा सहायता लें।"
+    elif not has_metrics_today and not has_vitals and not is_demo_member:
         hl_en = "Welcome — log your first meal or reading to start"
         hl_hi = "स्वागत है — शुरुआत करने हेतु आज का भोजन या मानक दर्ज करें"
         summary_en = "No health readings logged yet. All data entered here is manual unless connected."
@@ -4338,7 +4981,7 @@ def compute_member_state(conn, member_id):
         "systems": {
             "strain": {"score": strain_score, "strain_21": strain_21, "target_min": target_strain[0], "target_max": target_strain[1], "target_min_21": target_min_21, "target_max_21": target_max_21, "cardio_load": round(base_ambient + cardio_strain, 1), "muscular_load": round(muscular_strain, 1), "steps": steps, "workouts_count": len(workouts), "data_source": _src_tag},
             "recovery": {"score": recovery_score, "zone": recovery_zone, "resting_hr": rhr, "rhr_baseline": rhr_baseline, "rhr_delta_bpm": rhr_delta_bpm, "hrv_ms": hrv, "hrv_baseline": hrv_baseline, "hrv_delta_ms": hrv_delta_ms, "data_source": latest_vitals_source},
-            "sleep": {"score": sleep_score if (has_metrics_today or is_demo_member) else 0, "hours": sleep_hours, "quality": sleep_quality, "goal_hours": sleep_goal, "sleep_need_hours": sleep_need_hours, "sleep_efficiency": sleep_efficiency if (has_metrics_today or is_demo_member) else 0, "sleep_consistency": sleep_consistency if history_7d else 0, "sleep_bank_hours": sleep_bank_hours, "nap_minutes": nap_minutes, "deep_min": deep_min, "rem_min": rem_min, "core_min": core_min, "awake_min": awake_min, "recommended_bedtime": peak_bedtime, "peak_bedtime": peak_bedtime, "perform_bedtime": perform_bedtime, "get_by_bedtime": get_by_bedtime, "data_source": _src_tag},
+            "sleep": {"score": sleep_score if (has_metrics_today or is_demo_member) else 0, "hours": sleep_hours, "quality": sleep_quality, "goal_hours": sleep_goal, "sleep_need_hours": sleep_need_hours, "sleep_efficiency": sleep_efficiency, "stages_tracked": stages_tracked, "sleep_consistency": sleep_consistency, "sleep_bank_hours": sleep_bank_hours, "nap_minutes": nap_minutes, "deep_min": deep_min, "rem_min": rem_min, "core_min": core_min, "awake_min": awake_min, "recommended_bedtime": peak_bedtime, "peak_bedtime": peak_bedtime, "perform_bedtime": perform_bedtime, "get_by_bedtime": get_by_bedtime, "data_source": _src_tag},
             "energy_bank": {"score": energy_bank if (has_metrics_today or is_demo_member) else 0, "curve": energy_curve if (has_metrics_today or is_demo_member) else [], "recharged_by_nap": nap_minutes >= 15, "data_source": _src_tag},
             "stress": {"score": stress_score, "stress_3": stress_3, "zone": "low" if stress_score < 35 else ("moderate" if stress_score < 65 else "elevated"), "curve": stress_curve, "data_source": _src_tag},
             "nutrition_score": {"food_quality": avg_fq, "glycemic_impact": overall_gi, "meals_count": len(meals), "water_glasses": water_glasses, "water_goal": water_goal, "glucose_curve": latest_glucose_curve, "data_source": _src_tag},
@@ -4377,7 +5020,35 @@ def generate_coach_reply(question, lang, state, profile):
     q = (question or "").strip()
     disclaimer = DISCLAIMER_HI if lang == "hi" else DISCLAIMER_EN
 
-    # 1. Symptom red-flag emergency check FIRST (always returns 112 guidance)
+    # 1. Self-harm / crisis check FIRST (routes to India national Tele-MANAS 14416, 24/7)
+    if SELF_HARM_RE.search(q):
+        if lang == "hi":
+            return {
+                "reply": (
+                    f"आप अकेले नहीं हैं और मदद अभी उपलब्ध है। कृपया तुरंत भारत की राष्ट्रीय टेली-मानस हेल्पलाइन "
+                    f"{TELE_MANAS_NUMBER} (या {TELE_MANAS_TOLLFREE}, 24x7 निःशुल्क) पर बात करें और अपने परिवार या भरोसेमंद व्यक्ति को सूचना दें। "
+                    f"यदि तुरंत शारीरिक खतरा हो तो 112 पर कॉल करें। ({disclaimer})"
+                ),
+                "source": "crisis_support",
+                "is_emergency": True,
+                "helpline_number": TELE_MANAS_NUMBER,
+                "emergency_number": "112",
+                "disclaimer": disclaimer,
+            }
+        return {
+            "reply": (
+                f"You are not alone, and free confidential support is available right now. Please call India's national "
+                f"Tele-MANAS helpline at {TELE_MANAS_NUMBER} (or {TELE_MANAS_TOLLFREE}, 24/7) and let a trusted family member know. "
+                f"If you are in immediate physical danger, call 112. ({disclaimer})"
+            ),
+            "source": "crisis_support",
+            "is_emergency": True,
+            "helpline_number": TELE_MANAS_NUMBER,
+            "emergency_number": "112",
+            "disclaimer": disclaimer,
+        }
+
+    # 2. Symptom red-flag emergency check (always returns 112 guidance)
     if SYMPTOM_RED_FLAG_RE.search(q):
         if lang == "hi":
             return {
@@ -4412,7 +5083,7 @@ def generate_coach_reply(question, lang, state, profile):
         try:
             lang_name = "Hindi (Devanagari script only)" if lang == "hi" else "English only"
             prompt = (
-                f"You are AarogyaMitr AI Wellness Assistant for {profile['name']} ({profile['age']}yo, {profile['ailments']}). "
+                f"You are AarogyaMitr AI Wellness Assistant for an adult ({profile['age']}yo, {profile['ailments']}). "
                 "STRICT SAFETY RULES: NEVER diagnose conditions, NEVER prescribe or change medications or doses (insulin, metformin, BP tablets, etc.). Remind the user this is general wellness guidance and to check with their doctor. "
                 f"Sleep {slp}h, BP {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, "
                 f"Sugar {lv.get('blood_sugar_fasting')}, remaining protein {deficit['protein']}g, calcium {deficit['calcium']}mg. "
@@ -4496,20 +5167,19 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
     def _resolve_member_id(self, conn, user, qs_member_id=None, body_member_id=None):
         if not user:
             return None
-        if user.get("role") == "parent" and user.get("linked_member_id"):
-            return user["linked_member_id"]
-        cur = conn.cursor()
-        candidate = body_member_id or qs_member_id
-        if candidate:
+        candidate = body_member_id if body_member_id not in (None, "") else qs_member_id
+        if candidate not in (None, ""):
+            if isinstance(candidate, (dict, list)):
+                return -1
             try:
-                mid = int(candidate)
-                cur.execute("SELECT id FROM family_members WHERE id = ? AND family_id = ?", (mid, user["family_id"]))
-                if cur.fetchone():
-                    return mid
-            except Exception:
-                pass
+                return int(candidate)
+            except (ValueError, TypeError):
+                return -1
+        if _canonical_role(user.get("role")) == "parent" and user.get("linked_member_id"):
+            return user["linked_member_id"]
         if user.get("linked_member_id"):
             return user["linked_member_id"]
+        cur = conn.cursor()
         cur.execute("SELECT id FROM family_members WHERE family_id = ? ORDER BY id ASC LIMIT 1", (user["family_id"],))
         row = cur.fetchone()
         return row[0] if row else None
@@ -4527,12 +5197,14 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/health":
             self._send_json({
                 "status": "ok",
-                "version": "3.16.0-age-fitness-ai",
+                "version": "4.0.0-live-production",
                 "background_regulator": REGULATOR_ACTIVE,
                 "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
                 "gemini_model": _get_gemini_model(),
                 "gemini_lite_model": _get_gemini_lite_model(),
                 "demo_enabled": os.environ.get("DISABLE_DEMO_MODE") != "1",
+                "wearables_api": True,
+                "exercises_count": len(EXERCISES_DATABASE),
             })
             return
 
@@ -4736,7 +5408,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                     st = compute_member_state(conn, mid)
                     if not st:
                         continue
-                    if user.get("role") == "child":
+                    if _canonical_role(user.get("role")) != "parent":
                         _log_data_access(conn, mid, user, "viewed daily summary")
                         st = _redact_state_for_caregiver(st, st.get("sharing_prefs", {}))
                     cards.append({
@@ -4779,7 +5451,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                     self._send_json({"error": err_msg}, err_code)
                     return
                 state = compute_member_state(conn, mid)
-                if user.get("role") == "child":
+                if _canonical_role(user.get("role")) != "parent":
                     _log_data_access(conn, mid, user, "opened detailed health view")
                     state = _redact_state_for_caregiver(state, state.get("sharing_prefs", {}))
                 conn.close()
@@ -4935,6 +5607,89 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 self._send_json({"member_id": mid, "sharing_prefs": prefs, "caregivers": caregivers, "access_logs": access_logs, "plan_assignment_logs": plan_logs})
                 return
 
+            if path == "/api/export/health.csv":
+                mid = self._resolve_member_id(conn, user, q_mid)
+                if not mid:
+                    conn.close()
+                    self._send_json({"error": "No member found"}, 404)
+                    return
+                ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=False)
+                if not ok:
+                    conn.close()
+                    self._send_json({"error": err_msg}, err_code)
+                    return
+                cur = conn.cursor()
+                prefs = _get_sharing_prefs(cur, mid)
+                is_parent_self = (_canonical_role(user.get("role")) == "parent")
+                allow_vitals = is_parent_self or bool(prefs.get("share_vitals", 1))
+                allow_meals = is_parent_self or bool(prefs.get("share_meals", 1))
+                allow_mood = is_parent_self or bool(prefs.get("share_mood", 1))
+                _log_data_access(conn, mid, user, "Exported health CSV (Share with doctor)")
+
+                def _csv_safe(v):
+                    if v is None:
+                        return ""
+                    s = str(v)
+                    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+                        return "'" + s
+                    return s
+
+                buf = io.StringIO()
+                w = csv.writer(buf)
+                w.writerow([
+                    "date", "record_type", "source",
+                    "bp_systolic", "bp_diastolic", "blood_sugar_fasting_mgdl", "blood_sugar_pp_mgdl",
+                    "resting_hr", "hrv_ms", "resp_rate", "spo2_pct", "weight_kg",
+                    "sleep_hours", "nap_minutes", "mood_1_5", "joint_pain_1_5",
+                    "meal_type", "dish_name", "calories_kcal", "protein_g", "notes",
+                ])
+                if allow_vitals:
+                    for r in cur.execute("""
+                        SELECT log_date, data_source, bp_systolic, bp_diastolic, blood_sugar_fasting, blood_sugar_pp,
+                               resting_hr, hrv_ms, resp_rate, spo2, weight_kg
+                        FROM member_vitals_logs WHERE member_id = ? ORDER BY log_date DESC, id DESC LIMIT 365
+                    """, (mid,)).fetchall():
+                        w.writerow([
+                            _csv_safe(r[0]), "vitals", _csv_safe(r[1] or "manual"),
+                            _csv_safe(r[2]), _csv_safe(r[3]), _csv_safe(r[4]), _csv_safe(r[5]),
+                            _csv_safe(r[6]), _csv_safe(r[7]), _csv_safe(r[8]), _csv_safe(r[9]), _csv_safe(r[10]),
+                            "", "", "", "", "", "", "", "", "",
+                        ])
+                if allow_mood:
+                    for r in cur.execute("""
+                        SELECT m.log_date, m.sleep_hours, m.nap_minutes, j.mood, j.joint_pain_level, j.notes
+                        FROM member_daily_metrics m
+                        LEFT JOIN member_journal_entries j ON m.member_id = j.member_id AND m.log_date = j.log_date
+                        WHERE m.member_id = ? ORDER BY m.log_date DESC LIMIT 365
+                    """, (mid,)).fetchall():
+                        w.writerow([
+                            _csv_safe(r[0]), "daily_checkin", "manual",
+                            "", "", "", "", "", "", "", "", "",
+                            _csv_safe(r[1]), _csv_safe(r[2]), _csv_safe(r[3]), _csv_safe(r[4]),
+                            "", "", "", "", _csv_safe(r[5]),
+                        ])
+                if allow_meals:
+                    for r in cur.execute("""
+                        SELECT log_date, meal_type, dish_name_en, calories, protein
+                        FROM member_meal_logs WHERE member_id = ? ORDER BY log_date DESC, id DESC LIMIT 500
+                    """, (mid,)).fetchall():
+                        w.writerow([
+                            _csv_safe(r[0]), "meal", "manual",
+                            "", "", "", "", "", "", "", "", "",
+                            "", "", "", "",
+                            _csv_safe(r[1]), _csv_safe(r[2]), _csv_safe(r[3]), _csv_safe(r[4]), "",
+                        ])
+                conn.close()
+                body = ("\ufeff" + buf.getvalue()).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="aarogyamitr-health-{mid}.csv"')
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
             if path == "/api/privacy/export":
                 mid = self._resolve_member_id(conn, user, q_mid)
                 if not mid:
@@ -4953,6 +5708,41 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 access_logs = [{"viewer_name": r[0], "action": r[1], "viewed_at": r[2]} for r in cur.fetchall()]
                 cur.execute("SELECT plan_type, plan_name, assigned_by_name, clinician_confirmed, confirmed_at FROM plan_assignment_logs WHERE member_id = ? ORDER BY id DESC LIMIT 50", (mid,))
                 plan_logs = [{"plan_type": r[0], "plan_name": r[1], "assigned_by_name": r[2], "clinician_confirmed": bool(r[3]), "confirmed_at": r[4]} for r in cur.fetchall()]
+                meals_hist = [
+                    {"id": r[0], "date": r[1], "meal_type": r[2], "dish_name_en": r[3], "dish_name_hi": r[4], "calories": r[5], "protein": r[6], "carbs": r[7], "fat": r[8], "fiber": r[9], "timestamp": r[10]}
+                    for r in cur.execute("SELECT id, log_date, meal_type, dish_name_en, dish_name_hi, calories, protein, carbs, fat, fiber, timestamp FROM member_meal_logs WHERE member_id = ? ORDER BY id DESC LIMIT 500", (mid,)).fetchall()
+                ]
+                workouts_hist = [
+                    {"id": r[0], "date": r[1], "exercise_id": r[2], "name_en": r[3], "workout_type": r[4], "duration_minutes": r[5], "calories_burned": r[6], "timestamp": r[7]}
+                    for r in cur.execute("SELECT id, log_date, exercise_id, name_en, workout_type, duration_minutes, calories_burned, timestamp FROM member_workout_logs WHERE member_id = ? ORDER BY id DESC LIMIT 500", (mid,)).fetchall()
+                ]
+                daily_hist = [
+                    {"date": r[0], "sleep_hours": r[1], "sleep_quality": r[2], "sleep_deep_min": r[3], "sleep_rem_min": r[4], "sleep_core_min": r[5], "sleep_awake_min": r[6], "water_glasses": r[7], "nap_minutes": r[8], "resting_hr": r[9], "hrv_ms": r[10], "spo2": r[11], "steps": r[12]}
+                    for r in cur.execute("SELECT log_date, sleep_hours, sleep_quality, sleep_deep_min, sleep_rem_min, sleep_core_min, sleep_awake_min, water_glasses, nap_minutes, resting_hr, hrv_ms, spo2, steps FROM member_daily_metrics WHERE member_id = ? ORDER BY log_date DESC LIMIT 365", (mid,)).fetchall()
+                ]
+                journal_hist = [
+                    {"date": r[0], "mood": r[1], "joint_pain_level": r[2], "notes": r[3], "habits": json.loads(r[4]) if r[4] else {}}
+                    for r in cur.execute("SELECT log_date, mood, joint_pain_level, notes, habits_json FROM member_journal_entries WHERE member_id = ? ORDER BY log_date DESC LIMIT 365", (mid,)).fetchall()
+                ]
+                try:
+                    meds_hist = [
+                        {"id": r[0], "name": r[1], "strength": r[2], "dose_text": r[3], "schedule_times": r[4], "active": bool(r[5])}
+                        for r in cur.execute("SELECT id, name, strength, dose_text, schedule_times_json, active FROM medications WHERE member_id = ?", (mid,)).fetchall()
+                    ]
+                except Exception:
+                    meds_hist = []
+                try:
+                    dose_hist = [
+                        {"medication_id": r[0], "due_date": r[1], "due_time": r[2], "status": r[3], "logged_at": r[4]}
+                        for r in cur.execute("SELECT medication_id, due_date, due_time, status, logged_at FROM dose_logs WHERE member_id = ? ORDER BY id DESC LIMIT 500", (mid,)).fetchall()
+                    ]
+                except Exception:
+                    dose_hist = []
+                alerts_hist = [
+                    {"id": r[0], "severity": r[1], "code": r[2], "message_en": r[3], "metric_value": r[4], "status": r[5], "created_at": r[6]}
+                    for r in cur.execute("SELECT id, severity, code, message_en, metric_value, status, created_at FROM care_alerts WHERE member_id = ? ORDER BY id DESC LIMIT 200", (mid,)).fetchall()
+                ]
+                w_status = wearables.get_wearable_status(conn, mid)
                 conn.close()
                 export_payload = {
                     "exported_at": _utc_now_str(),
@@ -4960,7 +5750,15 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                     "sharing_preferences": prefs,
                     "vitals_history": state["vitals"]["history"],
                     "meals_today": state["meals"],
+                    "meals_history": meals_hist,
                     "workouts_today": state["workouts"],
+                    "workouts_history": workouts_hist,
+                    "daily_metrics_history": daily_hist,
+                    "journal_history": journal_hist,
+                    "medications": meds_hist,
+                    "dose_logs_today": dose_hist,
+                    "care_alerts": alerts_hist,
+                    "wearable_devices": w_status.get("devices") or [],
                     "access_logs": access_logs,
                     "plan_assignment_logs": plan_logs,
                 }
@@ -4990,6 +5788,9 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "analyze_food": analyze_food_input,
                 "symptom_red_flag_re": SYMPTOM_RED_FLAG_RE,
             }
+            if wearables.handle_get(self, conn, user, path, qs, pb_ctx):
+                conn.close()
+                return
             if phase_f.handle_get(self, conn, user, path, qs, pb_ctx):
                 conn.close()
                 return
@@ -5014,6 +5815,75 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path in ("/", "/app"):
             self.path = "/index.html"
         super().do_GET()
+
+    def do_PATCH(self):
+        url = urllib.parse.urlparse(self.path)
+        path = url.path
+        if path.startswith("/api/meal/"):
+            conn = sqlite3.connect(DB_PATH)
+            user = _get_session_user(conn, self.headers)
+            if not user:
+                conn.close()
+                self._send_json({"error": "Authentication required"}, 401)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length < 0 or length > 65536:
+                    conn.close()
+                    self._send_json({"error": "Request body too large"}, 413)
+                    return
+                data = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                meal_id = int(path.split("/api/meal/")[1])
+            except Exception:
+                conn.close()
+                self._send_json({"error": "Invalid meal ID or JSON"}, 400)
+                return
+            cur = conn.cursor()
+            row = cur.execute("SELECT member_id, meal_type, dish_name_en, dish_name_hi, calories, protein, carbs, fat, fiber, calcium, sodium, potassium FROM member_meal_logs WHERE id = ?", (meal_id,)).fetchone()
+            if not row:
+                conn.close()
+                self._send_json({"error": "Meal not found"}, 404)
+                return
+            ok, err_msg, err_code = _verify_member_access(conn, user, row[0], require_caregiver=False, require_write=True)
+            if not ok:
+                conn.close()
+                self._send_json({"error": err_msg}, err_code)
+                return
+            mt = str(data.get("meal_type") or row[1] or "lunch").strip().lower()
+            if mt not in ("breakfast", "lunch", "snack", "dinner"):
+                mt = row[1] or "lunch"
+            name_en = str(data.get("dish_name_en") if "dish_name_en" in data else (row[2] or "")).strip()[:120]
+            name_hi = str(data.get("dish_name_hi") if "dish_name_hi" in data else (row[3] or name_en)).strip()[:120]
+            try:
+                def _mf(k, idx, hi):
+                    val = float(data[k]) if k in data and data[k] not in (None, "") else float(row[idx] or 0)
+                    if math.isnan(val) or math.isinf(val) or val < 0 or val > hi:
+                        raise ValueError(k)
+                    return round(val, 1)
+                cal = _mf("calories", 4, 6000)
+                prot = _mf("protein", 5, 400)
+                carb = _mf("carbs", 6, 800)
+                fat = _mf("fat", 7, 400)
+                fib = _mf("fiber", 8, 200)
+                ca = _mf("calcium", 9, 5000)
+                na = _mf("sodium", 10, 15000)
+                k = _mf("potassium", 11, 15000)
+            except Exception as exc:
+                conn.close()
+                self._send_json({"error": f"Invalid nutrient value: {exc}"}, 400)
+                return
+            cur.execute("""
+                UPDATE member_meal_logs
+                SET meal_type = ?, dish_name_en = ?, dish_name_hi = ?,
+                    calories = ?, protein = ?, carbs = ?, fat = ?, fiber = ?, calcium = ?, sodium = ?, potassium = ?
+                WHERE id = ?
+            """, (mt, name_en, name_hi, cal, prot, carb, fat, fib, ca, na, k, meal_id))
+            conn.commit()
+            conn.close()
+            trigger_regulator(row[0])
+            self._send_json({"success": True, "meal_id": meal_id})
+            return
+        self._send_json({"error": "Not found"}, 404)
 
     def do_DELETE(self):
         path = urllib.parse.urlparse(self.path).path
@@ -5425,7 +6295,13 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             "business_config": BUSINESS_CONFIG,
             "analyze_food": analyze_food_input,
             "symptom_red_flag_re": SYMPTOM_RED_FLAG_RE,
+            "evaluate_urgent_vitals": _evaluate_urgent_vitals,
+            "upsert_open_alert": _upsert_open_alert,
+            "trigger_regulator": trigger_regulator,
         }
+        if wearables.handle_post(self, conn, user, path, data, pb_ctx):
+            conn.close()
+            return
         if phase_f.handle_post(self, conn, user, path, data, pb_ctx):
             conn.close()
             return
@@ -5447,25 +6323,67 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json({"error": "Caregiver role required"}, 403)
                 return
+            name = (data.get("name") or "").strip()[:80]
+            if not name:
+                conn.close()
+                self._send_json({"error": "Name is required."}, 400)
+                return
+            try:
+                age = int(data.get("age", 64))
+                wt = float(data.get("weight_kg", 66))
+                ht = float(data.get("height_cm", 162))
+            except (ValueError, TypeError):
+                conn.close()
+                self._send_json({"error": "Invalid age, weight, or height."}, 400)
+                return
+            if not (1 <= age <= 120) or not (20 <= wt <= 300) or not (80 <= ht <= 250):
+                conn.close()
+                self._send_json({"error": "Age must be 1–120, weight 20–300 kg, height 80–250 cm."}, 400)
+                return
+            sex = "male" if data.get("sex") == "male" else "female"
+            rel_en = data.get("relation_en") or ("Father" if sex == "male" else "Mother")
+            rel_hi = data.get("relation_hi") or ("पिता जी" if sex == "male" else "माता जी")
+            act_lvl = str(data.get("activity_level") or ("moderate" if age < 45 else "light")).strip().lower()
+            if act_lvl not in ("sedentary", "light", "moderate", "active"):
+                act_lvl = "moderate" if age < 45 else "light"
+            ailments = data.get("ailments", []) if isinstance(data.get("ailments"), list) else []
+            # DEF-017: On Free tier, if family has only an unconfigured default "Parent" placeholder with zero logs, update it in place
+            placeholder = cur.execute("""
+                SELECT id FROM family_members
+                WHERE family_id = ? AND name = 'Parent' AND COALESCE(is_demo, 0) = 0
+                LIMIT 1
+            """, (user["family_id"],)).fetchone()
+            reuse_id = None
+            if placeholder:
+                pm = placeholder[0]
+                has_data = (
+                    cur.execute("SELECT COUNT(*) FROM member_vitals_logs WHERE member_id = ?", (pm,)).fetchone()[0]
+                    + cur.execute("SELECT COUNT(*) FROM member_meal_logs WHERE member_id = ?", (pm,)).fetchone()[0]
+                    + cur.execute("SELECT COUNT(*) FROM member_workout_logs WHERE member_id = ?", (pm,)).fetchone()[0]
+                )
+                if has_data == 0:
+                    reuse_id = pm
+            if reuse_id:
+                cur.execute("""
+                    UPDATE family_members
+                    SET name = ?, relation_en = ?, relation_hi = ?, age = ?, sex = ?, weight_kg = ?, height_cm = ?,
+                        activity_level = ?, dietary_preference = ?, ailments = ?, updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                """, (name, rel_en, rel_hi, age, sex, wt, ht, act_lvl, data.get("dietary_preference", "vegetarian"), json.dumps(ailments), reuse_id))
+                conn.commit()
+                conn.close()
+                self._send_json({"success": True, "member_id": reuse_id, "updated_placeholder": True})
+                return
             if _is_flag_enabled(conn, "billing"):
                 ok_lim, cur_cnt, max_p = phase_c.check_parent_limit(conn, user["family_id"])
                 if not ok_lim:
                     conn.close()
                     self._send_json({"error": f"Parent limit ({max_p}) reached for your current plan. Upgrade to Family or Care Circle to add another parent.", "entitlement_required": "max_parents"}, 403)
                     return
-            name = (data.get("name") or "Parent").strip()
-            sex = "male" if data.get("sex") == "male" else "female"
-            rel_en = data.get("relation_en") or ("Father" if sex == "male" else "Mother")
-            rel_hi = data.get("relation_hi") or ("पिता जी" if sex == "male" else "माता जी")
-            age = int(data.get("age", 64))
-            act_lvl = str(data.get("activity_level") or ("moderate" if age < 45 else "light")).strip().lower()
-            if act_lvl not in ("sedentary", "light", "moderate", "active"):
-                act_lvl = "moderate" if age < 45 else "light"
-            ailments = data.get("ailments", [])
             cur.execute("""
                 INSERT INTO family_members (family_id, name, relation_en, relation_hi, age, sex, weight_kg, height_cm, activity_level, dietary_preference, ailments, wearable_source, data_source_mode, is_demo, last_sync_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Manual entry', 'manual', 0, '')
-            """, (user["family_id"], name, rel_en, rel_hi, age, sex, float(data.get("weight_kg", 66)), float(data.get("height_cm", 162)), act_lvl, data.get("dietary_preference", "vegetarian"), json.dumps(ailments)))
+            """, (user["family_id"], name, rel_en, rel_hi, age, sex, wt, ht, act_lvl, data.get("dietary_preference", "vegetarian"), json.dumps(ailments)))
             mid = cur.lastrowid
             cur.execute("INSERT OR IGNORE INTO member_sharing_preferences (member_id, share_medicines, share_meals, share_vitals, share_mood) VALUES (?, 1, 1, 1, 1)", (mid,))
             cur.execute("INSERT OR IGNORE INTO member_alert_thresholds (member_id) VALUES (?)", (mid,))
@@ -5718,13 +6636,19 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             self._send_json({"error": "Not found"}, 404)
             return
 
-        # Privacy actions
+        # Privacy actions (parent data-subject only)
         if path == "/api/privacy/sharing":
             mid = self._resolve_member_id(conn, user, None, data.get("member_id"))
             ok, err_msg, err_code = _verify_member_access(conn, user, mid, require_caregiver=False)
             if not ok:
                 conn.close()
                 self._send_json({"error": err_msg}, err_code)
+                return
+            if _canonical_role(user.get("role")) != "parent" or user.get("linked_member_id") != mid:
+                _write_audit(conn, user, "consent_change_denied", "member", mid)
+                conn.commit()
+                conn.close()
+                self._send_json({"error": "Only the parent can change their own sharing consent settings."}, 403)
                 return
             cats = {
                 "share_medicines": bool(data.get("share_medicines", True)),
@@ -5761,6 +6685,12 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             if not ok:
                 conn.close()
                 self._send_json({"error": err_msg}, err_code)
+                return
+            if _canonical_role(user.get("role")) != "parent" or user.get("linked_member_id") != mid:
+                _write_audit(conn, user, "consent_change_denied", "member", mid)
+                conn.commit()
+                conn.close()
+                self._send_json({"error": "Only the parent can revoke their own sharing consent settings."}, 403)
                 return
             cur.execute("""
                 INSERT OR REPLACE INTO member_sharing_preferences
@@ -5904,7 +6834,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 self._send_json({"error": "Member not found"}, 404)
                 return
             res = _generate_exercise_with_ai(profile, state, ex_name, goal_note, intensity_level=intensity_level)
-            self._send_json({
+            payload_out = {
                 "ok": True,
                 "source": res["source"],
                 "model_used": res["model_used"],
@@ -5913,7 +6843,14 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "exercise": res["exercise"],
                 "disclaimer_en": DISCLAIMER_EN,
                 "disclaimer_hi": DISCLAIMER_HI,
-            })
+            }
+            if res.get("exercise_blocked"):
+                payload_out["exercise_blocked"] = True
+                payload_out["is_emergency"] = True
+                payload_out["emergency_number"] = res.get("emergency_number", "112")
+                payload_out["reason_en"] = res.get("reason_en", "")
+                payload_out["reason_hi"] = res.get("reason_hi", "")
+            self._send_json(payload_out)
             return
 
         # AI Plan Suggestion: POST /api/member/<id>/suggest-plan
@@ -5947,7 +6884,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             conn.commit()
             conn.close()
             res = _suggest_plan_for_member(profile, state, plan_type=plan_type, goal_note=goal_note, intensity_level=str(data.get("intensity_level") or "auto"))
-            self._send_json({
+            payload_out = {
                 "ok": True,
                 "plan_type": plan_type,
                 "source": res["source"],
@@ -5957,7 +6894,14 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "suggestion": res["suggestion"],
                 "disclaimer_en": DISCLAIMER_EN,
                 "disclaimer_hi": DISCLAIMER_HI,
-            })
+            }
+            if res.get("exercise_blocked"):
+                payload_out["exercise_blocked"] = True
+                payload_out["is_emergency"] = True
+                payload_out["emergency_number"] = res.get("emergency_number", "112")
+                payload_out["reason_en"] = res.get("reason_en", "")
+                payload_out["reason_hi"] = res.get("reason_hi", "")
+            self._send_json(payload_out)
             return
 
         # Assign Meal Plan: POST /api/member/<id>/meal-plan
@@ -6072,19 +7016,38 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json({"error": err_msg}, err_code)
                 return
+            if data.get("clinician_confirmed") is not True:
+                conn.close()
+                self._send_json({"error": "Please confirm these alert limits with the parent's doctor before saving."}, 400)
+                return
+            try:
+                bp_sys_t = int(data.get("bp_sys_urgent", 180))
+                bp_dia_t = int(data.get("bp_dia_urgent", 120))
+                sg_low_t = int(data.get("sugar_low_urgent", 70))
+                sg_high_t = int(data.get("sugar_high_urgent", 300))
+                spo2_t = int(data.get("spo2_low_urgent", 92))
+            except (ValueError, TypeError):
+                conn.close()
+                self._send_json({"error": "Alert threshold values must be valid whole numbers."}, 400)
+                return
+            if not (110 <= bp_sys_t <= 250) or not (70 <= bp_dia_t <= 160) or bp_sys_t <= bp_dia_t:
+                conn.close()
+                self._send_json({"error": "BP alert limits must be within 110–250 / 70–160 mmHg with systolic > diastolic."}, 400)
+                return
+            if not (40 <= sg_low_t <= 100) or not (150 <= sg_high_t <= 600) or sg_low_t >= sg_high_t:
+                conn.close()
+                self._send_json({"error": "Sugar alert limits must be within 40–100 (low) and 150–600 (high) mg/dL."}, 400)
+                return
+            if not (80 <= spo2_t <= 97):
+                conn.close()
+                self._send_json({"error": "SpO2 alert limit must be between 80% and 97%."}, 400)
+                return
             cur.execute("""
                 INSERT OR REPLACE INTO member_alert_thresholds
                 (member_id, bp_sys_urgent, bp_dia_urgent, sugar_low_urgent, sugar_high_urgent, spo2_low_urgent, clinician_confirmed, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            """, (
-                mid,
-                int(data.get("bp_sys_urgent", 180)),
-                int(data.get("bp_dia_urgent", 120)),
-                int(data.get("sugar_low_urgent", 70)),
-                int(data.get("sugar_high_urgent", 300)),
-                int(data.get("spo2_low_urgent", 92)),
-                1 if data.get("clinician_confirmed") else 0,
-            ))
+                VALUES (?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
+            """, (mid, bp_sys_t, bp_dia_t, sg_low_t, sg_high_t, spo2_t))
+            _write_audit(conn, user, "alert_thresholds_updated", "member", mid, metadata={"bp_sys": bp_sys_t, "bp_dia": bp_dia_t, "sg_low": sg_low_t, "sg_high": sg_high_t, "spo2": spo2_t})
             conn.commit()
             conn.close()
             self._send_json({"success": True})
@@ -6268,18 +7231,41 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/journal":
             today_str = get_today_str()
             if "sleep_hours" in data:
+                try:
+                    sh = float(data["sleep_hours"])
+                    sq = int(data.get("sleep_quality", 80))
+                    nm = int(data.get("nap_minutes", 0))
+                except (ValueError, TypeError):
+                    conn.close()
+                    self._send_json({"error": "Invalid sleep values."}, 400)
+                    return
+                if not (0 <= sh <= 24) or not (0 <= sq <= 100) or not (0 <= nm <= 360):
+                    conn.close()
+                    self._send_json({"error": "Sleep hours must be 0–24, quality 0–100, nap 0–360 mins."}, 400)
+                    return
                 cur.execute("INSERT OR IGNORE INTO member_daily_metrics (member_id, log_date, water_glasses) VALUES (?, ?, 0)", (mid, today_str))
                 cur.execute("UPDATE member_daily_metrics SET sleep_hours = ?, sleep_quality = ?, nap_minutes = ? WHERE member_id = ? AND log_date = ?",
-                            (float(data["sleep_hours"]), int(data.get("sleep_quality", 80)), int(data.get("nap_minutes", 0)), mid, today_str))
+                            (sh, sq, nm, mid, today_str))
             cur.execute("SELECT habits_json, mood, joint_pain_level, notes FROM member_journal_entries WHERE member_id = ? AND log_date = ?", (mid, today_str))
             jr = cur.fetchone()
             prev_h = json.loads(jr[0]) if (jr and jr[0]) else {}
             merged_h = data.get("habits") if isinstance(data.get("habits"), dict) else prev_h
             if data.get("toggle_habit"):
                 merged_h[data["toggle_habit"]] = not bool(merged_h.get(data["toggle_habit"]))
-            merged_notes = data["notes"] if "notes" in data else (jr[3] if jr else "")
+            merged_notes = str(data["notes"] if "notes" in data else (jr[3] if jr else ""))[:1000]
+            try:
+                mood_v = int(data.get("mood", jr[1] if jr else 4))
+                pain_v = int(data.get("joint_pain_level", jr[2] if jr else 2))
+            except (ValueError, TypeError):
+                conn.close()
+                self._send_json({"error": "Invalid mood or pain level."}, 400)
+                return
+            if not (1 <= mood_v <= 5) or not (1 <= pain_v <= 5):
+                conn.close()
+                self._send_json({"error": "Mood and joint pain must be between 1 and 5."}, 400)
+                return
             cur.execute("INSERT OR REPLACE INTO member_journal_entries (member_id, log_date, habits_json, mood, joint_pain_level, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
-                        (mid, today_str, json.dumps(merged_h), int(data.get("mood", jr[1] if jr else 4)), int(data.get("joint_pain_level", jr[2] if jr else 2)), merged_notes))
+                        (mid, today_str, json.dumps(merged_h), mood_v, pain_v, merged_notes))
             conn.commit()
             conn.close()
             trigger_regulator(mid)
@@ -6287,21 +7273,132 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/vitals":
+            def _parse_opt_num(key, as_float=False):
+                raw = data.get(key)
+                if raw in (None, ""):
+                    return None, None
+                if isinstance(raw, bool):
+                    return None, f"Invalid number for {key}."
+                try:
+                    val = float(raw)
+                except (ValueError, TypeError):
+                    return None, f"Invalid number for {key}. Please enter digits only."
+                if math.isnan(val) or math.isinf(val):
+                    return None, f"Invalid number for {key}."
+                if as_float:
+                    return val, None
+                if val != int(val):
+                    return val, None
+                return int(val), None
+
+            errs = []
+            bps, e = _parse_opt_num("bp_systolic")
+            if e: errs.append(e)
+            bpd, e = _parse_opt_num("bp_diastolic")
+            if e: errs.append(e)
+            fbs_raw, e = _parse_opt_num("blood_sugar_fasting", as_float=True)
+            if e: errs.append(e)
+            ppbs_raw, e = _parse_opt_num("blood_sugar_pp", as_float=True)
+            if e: errs.append(e)
+            rhr, e = _parse_opt_num("resting_hr")
+            if e: errs.append(e)
+            spo2, e = _parse_opt_num("spo2")
+            if e: errs.append(e)
+            hrv, e = _parse_opt_num("hrv_ms")
+            if e: errs.append(e)
+            rr, e = _parse_opt_num("resp_rate", as_float=True)
+            if e: errs.append(e)
+            wt, e = _parse_opt_num("weight_kg", as_float=True)
+            if e: errs.append(e)
+
+            if errs:
+                conn.close()
+                self._send_json({"error": errs[0], "error_hi": "कृपया केवल मान्य संख्या दर्ज करें।"}, 400)
+                return
+
+            has_any_vital = any(v is not None for v in (bps, bpd, fbs_raw, ppbs_raw, rhr, spo2, hrv, rr, wt))
+            if not has_any_vital:
+                conn.close()
+                self._send_json({"error": "Please enter at least one vital reading.", "error_hi": "कृपया कम से कम एक मानक दर्ज करें।"}, 400)
+                return
+
+            if (bps is None) != (bpd is None):
+                conn.close()
+                self._send_json({"error": "Please enter both systolic (top) and diastolic (bottom) BP numbers.", "error_hi": "कृपया बीपी के दोनों अंक (ऊपरी और निचला) दर्ज करें।"}, 400)
+                return
+
+            if bps is not None and bpd is not None:
+                if isinstance(bps, float) or isinstance(bpd, float) or not (50 <= bps <= 300) or not (30 <= bpd <= 200) or bps <= bpd:
+                    conn.close()
+                    self._send_json({"error": "Blood pressure must be between 50–300 / 30–200 mmHg with top number greater than bottom number.", "error_hi": "रक्तचाप 50–300 / 30–200 mmHg के बीच होना चाहिए और ऊपरी अंक निचले से बड़ा हो।"}, 400)
+                    return
+
+            # Glucose unit handling (mg/dL vs mmol/L) — prevent 7.2 mmol/L -> 7 mg/dL trap
+            g_unit = str(data.get("glucose_unit") or profile.get("glucose_unit") or "mg_dl").strip().lower()
+            if g_unit not in ("mg_dl", "mmol_l"):
+                conn.close()
+                self._send_json({"error": "Invalid glucose_unit. Use 'mg_dl' or 'mmol_l'."}, 400)
+                return
+            converted_from_mmol = False
+            def _normalize_glucose(raw_g, label_en):
+                nonlocal converted_from_mmol
+                if raw_g is None:
+                    return None, None
+                if g_unit == "mmol_l":
+                    if not (1.5 <= raw_g <= 35.0):
+                        return None, {"error": f"{label_en} in mmol/L must be between 1.5 and 35.0."}
+                    converted_from_mmol = True
+                    return int(round(raw_g * 18.0182)), None
+                # mg/dL selected — reject decimal or plausible mmol/L (<25) to stop false 112 alerts
+                if (raw_g != int(raw_g)) or (0 < raw_g < 25):
+                    return None, {
+                        "error": f"{label_en} value {raw_g} looks like mmol/L, not mg/dL. Please confirm unit (mg/dL vs mmol/L).",
+                        "error_hi": f"{label_en} का मान {raw_g} mmol/L जैसा लग रहा है। कृपया इकाई (mg/dL या mmol/L) की पुष्टि करें।",
+                        "code": "possible_mmol_unit_trap",
+                    }
+                if not (25 <= raw_g <= 700):
+                    return None, {"error": f"{label_en} in mg/dL must be between 25 and 700."}
+                return int(raw_g), None
+
+            fbs, gerr = _normalize_glucose(fbs_raw, "Fasting sugar")
+            if gerr:
+                conn.close()
+                self._send_json(gerr, 400)
+                return
+            ppbs, gerr = _normalize_glucose(ppbs_raw, "Post-meal sugar")
+            if gerr:
+                conn.close()
+                self._send_json(gerr, 400)
+                return
+
+            if rhr is not None and (isinstance(rhr, float) or not (25 <= rhr <= 240)):
+                conn.close()
+                self._send_json({"error": "Resting heart rate must be between 25 and 240 bpm."}, 400)
+                return
+            if spo2 is not None and (isinstance(spo2, float) or not (50 <= spo2 <= 100)):
+                conn.close()
+                self._send_json({"error": "SpO2 must be between 50% and 100%."}, 400)
+                return
+            if hrv is not None and (isinstance(hrv, float) or not (1 <= hrv <= 300)):
+                conn.close()
+                self._send_json({"error": "HRV must be between 1 and 300 ms."}, 400)
+                return
+            if rr is not None and not (4 <= rr <= 60):
+                conn.close()
+                self._send_json({"error": "Respiratory rate must be between 4 and 60 breaths/min."}, 400)
+                return
+            if wt is not None and not (20 <= wt <= 300):
+                conn.close()
+                self._send_json({"error": "Weight must be between 20 and 300 kg."}, 400)
+                return
+
             today_str = get_today_str()
-            bps = int(data["bp_systolic"]) if data.get("bp_systolic") not in (None, "") else None
-            bpd = int(data["bp_diastolic"]) if data.get("bp_diastolic") not in (None, "") else None
-            fbs = int(data["blood_sugar_fasting"]) if data.get("blood_sugar_fasting") not in (None, "") else None
-            ppbs = int(data["blood_sugar_pp"]) if data.get("blood_sugar_pp") not in (None, "") else None
-            rhr = int(data["resting_hr"]) if data.get("resting_hr") not in (None, "") else None
-            spo2 = int(data["spo2"]) if data.get("spo2") not in (None, "") else None
-            hrv = int(data["hrv_ms"]) if data.get("hrv_ms") not in (None, "") else None
-            rr = float(data["resp_rate"]) if data.get("resp_rate") not in (None, "") else None
-            wt = float(data["weight_kg"]) if data.get("weight_kg") not in (None, "") else profile["weight_kg"]
+            wt_store = float(wt) if wt is not None else profile["weight_kg"]
             src = "demo_simulated" if profile.get("is_demo") else "manual"
             cur.execute("""
                 INSERT INTO member_vitals_logs (member_id, log_date, bp_systolic, bp_diastolic, blood_sugar_fasting, blood_sugar_pp, resting_hr, hrv_ms, resp_rate, spo2, weight_kg, data_source)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (mid, today_str, bps, bpd, fbs, ppbs, rhr, hrv, rr, spo2, wt, src))
+            """, (mid, today_str, bps, bpd, fbs, ppbs, rhr, hrv, rr, spo2, wt_store, src))
             cur.execute("INSERT OR IGNORE INTO member_daily_metrics (member_id, log_date, water_glasses) VALUES (?, ?, 0)", (mid, today_str))
             if rhr is not None or hrv is not None or rr is not None or spo2 is not None:
                 cur.execute("""
@@ -6310,71 +7407,96 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                         resp_rate = COALESCE(?, resp_rate), spo2 = COALESCE(?, spo2)
                     WHERE member_id = ? AND log_date = ?
                 """, (rhr, hrv, rr, spo2, mid, today_str))
-            cur.execute("UPDATE family_members SET weight_kg = ?, last_sync_at = ? WHERE id = ?", (wt, _now_ts(), mid))
+            cur.execute("UPDATE family_members SET weight_kg = ?, last_sync_at = ? WHERE id = ?", (wt_store, _now_ts(), mid))
             urgent_items = _evaluate_urgent_vitals(cur, mid, bps, bpd, fbs, ppbs, spo2)
             for u in urgent_items:
-                cur.execute("""
-                    INSERT INTO care_alerts (member_id, severity, code, message_en, message_hi, metric_value, status, created_at)
-                    VALUES (?, 'urgent', ?, ?, ?, ?, 'open', ?)
-                """, (mid, u["code"], u["message_en"], u["message_hi"], u["metric_value"], _utc_now_str()))
+                _upsert_open_alert(cur, mid, "urgent", u["code"], u["message_en"], u["message_hi"], u["metric_value"])
             if _is_flag_enabled(conn, "alerts_v2"):
                 phase_b.evaluate_member_alerts(conn, mid, user, _write_audit)
             conn.commit()
             conn.close()
             trigger_regulator(mid)
-            self._send_json({"success": True, "data_source": src, "urgent_alert": urgent_items[0] if urgent_items else None, "urgent_alerts": urgent_items})
+            self._send_json({
+                "success": True,
+                "data_source": src,
+                "glucose_unit_used": g_unit,
+                "converted_from_mmol": converted_from_mmol,
+                "urgent_alert": urgent_items[0] if urgent_items else None,
+                "urgent_alerts": urgent_items,
+            })
             return
 
         if path == "/api/wearable-sync":
-            if not profile.get("is_demo"):
-                conn.close()
+            w_status = wearables.get_wearable_status(conn, mid)
+            conn.close()
+            if w_status.get("connected"):
+                dev = next((d for d in w_status["devices"] if d["status"] == "connected"), {})
                 self._send_json({
                     "success": True,
-                    "demo_only": True,
-                    "is_demo_simulated": True,
-                    "data_source": "demo_simulated",
-                    "source": "Demo data (live watch not connected)",
-                    "message_en": "Demo data only: direct watch sync is not available in a web browser. Use manual entry above for real readings.",
-                    "message_hi": "केवल डेमो डेटा: वेब ब्राउज़र में सीधी वॉच सिंक उपलब्ध नहीं है। वास्तविक मानक के लिए ऊपर मैनुअल प्रविष्टि का उपयोग करें।",
+                    "connected": True,
+                    "is_demo_simulated": False,
+                    "data_source": dev.get("platform") or "wearable",
+                    "source": dev.get("device_name") or dev.get("platform"),
+                    "last_sync_at": dev.get("last_sync_at"),
+                    "message_en": f"Connected to {dev.get('device_name') or 'wearable'}. Open the AarogyaMitr mobile app to push fresh Apple Health / Health Connect readings.",
+                    "message_hi": f"{dev.get('device_name') or 'वॉच'} जुड़ा है। ताज़ा रीडिंग के लिए आरोग्यमित्र मोबाइल ऐप खोलें।",
                 })
                 return
-            today_str = get_today_str()
-            new_steps = 4150 + secrets.randbelow(900)
-            new_hrv = 44 + secrets.randbelow(7)
-            new_rhr = 65 + secrets.randbelow(4)
-            cur.execute("UPDATE member_daily_metrics SET steps = ?, hrv_ms = ?, resting_hr = ?, spo2 = 98, resp_rate = 14.9 WHERE member_id = ? AND log_date = ?",
-                        (new_steps, new_hrv, new_rhr, mid, today_str))
-            cur.execute("UPDATE family_members SET wearable_source = 'Demo data (simulated)', data_source_mode = 'demo_simulated', last_sync_at = ? WHERE id = ?", (_now_ts(), mid))
-            conn.commit()
-            conn.close()
-            trigger_regulator(mid)
             self._send_json({
                 "success": True,
-                "is_demo_simulated": True,
-                "source": "Demo data (simulated)",
-                "data_source": "demo_simulated",
-                "steps": new_steps,
-                "hrv_ms": new_hrv,
-                "resting_hr": new_rhr,
-                "message_en": "Demo data synced (simulated — not a live watch).",
-                "message_hi": "डेमो डेटा सिंक किया गया (नमूना — लाइव वॉच नहीं)।",
+                "connected": False,
+                "demo_only": False,
+                "is_demo_simulated": False,
+                "data_source": "manual",
+                "source": "Manual entry (no watch connected)",
+                "message_en": "No smartwatch connected yet. Apple HealthKit and Android Health Connect sync run through the native AarogyaMitr mobile app (/api/v1/wearables/sync). Use manual entry for live readings on web.",
+                "message_hi": "अभी कोई स्मार्टवॉच जुड़ी नहीं है। एप्पल हेल्थ व एंड्रॉयड हेल्थ कनेक्ट सिंक नेटिव मोबाइल ऐप में चलता है। वेब पर मैनुअल प्रविष्टि का उपयोग करें।",
             })
             return
 
         if path == "/api/profile":
+            try:
+                p_age = int(data.get("age", profile["age"]))
+                p_ht = float(data.get("height_cm", profile["height_cm"]))
+                p_wt = float(data.get("weight_kg", profile["weight_kg"]))
+                p_slp = float(data.get("sleep_goal_hours", profile["sleep_goal_hours"]))
+                p_wat = int(data.get("water_goal_glasses", profile["water_goal_glasses"]))
+            except (ValueError, TypeError):
+                conn.close()
+                self._send_json({"error": "Invalid numeric profile value."}, 400)
+                return
+            if not (1 <= p_age <= 120) or not (80 <= p_ht <= 250) or not (20 <= p_wt <= 300) or not (3 <= p_slp <= 14) or not (1 <= p_wat <= 20):
+                conn.close()
+                self._send_json({"error": "Profile values out of safe range (age 1–120, height 80–250 cm, weight 20–300 kg, sleep 3–14 h, water 1–20 glasses)."}, 400)
+                return
+            g_unit = str(data.get("glucose_unit") or profile.get("glucose_unit") or "mg_dl").strip().lower()
+            if g_unit not in ("mg_dl", "mmol_l"):
+                g_unit = "mg_dl"
+            p_name = str(data.get("name", profile["name"]) or profile["name"]).strip()[:80]
+            p_sex = "male" if str(data.get("sex", profile["sex"])).lower() == "male" else "female"
+            p_act = str(data.get("activity_level", profile["activity_level"])).strip().lower()
+            if p_act not in ("sedentary", "light", "moderate", "active"):
+                p_act = profile["activity_level"] or "light"
+            p_diet = str(data.get("dietary_preference", profile["dietary_preference"]) or "vegetarian").strip()[:40]
+            p_ail = data.get("ailments", profile["ailments"])
+            if not isinstance(p_ail, list):
+                p_ail = profile["ailments"]
+            p_allergy = str(data.get("food_allergies", profile.get("food_allergies") or "") or "").strip()[:300]
+            p_cuisine = str(data.get("regional_cuisine", profile.get("regional_cuisine") or "") or "").strip()[:80]
+            p_mob = str(data.get("mobility_limits", profile.get("mobility_limits") or "") or "").strip()[:300]
             cur.execute("""
                 UPDATE family_members SET
                     name = ?, age = ?, sex = ?, height_cm = ?, weight_kg = ?,
                     activity_level = ?, dietary_preference = ?, ailments = ?,
-                    sleep_goal_hours = ?, water_goal_glasses = ?,
+                    sleep_goal_hours = ?, water_goal_glasses = ?, glucose_unit = ?,
+                    food_allergies = ?, regional_cuisine = ?, mobility_limits = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             """, (
-                data.get("name", profile["name"]), int(data.get("age", profile["age"])), data.get("sex", profile["sex"]),
-                float(data.get("height_cm", profile["height_cm"])), float(data.get("weight_kg", profile["weight_kg"])),
-                data.get("activity_level", profile["activity_level"]), data.get("dietary_preference", profile["dietary_preference"]),
-                json.dumps(data.get("ailments", profile["ailments"])),
-                float(data.get("sleep_goal_hours", profile["sleep_goal_hours"])), int(data.get("water_goal_glasses", profile["water_goal_glasses"])),
+                p_name, p_age, p_sex, p_ht, p_wt,
+                p_act, p_diet, json.dumps(p_ail),
+                p_slp, p_wat, g_unit,
+                p_allergy, p_cuisine, p_mob,
                 mid,
             ))
             conn.commit()
@@ -6408,7 +7530,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 3.16.0-age-fitness-ai (Age & Fitness Aware AI) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 4.0.0-live-production (Wearables + Safety + 30 Exercises) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 

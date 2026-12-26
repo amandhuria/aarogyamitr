@@ -182,9 +182,19 @@ async function pbSaveMed(e) {
 function pbRenderEscalations(escs) {
   const box = document.getElementById("cg-pb-escalations");
   if (!box) return;
-  box.innerHTML = escs.length ? `<div class="card stack-sm"><h2 class="card-title">${escapeHtml(t("pb.escalations_title"))}</h2><div class="list-group">${escs.slice(0, 10).map((e) => `
-    <div class="list-row"><div><strong>Step ${e.step_number}: ${escapeHtml(e.recipient_label)}</strong><div class="meta-txt">${escapeHtml(e.channel)} · ${escapeHtml(e.recipient_tz)} ${e.quiet_hours_deferred ? "(quiet hours deferred)" : ""}</div></div>
-    ${e.status === "acknowledged" ? `<span class="badge badge-good">Acknowledged</span>` : `<button class="btn btn-secondary" onclick="pbAckAlert(${e.alert_id})" type="button">${escapeHtml(t("pb.ack"))}</button>`}</div>`).join("")}</div></div>` : "";
+  if (!escs.length) { box.innerHTML = ""; return; }
+  // DEF-028: Show only the latest open alert's escalation ladder (max 5 unique steps), avoiding duplicates
+  const latestAlertId = escs[0].alert_id;
+  const seen = new Set();
+  const deduped = escs.filter((e) => {
+    if (e.alert_id !== latestAlertId) return false;
+    if (seen.has(e.step_number)) return false;
+    seen.add(e.step_number);
+    return true;
+  }).slice(0, 5);
+  box.innerHTML = `<div class="card stack-sm"><h2 class="card-title">${escapeHtml(t("pb.escalations_title"))}</h2><div class="list-group">${deduped.map((e) => `
+    <div class="list-row"><div><strong>${escapeHtml(t("pb.step_lbl", { n: e.step_number }))}: ${escapeHtml(e.recipient_label)}</strong><div class="meta-txt">${escapeHtml(e.channel)} · ${escapeHtml(e.recipient_tz)} ${e.quiet_hours_deferred ? escapeHtml(t("pb.quiet_deferred")) : ""}</div></div>
+    ${e.status === "acknowledged" ? `<span class="badge badge-good">${escapeHtml(t("pb.acknowledged"))}</span>` : `<button class="btn btn-secondary" onclick="pbAckAlert(${e.alert_id})" type="button">${escapeHtml(t("pb.ack"))}</button>`}</div>`).join("")}</div></div>`;
 }
 
 function pbRenderDigests(digs) {

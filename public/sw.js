@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aarogyamitr-v17';
+const CACHE_NAME = 'aarogyamitr-v18';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -14,6 +14,7 @@ const PRECACHE_ASSETS = [
   '/phase_f.js',
   '/locales/en.json',
   '/locales/hi.json',
+  '/audio/scripts.json',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

@@ -8,6 +8,7 @@ COPY phase_c.py ./
 COPY phase_d.py ./
 COPY phase_e.py ./
 COPY phase_f.py ./
+COPY wearables.py ./
 COPY worker.py ./
 COPY public/ ./public/
 COPY config/ ./config/

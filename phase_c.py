@@ -12,6 +12,7 @@ Covers:
   - Admin billing, refunds, coupons & SLA oversight
 """
 
+import os
 import html
 import json
 import secrets
@@ -136,10 +137,13 @@ def init_phase_c_db(conn):
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     """)
-    cur.execute("""
-        INSERT OR IGNORE INTO coupons (code, description, grants_plan_key, duration_months, max_redemptions, active, created_by)
-        VALUES ('WELCOME30', '1 month complimentary Family plan (promo placeholder)', 'family', 1, 100, 1, 'config')
-    """)
+    if os.environ.get("DISABLE_DEMO_MODE") != "1":
+        cur.execute("""
+            INSERT OR IGNORE INTO coupons (code, description, grants_plan_key, duration_months, max_redemptions, active, created_by)
+            VALUES ('WELCOME30', '1 month complimentary Family plan (promo placeholder)', 'family', 1, 100, 1, 'config')
+        """)
+    else:
+        cur.execute("UPDATE coupons SET active = 0 WHERE code = 'WELCOME30' AND description LIKE '%placeholder%'")
     conn.commit()
 
 

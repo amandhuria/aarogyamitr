@@ -678,7 +678,7 @@ def handle_get(handler, conn, user, path, qs, ctx):
     if _deny_partner_admin(handler, conn, user, crole_fn, write_audit, path):
         return True
 
-    mid = resolve_mid(conn, user, qs, None)
+    mid = resolve_mid(conn, user, qs.get("member_id", [None])[0] if isinstance(qs, dict) else qs, None)
     fam_id = user.get("family_id")
     crole = crole_fn(user.get("role"))
 

@@ -291,6 +291,7 @@ function renderApp() {
 
 // ---------- Navigation ----------
 function switchParentTab(tab) {
+  if (typeof stopAllSpeech === "function") stopAllSpeech();
   if (tab !== "settings") lastParentTab = tab;
   currentParentTab = tab;
   document.querySelectorAll("#shell-parent .tab-pane").forEach((p) => p.classList.remove("active"));
@@ -331,6 +332,7 @@ function jumpToSnapFood() {
 }
 
 function switchCaregiverTab(tab) {
+  if (typeof stopAllSpeech === "function") stopAllSpeech();
   document.querySelectorAll("#shell-caregiver .cg-pane").forEach((p) => p.classList.remove("active"));
   document.querySelectorAll("[data-cg-nav]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-cg-nav") === tab));
   const pane = document.getElementById(`c-tab-${tab}`);
@@ -423,6 +425,8 @@ async function submitJoin(e) {
 
 async function submitLogin(e) {
   e.preventDefault();
+  const errBox = document.getElementById("auth-error-banner");
+  if (errBox) { errBox.style.display = "none"; errBox.textContent = ""; }
   try {
     const res = await apiFetch("/api/auth/login", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -435,7 +439,10 @@ async function submitLogin(e) {
     localStorage.setItem("aarogya_token", authToken);
     activeMemberId = res.user.linked_member_id || null;
     await bootstrapApp();
-  } catch (err) { showToast(err.message); }
+  } catch (err) {
+    if (errBox) { errBox.textContent = err.message; errBox.style.display = "block"; }
+    showToast(err.message);
+  }
 }
 
 async function demoLogin(role) {
@@ -949,10 +956,20 @@ function renderParentShell() {
   document.getElementById("prof-sleep").value = p.sleep_goal_hours;
   const pAct = document.getElementById("prof-activity");
   if (pAct) pAct.value = p.activity_level || "light";
+  const pDiet = document.getElementById("prof-diet");
+  if (pDiet) pDiet.value = p.dietary_preference || "vegetarian";
+  const pGUnit = document.getElementById("prof-glucose-unit");
+  if (pGUnit) pGUnit.value = p.glucose_unit || "mg_dl";
+  const pCuis = document.getElementById("prof-cuisine");
+  if (pCuis) pCuis.value = p.regional_cuisine || "";
+  const pAlg = document.getElementById("prof-allergies");
+  if (pAlg) pAlg.value = p.food_allergies || "";
+  const pMob = document.getElementById("prof-mobility");
+  if (pMob) pMob.value = p.mobility_limits || "";
   const advChk = document.getElementById("pref-show-adv-home");
   if (advChk) advChk.checked = showAdvOnHome;
   const aSet = new Set(p.ailments || []);
-  const keys = ["diabetes", "joint_pain", "hypertension", "cholesterol", "osteoporosis", "thyroid", "acidity"];
+  const keys = ["diabetes", "joint_pain", "hypertension", "heart", "cholesterol", "osteoporosis", "thyroid", "acidity"];
   document.getElementById("ailments-chips").innerHTML = keys.map((k) => `
     <label class="chip-toggle ${aSet.has(k) ? 'active' : ''}" for="ail-${k}">
       <input type="checkbox" id="ail-${k}" value="${k}" ${aSet.has(k) ? "checked" : ""} class="sr-only" onchange="this.parentElement.classList.toggle('active', this.checked)">
@@ -1466,7 +1483,15 @@ function addRandomExercise() {
   if (!fitnessDraft) return;
   const isHi = window.AM_I18N.getLang() === "hi";
   const inSet = new Set(fitnessDraft.exercise_ids);
-  const available = (templates.exercises || []).filter((e) => !inSet.has(e.id));
+  const memberObj = (familyOverview && (familyOverview.members || []).find((m) => m.id === activeMemberId)) || dash;
+  const prof = (memberObj && memberObj.profile) || {};
+  const memberAil = new Set((prof.ailments || []).map((a) => String(a).toLowerCase()));
+  if ((prof.age || 60) >= 75) memberAil.add("frail_75plus");
+  const isSafeEx = (ex) => {
+    const tags = Array.isArray(ex.contraindication_tags) ? ex.contraindication_tags : [];
+    return !tags.some((tg) => memberAil.has(String(tg).toLowerCase()));
+  };
+  const available = (templates.exercises || []).filter((e) => !inSet.has(e.id) && isSafeEx(e));
   if (available.length) {
     const pick = available[Math.floor(Math.random() * available.length)];
     fitnessDraft.exercise_ids.push(pick.id);
@@ -2024,6 +2049,18 @@ async function analyzeFood(extra) {
 function renderAnalysisResult(a) {
   const isHi = window.AM_I18N.getLang() === "hi";
   const mp = dash && dash.assigned_meal_plan;
+  if (a.retry_required || a.not_found) {
+    const msg = isHi ? (a.message_hi || (a.health_notes_hi || [])[0] || "कृपया साफ़ फ़ोटो दोबारा लें या भोजन का नाम लिखें।") : (a.message_en || (a.health_notes_en || [])[0] || "Please retake a clearer photo or type the dish name.");
+    document.getElementById("analysis-result-card").innerHTML = `
+      ${mp ? `<span class="meta-txt">${escapeHtml(isHi ? mp.plan_name_hi : mp.plan_name_en)}</span>` : ""}
+      <div class="row-between wrap">
+        <h3 class="card-title">${escapeHtml(isHi ? (a.dish_name_hi || "दोबारा प्रयास करें") : (a.dish_name_en || "Please try again"))}</h3>
+      </div>
+      <div class="row-gap wrap">${statusBadgeHtml("watch", isHi ? "स्पष्ट नहीं" : "Needs retry")}</div>
+      <p class="body-txt">${escapeHtml(msg)}</p>
+      <div class="disclaimer-bar">${window.iconSvg("alert-circle", 18)}<span>${escapeHtml(isHi ? (a.disclaimer_hi || t("disclaimer")) : (a.disclaimer_en || t("disclaimer")))}</span></div>`;
+    return;
+  }
   const tot = a.totals || {};
   const giKind = a.glycemic_impact === "low" ? "good" : (a.glycemic_impact === "moderate" ? "watch" : "urgent");
   const giLbl = a.glycemic_impact === "low" ? t("meals.gi_low") : (a.glycemic_impact === "moderate" ? t("meals.gi_moderate") : t("meals.gi_high"));
@@ -2086,7 +2123,10 @@ function openTimer(exId) {
   timerRunning = true;
   updateTimerDisplay();
   setText("btn-timer-toggle", t("action.pause"));
+  const cap = document.getElementById("timer-caption");
+  if (cap) { cap.textContent = ""; cap.style.display = "none"; }
   openModal("timer-modal");
+  speakExercise(ex.id);
   clearInterval(timerInterval);
   timerInterval = setInterval(() => {
     if (!timerRunning) return;
@@ -2101,9 +2141,13 @@ function openTimer(exId) {
   }, 1000);
 }
 function updateTimerDisplay() { setText("timer-display", `${String(Math.floor(timerLeft / 60)).padStart(2, "0")}:${String(timerLeft % 60).padStart(2, "0")}`); }
-function toggleTimer() { timerRunning = !timerRunning; setText("btn-timer-toggle", timerRunning ? t("action.pause") : t("action.resume")); }
+function toggleTimer() {
+  timerRunning = !timerRunning;
+  setText("btn-timer-toggle", timerRunning ? t("action.pause") : t("action.resume"));
+  if (!timerRunning) stopAllSpeech();
+}
 async function finishTimedExercise() { const ex = timerEx; closeTimer(); if (ex) await logWorkout(ex.id); }
-function closeTimer() { clearInterval(timerInterval); timerRunning = false; closeModal("timer-modal"); }
+function closeTimer() { clearInterval(timerInterval); timerRunning = false; stopAllSpeech(); closeModal("timer-modal"); }
 
 // Invites, Approvals, Alerts, Plans, Privacy, Wearable, CSV
 async function generateInviteLink() {
@@ -2205,10 +2249,28 @@ async function syncWearable() {
     await refreshAll();
   } catch (err) { showToast(err.message); }
 }
-function exportHealthCsv() {
+async function exportHealthCsv() {
+  try {
+    const res = await fetch(`${API_BASE}/api/export/health.csv?member_id=${activeMemberId || ""}`, {
+      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+    });
+    if (res.ok) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = `aarogyamitr-health-${activeMemberId || "export"}.csv`;
+      a.click();
+      showToast(t("toast.saved"));
+      return;
+    }
+  } catch (_) {}
+  const safe = (v) => {
+    const s = v == null ? "" : String(v);
+    const neutralized = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  };
   const rows = [["Date", "SleepHrs", "Recovery", "Strain", "Stress", "EnergyBank"], ...(dash.history_7d || []).map((d) => [d.date, d.sleep_hours, d.recovery_score, d.strain_score, d.stress_score, d.energy_bank])];
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([rows.map((r) => r.join(",")).join("\n")], { type: "text/csv" }));
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(safe).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `${dash.profile.name}-health.csv`;
   a.click();
   showToast(t("toast.saved"));
@@ -2217,9 +2279,30 @@ async function saveProfile(e) {
   e.preventDefault();
   const ailments = [...document.querySelectorAll("#ailments-chips input:checked")].map((c) => c.value);
   const activity_level = (document.getElementById("prof-activity") && document.getElementById("prof-activity").value) || "light";
-  await apiFetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId, name: document.getElementById("prof-name").value, age: +document.getElementById("prof-age").value, sex: document.getElementById("prof-sex").value, activity_level, weight_kg: +document.getElementById("prof-weight").value, height_cm: +document.getElementById("prof-height").value, sleep_goal_hours: +document.getElementById("prof-sleep").value, ailments }) });
-  showToast(t("toast.saved"));
-  await refreshAll();
+  const dietary_preference = (document.getElementById("prof-diet") && document.getElementById("prof-diet").value) || "vegetarian";
+  const glucose_unit = (document.getElementById("prof-glucose-unit") && document.getElementById("prof-glucose-unit").value) || "mg_dl";
+  const regional_cuisine = (document.getElementById("prof-cuisine") && document.getElementById("prof-cuisine").value.trim()) || "";
+  const food_allergies = (document.getElementById("prof-allergies") && document.getElementById("prof-allergies").value.trim()) || "";
+  const mobility_limits = (document.getElementById("prof-mobility") && document.getElementById("prof-mobility").value.trim()) || "";
+  try {
+    await apiFetch("/api/profile", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        member_id: activeMemberId,
+        name: document.getElementById("prof-name").value,
+        age: +document.getElementById("prof-age").value,
+        sex: document.getElementById("prof-sex").value,
+        activity_level, dietary_preference, glucose_unit,
+        regional_cuisine, food_allergies, mobility_limits,
+        weight_kg: +document.getElementById("prof-weight").value,
+        height_cm: +document.getElementById("prof-height").value,
+        sleep_goal_hours: +document.getElementById("prof-sleep").value,
+        ailments,
+      }),
+    });
+    showToast(t("toast.saved"));
+    await refreshAll();
+  } catch (err) { showToast(err.message); }
 }
 async function loadPrivacySettings() {
   if (!activeMemberId) return;
@@ -2324,13 +2407,83 @@ function confirmDeleteMyData() {
   }, t("confirm.delete_btn"));
 }
 
-// Text-to-speech
+// Upgraded Voiceover Player (Free Neural2 MP3 when present + smart browser getVoices() fallback)
+let audioMuted = localStorage.getItem("am_audio_muted") === "1";
+let audioRate = parseFloat(localStorage.getItem("am_audio_rate") || "0.9") || 0.9;
+let activeAudioEl = null;
+let cachedVoices = [];
+
+function _refreshVoices() {
+  if (!("speechSynthesis" in window)) return [];
+  cachedVoices = window.speechSynthesis.getVoices() || [];
+  return cachedVoices;
+}
+if ("speechSynthesis" in window) {
+  _refreshVoices();
+  if ("onvoiceschanged" in window.speechSynthesis) {
+    window.speechSynthesis.onvoiceschanged = _refreshVoices;
+  }
+}
+
+function _pickBestVoice(langCode) {
+  const list = cachedVoices.length ? cachedVoices : _refreshVoices();
+  if (!list.length) return null;
+  const target = langCode === "hi" ? "hi" : "en";
+  const exact = list.filter((v) => (v.lang || "").toLowerCase().startsWith(target + "-in"));
+  const natural = (arr) => arr.find((v) => /google|neural|natural|swara|madhur|neerja|heera|lekha/i.test(v.name || "")) || arr[0];
+  if (exact.length) return natural(exact);
+  const anyLang = list.filter((v) => (v.lang || "").toLowerCase().startsWith(target));
+  return anyLang.length ? natural(anyLang) : null;
+}
+
+function stopAllSpeech() {
+  if (activeAudioEl) {
+    try { activeAudioEl.pause(); activeAudioEl.currentTime = 0; } catch (_) {}
+    activeAudioEl = null;
+  }
+  if ("speechSynthesis" in window) {
+    try { window.speechSynthesis.cancel(); } catch (_) {}
+  }
+}
+
+function toggleAudioMute() {
+  audioMuted = !audioMuted;
+  localStorage.setItem("am_audio_muted", audioMuted ? "1" : "0");
+  setText("btn-audio-mute", t(audioMuted ? "audio.unmute" : "audio.mute"));
+  if (audioMuted) stopAllSpeech();
+}
+
+function toggleAudioSpeed() {
+  audioRate = audioRate < 0.95 ? 1.0 : 0.8;
+  localStorage.setItem("am_audio_rate", String(audioRate));
+  setText("btn-audio-speed", `${audioRate.toFixed(1)}x`);
+  if (activeAudioEl) activeAudioEl.playbackRate = audioRate;
+}
+
+function replayTimerExerciseAudio() {
+  if (timerEx && timerEx.id) speakExercise(timerEx.id);
+}
+
+function _showTimerCaption(txt) {
+  const cap = document.getElementById("timer-caption");
+  if (!cap) return;
+  if (!txt) { cap.textContent = ""; cap.style.display = "none"; return; }
+  cap.textContent = txt;
+  cap.style.display = "block";
+}
+
 function speakText(txt) {
-  if (!("speechSynthesis" in window) || !txt) return;
-  window.speechSynthesis.cancel();
+  if (!txt) return;
+  _showTimerCaption(txt);
+  if (audioMuted || !("speechSynthesis" in window)) return;
+  stopAllSpeech();
+  const lang = window.AM_I18N.getLang() === "hi" ? "hi" : "en";
   const u = new SpeechSynthesisUtterance(txt);
-  u.lang = window.AM_I18N.getLang() === "hi" ? "hi-IN" : "en-IN";
-  u.rate = 0.92;
+  u.lang = lang === "hi" ? "hi-IN" : "en-IN";
+  const v = _pickBestVoice(lang);
+  if (v) u.voice = v;
+  u.rate = audioRate;
+  u.pitch = 1.0;
   window.speechSynthesis.speak(u);
 }
 function speakTodaySummary() {
@@ -2354,6 +2507,21 @@ function speakCoachReply() {
 }
 function speakExercise(exId) {
   const ex = (dash.exercises || []).find((e) => e.id === exId); if (!ex) return;
-  const isHi = window.AM_I18N.getLang() === "hi";
-  speakText(`${isHi ? ex.name_hi : ex.name_en}. ${(isHi ? ex.steps_hi : ex.steps_en).join(". ")}`);
+  const lang = window.AM_I18N.getLang() === "hi" ? "hi" : "en";
+  const isHi = lang === "hi";
+  const steps = (isHi ? ex.steps_hi : ex.steps_en) || [];
+  const breath = isHi ? (ex.breathing_cue_hi || "") : (ex.breathing_cue_en || "");
+  const prec = isHi ? (ex.precautions_hi || "") : (ex.precautions_en || "");
+  const scriptTxt = [isHi ? ex.name_hi : ex.name_en, ...steps, breath, prec].filter(Boolean).join(". ");
+  _showTimerCaption(scriptTxt);
+  if (audioMuted) return;
+  stopAllSpeech();
+  const clipUrl = `/audio/${lang}/${encodeURIComponent(ex.voiceover_script_id || ex.id)}.mp3`;
+  const a = new Audio(clipUrl);
+  a.playbackRate = audioRate;
+  activeAudioEl = a;
+  a.play().catch(() => {
+    if (activeAudioEl === a) activeAudioEl = null;
+    speakText(scriptTxt);
+  });
 }

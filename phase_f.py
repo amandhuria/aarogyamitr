@@ -152,8 +152,16 @@ def init_phase_f_db(conn, hash_password_fn):
         )
     """)
 
+    import os as _os
+    if _os.environ.get("DISABLE_DEMO_MODE") == "1":
+        cur.execute("UPDATE partners SET status = 'inactive' WHERE slug = 'nri-bank-demo'")
+        cur.execute("UPDATE partner_codes SET status = 'inactive' WHERE code = 'NRIBANK2026'")
+        cur.execute("UPDATE provider_listings SET active = 0 WHERE credentials LIKE '%Demo listing%'")
+        conn.commit()
+        return
+
     now_s = _utc_now_str()
-    # Seed demo partner + partner_admin + code pack
+    # Seed demo partner + partner_admin + code pack (only when demo mode enabled)
     p_row = cur.execute("SELECT id FROM partners WHERE slug = 'nri-bank-demo'").fetchone()
     if not p_row:
         cur.execute("""

@@ -1,0 +1,427 @@
+{
+  "version": "4.0.0",
+  "voice_tone": "warm_calm_elder_friendly",
+  "total_clips": 30,
+  "clips": [
+    {
+      "id": "chair_knee_extension",
+      "exercise_id": "chair_knee_extension",
+      "phase": "main",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/chair_knee_extension.mp3",
+        "text": "Let us do Seated Knee Extension gently together. Duration: 10 reps per leg, 2 sets. [pause 2s] Sit tall on a sturdy chair with back straight and feet flat. [pause 2s] Slowly straighten your right leg forward until the knee is straight. [pause 2s] Point toes gently upward and hold for 3 to 5 seconds. [pause 2s] Lower back down smoothly. Repeat 10 times, then switch legs. [pause 2s] Breathing reminder: Exhale as you straighten the leg; inhale lowering down. [pause 2s] Safety tip: Never jerk the leg. Stop lifting higher if you feel sharp kneecap pain."
+      },
+      "hi": {
+        "file": "/audio/hi/chair_knee_extension.mp3",
+        "text": "आइए आराम से साथ में कुर्सी पर घुटने सीधा करने का व्यायाम करें। समय: प्रत्येक पैर 10 बार, 2 सेट। [pause 2s] मजबूत कुर्सी पर पीठ सीधी करके बैठें और पैर ज़मीन पर रखें। [pause 2s] धीरे-धीरे एक पैर को आगे की ओर सीधा उठाएं। [pause 2s] पंजे को अपनी ओर खींचें और 3 से 5 सेकंड रुकें। [pause 2s] धीरे-धीरे नीचे लाएं। 10 बार करें, फिर दूसरा पैर बदलें। [pause 2s] सांस लेने का तरीका: पैर सीधा करते समय सांस छोड़ें; नीचे लाते समय सांस लें। [pause 2s] सावधानी: पैर झटके से न उठाएं। तेज दर्द हो तो अधिक ऊंचा न उठाएं।"
+      }
+    },
+    {
+      "id": "anulom_vilom_pranayama",
+      "exercise_id": "anulom_vilom_pranayama",
+      "phase": "cooldown",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/anulom_vilom_pranayama.mp3",
+        "text": "Let us do Alternate Nostril Breathing gently together. Duration: 5 minutes. [pause 2s] Sit comfortably with upright spine and relaxed shoulders. [pause 2s] Close right nostril with thumb; inhale softly through left for 4 counts. [pause 2s] Close left nostril with ring finger; exhale smoothly through right for 6 counts. [pause 2s] Inhale right, close it, exhale left. Repeat calmly for 5 minutes. [pause 2s] Breathing reminder: Inhale gently for 4 counts; exhale softly for 6 counts. [pause 2s] Safety tip: Breathe naturally without straining or holding too tightly."
+      },
+      "hi": {
+        "file": "/audio/hi/anulom_vilom_pranayama.mp3",
+        "text": "आइए आराम से साथ में अनुलोम-विलोम प्राणायाम करें। समय: 5 मिनट। [pause 2s] सीधी पीठ और ढीले कंधों के साथ आराम से बैठें। [pause 2s] अंगूठे से दाईं नाक बंद करें; बाईं से 4 सेकंड सांस लें। [pause 2s] अनामिका से बाईं नाक बंद करें; दाईं से 6 सेकंड में सांस छोड़ें। [pause 2s] अब दाईं से लें और बाईं से छोड़ें। 5 मिनट दोहराएं। [pause 2s] सांस लेने का तरीका: 4 गिनती सांस लें; 6 गिनती धीरे सांस छोड़ें। [pause 2s] सावधानी: बिना जोर लगाए सहज व शांत गति में सांस लें।"
+      }
+    },
+    {
+      "id": "shatapawali_brisk_walk",
+      "exercise_id": "shatapawali_brisk_walk",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/shatapawali_brisk_walk.mp3",
+        "text": "Let us do Post-Meal & Morning Walk gently together. Duration: 15 mins after meal. [pause 2s] Wear supportive flat walking shoes with good cushioning. [pause 2s] Keep head tall, look forward, and swing arms naturally. [pause 2s] Walk at a steady pace where you can talk comfortably. [pause 2s] Walk 15 minutes in a courtyard, balcony, or quiet park path. [pause 2s] Breathing reminder: Breathe steadily through nose and mouth at talkable pace. [pause 2s] Safety tip: Avoid brisk running right after a heavy meal."
+      },
+      "hi": {
+        "file": "/audio/hi/shatapawali_brisk_walk.mp3",
+        "text": "आइए आराम से साथ में शतपावली व सुबह की सैर करें। समय: भोजन बाद 15 मिनट। [pause 2s] अच्छे ग्रिप वाले आरामदायक जूते पहनें। [pause 2s] सीधे देखकर चलें और हाथों को स्वाभाविक रूप से हिलाएं। [pause 2s] इतनी गति रखें जिससे आराम से बात हो सके। [pause 2s] आंगन, बालकनी या पार्क में 15 मिनट टहलें। [pause 2s] सांस लेने का तरीका: आरामदायक गति से सामान्य सांस लेते रहें। [pause 2s] सावधानी: भोजन के तुरंत बाद तेज न दौड़ें।"
+      }
+    },
+    {
+      "id": "chair_surya_namaskar",
+      "exercise_id": "chair_surya_namaskar",
+      "phase": "warmup",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/chair_surya_namaskar.mp3",
+        "text": "Let us do Gentle Chair Yoga Stretch gently together. Duration: 5 rounds (6 mins). [pause 2s] Sit upright with palms joined in Namaste at chest. [pause 2s] Inhale and raise both arms overhead gently. [pause 2s] Exhale and lean slightly forward resting hands on thighs. [pause 2s] Inhale upright and gently lift one knee, then alternate. [pause 2s] Breathing reminder: Inhale lifting arms; exhale lowering hands to thighs. [pause 2s] Safety tip: Keep chair against a wall for stability."
+      },
+      "hi": {
+        "file": "/audio/hi/chair_surya_namaskar.mp3",
+        "text": "आइए आराम से साथ में कुर्सी सूर्य नमस्कार व स्ट्रेच करें। समय: 5 चक्र (6 मिनट)। [pause 2s] सीधे बैठें और सीने पर हाथ जोड़कर प्रणाम मुद्रा बनाएं। [pause 2s] सांस लेते हुए दोनों हाथ ऊपर उठाएं। [pause 2s] सांस छोड़ते हुए हल्का आगे झुकें और हाथ जांघों पर रखें। [pause 2s] सीधे होकर बारी-बारी एक घुटना हल्का ऊपर उठाएं। [pause 2s] सांस लेने का तरीका: हाथ उठाते सांस लें; नीचे लाते सांस छोड़ें। [pause 2s] सावधानी: सुरक्षा के लिए कुर्सी दीवार के सहारे रखें।"
+      }
+    },
+    {
+      "id": "wall_pushups",
+      "exercise_id": "wall_pushups",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/wall_pushups.mp3",
+        "text": "Let us do Wall Push-ups gently together. Duration: 10 reps, 2 sets. [pause 2s] Stand an arm's length from a dry, bare wall. [pause 2s] Place both palms flat on the wall at shoulder height. [pause 2s] Bend elbows slowly to bring chest close to the wall. [pause 2s] Push gently back to standing while breathing out. [pause 2s] Breathing reminder: Inhale toward wall; exhale pushing back smoothly. [pause 2s] Safety tip: Ensure the floor is dry and slip-free."
+      },
+      "hi": {
+        "file": "/audio/hi/wall_pushups.mp3",
+        "text": "आइए आराम से साथ में दीवार के सहारे पुश-अप्स करें। समय: 10 बार, 2 सेट। [pause 2s] दीवार से एक हाथ की दूरी पर सीधे खड़े हों। [pause 2s] दोनों हथेलियां कंधे की ऊंचाई पर दीवार पर रखें। [pause 2s] कोहनियां मोड़कर सीने को दीवार के पास लाएं। [pause 2s] सांस छोड़ते हुए धीरे-धीरे वापस सीधे हों। [pause 2s] सांस लेने का तरीका: दीवार की ओर झुकते सांस लें; लौटते सांस छोड़ें। [pause 2s] सावधानी: फर्श सूखा और फिसलन रहित होना चाहिए।"
+      }
+    },
+    {
+      "id": "calf_raises_chair",
+      "exercise_id": "calf_raises_chair",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/calf_raises_chair.mp3",
+        "text": "Let us do Supported Calf Raises gently together. Duration: 12 reps, 2 sets. [pause 2s] Stand behind a heavy chair holding the backrest firmly. [pause 2s] Lift both heels smoothly onto the balls of your feet. [pause 2s] Hold at the top for 2 seconds. [pause 2s] Lower heels gently back down. Repeat 12 times. [pause 2s] Breathing reminder: Exhale lifting heels up; inhale lowering heels down. [pause 2s] Safety tip: Always hold the chair with both hands for safety."
+      },
+      "hi": {
+        "file": "/audio/hi/calf_raises_chair.mp3",
+        "text": "आइए आराम से साथ में कुर्सी पकड़कर एड़ी उठाना करें। समय: 12 बार, 2 सेट। [pause 2s] मजबूत कुर्सी की पीठ को दोनों हाथों से पकड़ें। [pause 2s] दोनों एड़ियों को धीरे-धीरे पंजों के बल ऊपर उठाएं। [pause 2s] ऊपर 2 सेकंड रुकें। [pause 2s] धीरे-धीरे एड़ियां वापस ज़मीन पर रखें। 12 बार करें। [pause 2s] सांस लेने का तरीका: एड़ी उठाते सांस छोड़ें; नीचे रखते सांस लें। [pause 2s] सावधानी: संतुलन हेतु हमेशा दोनों हाथों से कुर्सी पकड़े रहें।"
+      }
+    },
+    {
+      "id": "ankle_pumps_circles",
+      "exercise_id": "ankle_pumps_circles",
+      "phase": "warmup",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/ankle_pumps_circles.mp3",
+        "text": "Let us do Seated Ankle Pumps & Circles gently together. Duration: 12 pumps + 8 circles each foot. [pause 2s] Sit tall on a sturdy chair with one leg gently lifted a few inches. [pause 2s] Point your toes slowly away, then pull them gently back toward you. [pause 2s] Do 12 slow pumps, then draw 8 small circles each way with the ankle. [pause 2s] Repeat smoothly with the other foot. [pause 2s] Breathing reminder: Keep breathing calm and steady throughout. [pause 2s] Safety tip: Move slowly within a comfortable range; stop if cramping occurs."
+      },
+      "hi": {
+        "file": "/audio/hi/ankle_pumps_circles.mp3",
+        "text": "आइए आराम से साथ में कुर्सी पर टखने घुमाना व पंप करें। समय: प्रत्येक पैर 12 पंप व 8 गोले। [pause 2s] मजबूत कुर्सी पर सीधे बैठें और एक पैर हल्का ऊपर उठाएं। [pause 2s] पंजे को धीरे-धीरे आगे की ओर करें और फिर अपनी ओर खींचें। [pause 2s] 12 बार पंप करें, फिर टखने से 8 छोटे गोले दोनों दिशाओं में बनाएं। [pause 2s] यही अभ्यास दूसरे पैर से दोहराएं। [pause 2s] सांस लेने का तरीका: लगातार सहज और शांत सांस लेते रहें। [pause 2s] सावधानी: आरामदायक दायरे में धीरे-धीरे करें; ऐंठन होने पर रुक जाएं।"
+      }
+    },
+    {
+      "id": "seated_shoulder_rolls",
+      "exercise_id": "seated_shoulder_rolls",
+      "phase": "warmup",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/seated_shoulder_rolls.mp3",
+        "text": "Let us do Gentle Shoulder Rolls & Neck Release gently together. Duration: 10 rolls each direction (90s). [pause 2s] Sit comfortably with arms relaxed by your sides or hands on thighs. [pause 2s] Inhale and lift both shoulders gently up toward your ears. [pause 2s] Exhale and roll them slowly backward and down. [pause 2s] Repeat 10 times backward, then 10 gentle rolls forward. [pause 2s] Breathing reminder: Inhale lifting shoulders; exhale rolling back and down. [pause 2s] Safety tip: Do not force the neck backward or hold your breath."
+      },
+      "hi": {
+        "file": "/audio/hi/seated_shoulder_rolls.mp3",
+        "text": "आइए आराम से साथ में हल्के कंधे घुमाना व गर्दन आराम करें। समय: दोनों दिशाओं में 10 बार (90 सेकंड)। [pause 2s] आराम से बैठें और दोनों हाथ जांघों पर या शरीर के पास ढीले रखें। [pause 2s] सांस लेते हुए दोनों कंधों को धीरे से कानों की ओर उठाएं। [pause 2s] सांस छोड़ते हुए उन्हें पीछे और नीचे की ओर घुमाएं। [pause 2s] 10 बार पीछे और फिर 10 बार आगे की ओर हल्के से घुमाएं। [pause 2s] सांस लेने का तरीका: कंधे उठाते सांस लें; पीछे घुमाते सांस छोड़ें। [pause 2s] सावधानी: गर्दन को जबरदस्ती पीछे न मोड़ें और सांस न रोकें।"
+      }
+    },
+    {
+      "id": "chair_sit_to_stand",
+      "exercise_id": "chair_sit_to_stand",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/chair_sit_to_stand.mp3",
+        "text": "Let us do Supported Chair Sit-to-Stand gently together. Duration: 6 to 8 slow reps, 2 sets. [pause 2s] Use a sturdy armchair placed firmly against a wall. [pause 2s] Place feet hip-width apart and lean slightly forward. [pause 2s] Use armrests lightly if needed and stand up smoothly while exhaling. [pause 2s] Pause for 2 seconds, then sit back down slowly with control. [pause 2s] Breathing reminder: Exhale standing up; inhale lowering slowly. [pause 2s] Safety tip: Keep chair steady against a wall. Stop if dizzy or knees ache sharply."
+      },
+      "hi": {
+        "file": "/audio/hi/chair_sit_to_stand.mp3",
+        "text": "आइए आराम से साथ में सहारे से कुर्सी से उठना-बैठना करें। समय: 6 से 8 धीमे दोहराव, 2 सेट। [pause 2s] दीवार के सहारे टिकी मजबूत हत्थे वाली कुर्सी का उपयोग करें। [pause 2s] दोनों पैर कंधे की चौड़ाई पर रखें और थोड़ा आगे झुकें। [pause 2s] जरूरत हो तो हत्थों का सहारा लेकर सांस छोड़ते हुए धीरे उठें। [pause 2s] 2 सेकंड रुकें और फिर नियंत्रण के साथ धीरे-धीरे बैठ जाएं। [pause 2s] सांस लेने का तरीका: उठते समय सांस छोड़ें; बैठते समय सांस लें। [pause 2s] सावधानी: कुर्सी दीवार के सहारे स्थिर रखें। चक्कर या तेज दर्द होने पर रुकें।"
+      }
+    },
+    {
+      "id": "deep_belly_breathing",
+      "exercise_id": "deep_belly_breathing",
+      "phase": "cooldown",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/deep_belly_breathing.mp3",
+        "text": "Let us do Slow Belly Breathing (Bhramari Calm) gently together. Duration: 4 minutes. [pause 2s] Rest one palm lightly on your belly and sit comfortably upright. [pause 2s] Inhale gently through your nose for 4 counts, feeling the belly rise. [pause 2s] Exhale slowly for 6 counts with a soft humming sound if comfortable. [pause 2s] Continue calmly for 4 minutes with relaxed jaw and shoulders. [pause 2s] Breathing reminder: Inhale belly expands 4 counts; exhale softly 6 counts. [pause 2s] Safety tip: Never force breath retention; breathe naturally if lightheaded."
+      },
+      "hi": {
+        "file": "/audio/hi/deep_belly_breathing.mp3",
+        "text": "आइए आराम से साथ में गहरी उदर श्वास व भ्रामरी शांति करें। समय: 4 मिनट। [pause 2s] एक हाथ हल्के से पेट पर रखें और सीधी पीठ के साथ आराम से बैठें। [pause 2s] नाक से 4 गिनती तक धीरे सांस लें और पेट को हल्का फूलने दें। [pause 2s] 6 गिनती तक धीरे सांस छोड़ें (आरामदायक लगे तो हल्की भ्रामरी गुंजन करें)। [pause 2s] जबड़े व कंधे ढीले रखकर 4 मिनट शांत भाव से करें। [pause 2s] सांस लेने का तरीका: 4 गिनती पेट फुलाएं; 6 गिनती धीरे छोड़ें। [pause 2s] सावधानी: सांस जबरदस्ती न रोकें; हल्कापन या चक्कर लगने पर सामान्य सांस लें।"
+      }
+    },
+    {
+      "id": "seated_arm_raises",
+      "exercise_id": "seated_arm_raises",
+      "phase": "main",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/seated_arm_raises.mp3",
+        "text": "Let us do Light Overhead Arm Raises gently together. Duration: 10 slow reps, 2 sets. [pause 2s] Sit tall with feet flat; use empty hands or very light water bottles. [pause 2s] Inhale and raise both arms slowly forward to shoulder height or comfortable overhead. [pause 2s] Hold for 2 seconds without shrugging your shoulders. [pause 2s] Exhale and lower both arms smoothly back down. [pause 2s] Breathing reminder: Inhale raising arms; exhale lowering smoothly. [pause 2s] Safety tip: Only lift as high as comfortable; avoid weights if shoulders are sore."
+      },
+      "hi": {
+        "file": "/audio/hi/seated_arm_raises.mp3",
+        "text": "आइए आराम से साथ में बैठकर हल्के हाथ ऊपर उठाना करें। समय: 10 धीमे दोहराव, 2 सेट। [pause 2s] सीधे बैठें; खाली हाथ या बहुत हल्की पानी की बोतल लें। [pause 2s] सांस लेते हुए दोनों हाथ कंधे की ऊंचाई या आरामदायक सीमा तक ऊपर उठाएं। [pause 2s] कंधे उचकाए बिना 2 सेकंड रुकें। [pause 2s] सांस छोड़ते हुए हाथ धीरे-धीरे नीचे लाएं। [pause 2s] सांस लेने का तरीका: हाथ उठाते सांस लें; नीचे लाते सांस छोड़ें। [pause 2s] सावधानी: आरामदायक ऊंचाई तक ही उठाएं; कंधे में दर्द हो तो वजन न लें।"
+      }
+    },
+    {
+      "id": "standing_heel_toe_walk",
+      "exercise_id": "standing_heel_toe_walk",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/standing_heel_toe_walk.mp3",
+        "text": "Let us do Supported Heel-to-Toe Balance Walk gently together. Duration: 2 minutes near wall/counter. [pause 2s] Stand beside a steady wall or kitchen counter with one hand lightly touching it. [pause 2s] Look forward, not straight down, and place one foot slightly ahead of the other. [pause 2s] Take 8 to 10 very slow, controlled steps forward. [pause 2s] Turn carefully with both hands steady and walk back. [pause 2s] Breathing reminder: Breathe naturally while looking forward. [pause 2s] Safety tip: Always stay beside a sturdy support; wear non-slip flat footwear."
+      },
+      "hi": {
+        "file": "/audio/hi/standing_heel_toe_walk.mp3",
+        "text": "आइए आराम से साथ में दीवार सहारे संतुलन चाल करें। समय: दीवार के पास 2 मिनट। [pause 2s] स्थिर दीवार या काउंटर के बगल में खड़े हों और एक हाथ हल्का टिकाए रखें। [pause 2s] सामने देखते हुए एक पैर को दूसरे के थोड़ा आगे धीरे रखें। [pause 2s] 8 से 10 बहुत धीमे और सधे हुए कदम चलें। [pause 2s] सावधानी से मुड़ें और वापस चलें। [pause 2s] सांस लेने का तरीका: सामने देखते हुए सामान्य सांस लें। [pause 2s] सावधानी: हमेशा मजबूत सहारे के पास रहें और फिसलन-रहित जूते पहनें।"
+      }
+    },
+    {
+      "id": "wrist_finger_mobility",
+      "exercise_id": "wrist_finger_mobility",
+      "phase": "warmup",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/wrist_finger_mobility.mp3",
+        "text": "Let us do Gentle Wrist & Finger Stretches gently together. Duration: 10 gentle opens + wrist turns. [pause 2s] Sit comfortably and rest elbows loosely near your waist. [pause 2s] Spread all fingers wide gently, hold 2 seconds, then make a soft fist. [pause 2s] Repeat 10 times smoothly without squeezing tightly. [pause 2s] Finish with 6 slow wrist circles in each direction. [pause 2s] Breathing reminder: Breathe comfortably with relaxed jaw. [pause 2s] Safety tip: Keep movements soft if joints are swollen or warm."
+      },
+      "hi": {
+        "file": "/audio/hi/wrist_finger_mobility.mp3",
+        "text": "आइए आराम से साथ में कलाई व उंगलियों का हल्का व्यायाम करें। समय: 10 बार मुट्ठी खोलना व कलाई घुमाना। [pause 2s] आराम से बैठें और कोहनियों को शरीर के पास ढीला रखें। [pause 2s] उंगलियों को धीरे पूरा खोलें, 2 सेकंड रुकें और हल्की मुट्ठी बनाएं। [pause 2s] जोर से दबाए बिना 10 बार दोहराएं। [pause 2s] अंत में दोनों कलाइयों को धीरे-धीरे 6 बार दोनों दिशाओं में घुमाएं। [pause 2s] सांस लेने का तरीका: शांत व सामान्य सांस लेते रहें। [pause 2s] सावधानी: जोड़ों में सूजन होने पर अभ्यास बिल्कुल हल्का रखें।"
+      }
+    },
+    {
+      "id": "seated_marching",
+      "exercise_id": "seated_marching",
+      "phase": "main",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/seated_marching.mp3",
+        "text": "Let us do Seated Marching in Place gently together. Duration: 2 minutes comfortable pace. [pause 2s] Sit tall toward the front half of a sturdy chair with hands holding the seat sides. [pause 2s] Lift your right knee gently a few inches, then set the foot down softly. [pause 2s] Alternate with the left knee in a steady, talkable rhythm. [pause 2s] Breathe normally and keep your back upright throughout. [pause 2s] Breathing reminder: Inhale and exhale steadily in a talkable rhythm. [pause 2s] Safety tip: Keep pace gentle; pause if short of breath or uncomfortable."
+      },
+      "hi": {
+        "file": "/audio/hi/seated_marching.mp3",
+        "text": "आइए आराम से साथ में कुर्सी पर बैठे-बैठे हल्का मार्च करें। समय: आरामदायक गति से 2 मिनट। [pause 2s] मजबूत कुर्सी पर सीधे बैठें और हाथों से सीट के किनारे पकड़ें। [pause 2s] दाएं घुटने को धीरे थोड़ा ऊपर उठाएं और वापस आराम से रखें। [pause 2s] अब बाएं पैर से यही दोहराते हुए लयबद्ध मार्च करें। [pause 2s] पूरी क्रिया के दौरान सामान्य सांस लें और पीठ सीधी रखें। [pause 2s] सांस लेने का तरीका: सहज लय में सामान्य सांस लेते रहें। [pause 2s] सावधानी: गति हल्की रखें; सांस फूलने या असुविधा पर तुरंत रुकें।"
+      }
+    },
+    {
+      "id": "gentle_neck_tilt",
+      "exercise_id": "gentle_neck_tilt",
+      "phase": "warmup",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/gentle_neck_tilt.mp3",
+        "text": "Let us do Gentle Side Neck Tilt gently together. Duration: 5 gentle holds per side. [pause 2s] Sit upright with relaxed shoulders. [pause 2s] Slowly tilt right ear toward right shoulder. [pause 2s] Hold gently for 5 seconds and breathe out. [pause 2s] Return to center and switch sides. [pause 2s] Breathing reminder: Exhale tilting ear to shoulder; inhale upright. [pause 2s] Safety tip: Never roll head backward or force the stretch; stop if dizzy."
+      },
+      "hi": {
+        "file": "/audio/hi/gentle_neck_tilt.mp3",
+        "text": "आइए आराम से साथ में गर्दन का हल्का साइड झुकाव करें। समय: दोनों तरफ 5 हल्के अभ्यास। [pause 2s] कंधे ढीले रखकर सीधे बैठें। [pause 2s] दाएं कान को धीरे दाएं कंधे की ओर झुकाएं। [pause 2s] 5 सेकंड आराम से रुकें और सांस छोड़ें। [pause 2s] बीच में लौटें और दूसरी तरफ करें। [pause 2s] सांस लेने का तरीका: झुकते समय सांस छोड़ें; सीधा होते सांस लें। [pause 2s] सावधानी: सिर पीछे न घुमाएं; चक्कर आने पर रुकें।"
+      }
+    },
+    {
+      "id": "seated_cat_cow",
+      "exercise_id": "seated_cat_cow",
+      "phase": "warmup",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/seated_cat_cow.mp3",
+        "text": "Let us do Seated Cat-Cow Spine Flow gently together. Duration: 8 slow breath cycles. [pause 2s] Sit tall with hands resting on knees. [pause 2s] Inhale, gently lift chest and look slightly forward. [pause 2s] Exhale, return to a tall comfortable neutral back. [pause 2s] Repeat smoothly with calm breathing. [pause 2s] Breathing reminder: Inhale lifting chest; exhale back to tall neutral. [pause 2s] Safety tip: Avoid deep rounding of the spine if you have osteoporosis."
+      },
+      "hi": {
+        "file": "/audio/hi/seated_cat_cow.mp3",
+        "text": "आइए आराम से साथ में कुर्सी पर रीढ़ का हल्का व्यायाम करें। समय: 8 धीमी सांस चक्र। [pause 2s] घुटनों पर हाथ रखकर सीधे बैठें। [pause 2s] सांस लें और सीना हल्का आगे उठाएं। [pause 2s] सांस छोड़ते हुए सीधी सामान्य स्थिति में लौटें। [pause 2s] शांत सांस के साथ दोहराएं। [pause 2s] सांस लेने का तरीका: सीना उठाते सांस लें; लौटते सांस छोड़ें। [pause 2s] सावधानी: ऑस्टियोपोरोसिस में पीठ को अधिक न झुकाएं।"
+      }
+    },
+    {
+      "id": "seated_chest_opener",
+      "exercise_id": "seated_chest_opener",
+      "phase": "warmup",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/seated_chest_opener.mp3",
+        "text": "Let us do Seated Chest & Posture Opener gently together. Duration: 6 slow breaths. [pause 2s] Sit tall with palms facing forward beside shoulders. [pause 2s] Inhale and gently draw shoulder blades together. [pause 2s] Hold 3 seconds keeping chin level. [pause 2s] Exhale and soften arms forward. [pause 2s] Breathing reminder: Inhale widening chest; exhale softening arms. [pause 2s] Safety tip: Stop if shoulder joint feels pinched."
+      },
+      "hi": {
+        "file": "/audio/hi/seated_chest_opener.mp3",
+        "text": "आइए आराम से साथ में बैठकर सीना खोलने वाला स्ट्रेच करें। समय: 6 गहरी सांसें। [pause 2s] कंधों के पास हथेलियां सामने रखकर सीधे बैठें। [pause 2s] सांस लेते हुए कंधे पीछे हल्का मिलाएं। [pause 2s] 3 सेकंड रुकें और ठोड़ी सीधी रखें। [pause 2s] सांस छोड़ते हुए हाथ ढीले छोड़ें। [pause 2s] सांस लेने का तरीका: सीना खोलते सांस लें; ढीला छोड़ते सांस छोड़ें। [pause 2s] सावधानी: कंधे में चुभन हो तो रुक जाएं।"
+      }
+    },
+    {
+      "id": "seated_leg_slides",
+      "exercise_id": "seated_leg_slides",
+      "phase": "warmup",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/seated_leg_slides.mp3",
+        "text": "Let us do Seated Heel Slides gently together. Duration: 10 slides each leg. [pause 2s] Sit upright on a firm chair with feet on floor. [pause 2s] Slide right heel slowly forward until knee relaxes open. [pause 2s] Pause 2 seconds breathing steadily. [pause 2s] Slide heel gently back under chair; switch legs. [pause 2s] Breathing reminder: Breathe steadily as heel glides forward and back. [pause 2s] Safety tip: Move only inside a pain-free range."
+      },
+      "hi": {
+        "file": "/audio/hi/seated_leg_slides.mp3",
+        "text": "आइए आराम से साथ में कुर्सी पर एड़ी सरकाना करें। समय: प्रत्येक पैर 10 बार। [pause 2s] मजबूत कुर्सी पर सीधे बैठें। [pause 2s] दाईं एड़ी धीरे आगे सरकाएं। [pause 2s] सांस लेते हुए 2 सेकंड रुकें। [pause 2s] धीरे वापस लाएं और दूसरा पैर बदलें। [pause 2s] सांस लेने का तरीका: एड़ी सरकाते समय सामान्य सांस लें। [pause 2s] सावधानी: केवल बिना दर्द की सीमा तक ही पैर चलाएं।"
+      }
+    },
+    {
+      "id": "seated_hip_abduction",
+      "exercise_id": "seated_hip_abduction",
+      "phase": "main",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/seated_hip_abduction.mp3",
+        "text": "Let us do Seated Hip Clam / Knee Press gently together. Duration: 10 reps, 2 sets. [pause 2s] Sit tall with feet hip-width apart. [pause 2s] Place palms gently on the outside of your knees. [pause 2s] Press knees outward lightly against steady hands for 3 seconds. [pause 2s] Release, breathe out, and repeat 10 times. [pause 2s] Breathing reminder: Exhale pressing gently outward; inhale relaxing. [pause 2s] Safety tip: Keep pressure gentle and avoid holding your breath."
+      },
+      "hi": {
+        "file": "/audio/hi/seated_hip_abduction.mp3",
+        "text": "आइए आराम से साथ में बैठकर कूल्हे व जांघ मजबूती करें। समय: 10 बार, 2 सेट। [pause 2s] सीधे बैठकर पैर बराबर दूरी पर रखें। [pause 2s] हथेलियां घुटनों के बाहर रखें। [pause 2s] 3 सेकंड हल्का बाहर दबाव डालें। [pause 2s] सांस छोड़ते हुए ढीला छोड़ें और 10 बार दोहराएं। [pause 2s] सांस लेने का तरीका: बाहर दबाव डालते सांस छोड़ें; ढीला छोड़ते सांस लें। [pause 2s] सावधानी: दबाव हल्का रखें और सांस न रोकें।"
+      }
+    },
+    {
+      "id": "wall_angel_glide",
+      "exercise_id": "wall_angel_glide",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/wall_angel_glide.mp3",
+        "text": "Let us do Standing Wall Posture Glide gently together. Duration: 8 slow glides. [pause 2s] Stand with back resting lightly against a bare wall. [pause 2s] Keep elbows bent gently at sides near wall. [pause 2s] Inhale and slide arms slightly upward without arching back. [pause 2s] Exhale and lower smoothly. [pause 2s] Breathing reminder: Inhale gliding up; exhale gliding down. [pause 2s] Safety tip: Avoid straining neck or shoulders."
+      },
+      "hi": {
+        "file": "/audio/hi/wall_angel_glide.mp3",
+        "text": "आइए आराम से साथ में दीवार सहारे कंधे की सीध करें। समय: 8 धीमे अभ्यास। [pause 2s] पीठ दीवार से हल्के टिकाकर खड़े हों। [pause 2s] कोहनियां मोड़कर बगल में रखें। [pause 2s] सांस लेते हुए हाथ हल्का ऊपर ले जाएं। [pause 2s] सांस छोड़ते हुए धीरे नीचे लाएं। [pause 2s] सांस लेने का तरीका: ऊपर जाते सांस लें; नीचे लाते सांस छोड़ें। [pause 2s] सावधानी: गर्दन व कंधों पर ज़ोर न डालें।"
+      }
+    },
+    {
+      "id": "supported_side_leg_lift",
+      "exercise_id": "supported_side_leg_lift",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/supported_side_leg_lift.mp3",
+        "text": "Let us do Chair-Supported Side Leg Lift gently together. Duration: 8 lifts per leg. [pause 2s] Stand tall behind a sturdy chair holding the backrest. [pause 2s] Keep toes pointing forward. [pause 2s] Lift right leg out to the side just a few inches. [pause 2s] Lower with control; switch legs after 8 lifts. [pause 2s] Breathing reminder: Exhale lifting leg out; inhale lowering down. [pause 2s] Safety tip: Keep torso upright; do not lean sideways."
+      },
+      "hi": {
+        "file": "/audio/hi/supported_side_leg_lift.mp3",
+        "text": "आइए आराम से साथ में कुर्सी पकड़कर साइड पैर उठाना करें। समय: प्रत्येक पैर 8 बार। [pause 2s] मजबूत कुर्सी की पीठ पकड़कर सीधे खड़े हों। [pause 2s] पंजे सामने की ओर रखें। [pause 2s] दायां पैर बगल में कुछ इंच उठाएं। [pause 2s] धीरे नीचे रखें; फिर दूसरा पैर बदलें। [pause 2s] सांस लेने का तरीका: पैर बाहर उठाते सांस छोड़ें; नीचे लाते सांस लें। [pause 2s] सावधानी: शरीर सीधा रखें, एक तरफ न झुकें।"
+      }
+    },
+    {
+      "id": "supported_mini_squat",
+      "exercise_id": "supported_mini_squat",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/supported_mini_squat.mp3",
+        "text": "Let us do Chair-Supported Mini Squat gently together. Duration: 8 slow reps, 2 sets. [pause 2s] Stand holding a firm kitchen counter or heavy chair. [pause 2s] Place feet slightly wider than hip-width. [pause 2s] Bend knees slightly as if starting to sit back a few inches. [pause 2s] Exhale and press through heels back to standing. [pause 2s] Breathing reminder: Inhale bending slightly; exhale standing tall. [pause 2s] Safety tip: Keep bend shallow; skip if knee arthritis flares up."
+      },
+      "hi": {
+        "file": "/audio/hi/supported_mini_squat.mp3",
+        "text": "आइए आराम से साथ में कुर्सी सहारे हल्का मिनी स्क्वाट करें। समय: 8 बार, 2 सेट। [pause 2s] मजबूत कुर्सी या काउंटर पकड़कर खड़े हों। [pause 2s] पैर कंधों से थोड़ा चौड़े रखें। [pause 2s] हल्का घुटने मोड़कर बैठने की मुद्रा बनाएं। [pause 2s] सांस छोड़ते हुए धीरे सीधे खड़े हों। [pause 2s] सांस लेने का तरीका: हल्का झुकते सांस लें; उठते सांस छोड़ें। [pause 2s] सावधानी: घुटने बहुत अधिक न मोड़ें; दर्द हो तो रुक जाएं।"
+      }
+    },
+    {
+      "id": "single_leg_stand_support",
+      "exercise_id": "single_leg_stand_support",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/single_leg_stand_support.mp3",
+        "text": "Let us do Supported Single-Leg Balance gently together. Duration: 15 seconds per leg, 2 sets. [pause 2s] Stand next to a firm wall or kitchen counter with both hands ready. [pause 2s] Shift weight onto left foot. [pause 2s] Lift right foot 1 to 2 inches off the floor. [pause 2s] Hold calmly breathing naturally, then switch sides. [pause 2s] Breathing reminder: Breathe evenly while gazing at a steady point. [pause 2s] Safety tip: Always keep a hand on support if unsteady."
+      },
+      "hi": {
+        "file": "/audio/hi/single_leg_stand_support.mp3",
+        "text": "आइए आराम से साथ में सहारे से एक पैर पर संतुलन करें। समय: प्रत्येक पैर 15 सेकंड, 2 सेट। [pause 2s] मजबूत दीवार या काउंटर के सहारे खड़े हों। [pause 2s] शरीर का भार बाएं पैर पर लाएं। [pause 2s] दायां पैर 1–2 इंच ऊपर उठाएं। [pause 2s] सामान्य सांस के साथ रुकें और फिर पैर बदलें। [pause 2s] सांस लेने का तरीका: सामने देखते हुए सामान्य सांस लें। [pause 2s] सावधानी: असंतुलन लगने पर सहारा न छोड़ें।"
+      }
+    },
+    {
+      "id": "gentle_stair_tap",
+      "exercise_id": "gentle_stair_tap",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/gentle_stair_tap.mp3",
+        "text": "Let us do Low Step Toe Taps (Supported) gently together. Duration: 2 minutes steady pace. [pause 2s] Stand beside a stair railing facing the bottom step. [pause 2s] Tap right toes gently onto the bottom step, then step down. [pause 2s] Alternate with left toes at a talkable pace. [pause 2s] Breathe smoothly throughout. [pause 2s] Breathing reminder: Steady nasal breathing matching slow taps. [pause 2s] Safety tip: Hold railing always; skip if dizzy or knee hurts."
+      },
+      "hi": {
+        "file": "/audio/hi/gentle_stair_tap.mp3",
+        "text": "आइए आराम से साथ में सहारे से धीमा स्टेप टैप करें। समय: 2 मिनट नियमित गति। [pause 2s] सीढ़ी की रेलिंग पकड़कर सबसे निचली सीढ़ी के पास खड़े हों। [pause 2s] दाएं पंजे से सीढ़ी को हल्का छुएं और नीचे रखें। [pause 2s] अब बाएं पैर से आरामदायक लय में दोहराएं। [pause 2s] नियमित सांस लेते रहें। [pause 2s] सांस लेने का तरीका: धीमी गति के साथ नियमित सांस लें। [pause 2s] सावधानी: हमेशा रेलिंग पकड़ें; दर्द या चक्कर पर न करें।"
+      }
+    },
+    {
+      "id": "light_band_row",
+      "exercise_id": "light_band_row",
+      "phase": "main",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/light_band_row.mp3",
+        "text": "Let us do Seated Light Band / Towel Row gently together. Duration: 10 pulls, 2 sets. [pause 2s] Sit upright holding a towel or light band with arms forward. [pause 2s] Exhale and pull elbows gently back toward ribs. [pause 2s] Squeeze shoulder blades lightly for 2 seconds. [pause 2s] Inhale and extend arms forward slowly. [pause 2s] Breathing reminder: Exhale pulling elbows back; inhale extending. [pause 2s] Safety tip: Use light resistance and avoid breath-holding."
+      },
+      "hi": {
+        "file": "/audio/hi/light_band_row.mp3",
+        "text": "आइए आराम से साथ में बैठकर तौलिए से हल्की रोइंग करें। समय: 10 बार, 2 सेट। [pause 2s] सीधे बैठकर सामने तौलिया या हल्का बैंड पकड़ें। [pause 2s] सांस छोड़ते हुए कोहनियां पीछे की ओर खींचें। [pause 2s] कंधे हल्का पीछे मिलाते हुए 2 सेकंड रुकें। [pause 2s] सांस लेते हुए हाथ धीरे आगे लाएं। [pause 2s] सांस लेने का तरीका: कोहनी पीछे खींचते सांस छोड़ें; आगे लाते सांस लें। [pause 2s] सावधानी: हल्का खिंचाव रखें और सांस न रोकें।"
+      }
+    },
+    {
+      "id": "road_cycling_active",
+      "exercise_id": "road_cycling_active",
+      "phase": "main",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/road_cycling_active.mp3",
+        "text": "Let us do Outdoor / Tempo Cycling gently together. Duration: 30 minutes steady tempo. [pause 2s] Check helmet, brakes, and saddle height. [pause 2s] Warm up 5 minutes at easy 70 RPM cadence. [pause 2s] Ride 20 minutes steady 80-90 RPM aerobic effort. [pause 2s] Cool down 5 minutes easy spinning and stretch calves. [pause 2s] Breathing reminder: Rhythmic aerobic breathing; speak short phrases. [pause 2s] Safety tip: Wear a helmet, obey traffic, and hydrate every 15 minutes."
+      },
+      "hi": {
+        "file": "/audio/hi/road_cycling_active.mp3",
+        "text": "आइए आराम से साथ में आउटडोर / टेम्पो साइकिलिंग करें। समय: 30 मिनट निरंतर गति। [pause 2s] हेलमेट, ब्रेक व सीट की ऊंचाई जांचें। [pause 2s] 5 मिनट 70 RPM पर हल्का वार्म-अप करें। [pause 2s] 20 मिनट 80-90 RPM पर निरंतर चलाएं। [pause 2s] 5 मिनट धीमा कूल-डाउन व स्ट्रेच करें। [pause 2s] सांस लेने का तरीका: नियमित गहरी सांस लेते रहें। [pause 2s] सावधानी: हेलमेट पहनें व हर 15 मिनट पर पानी पिएं।"
+      }
+    },
+    {
+      "id": "bodyweight_squats_active",
+      "exercise_id": "bodyweight_squats_active",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/bodyweight_squats_active.mp3",
+        "text": "Let us do Full Bodyweight Squats gently together. Duration: 12 reps, 3 sets. [pause 2s] Stand feet shoulder-width apart with chest proud. [pause 2s] Inhale, push hips back and bend knees to comfortable depth. [pause 2s] Keep knees aligned over toes. [pause 2s] Exhale and drive up cleanly through mid-foot. [pause 2s] Breathing reminder: Inhale descending; exhale standing cleanly. [pause 2s] Safety tip: Skip if you have active knee pain, osteoporosis, or uncontrolled BP."
+      },
+      "hi": {
+        "file": "/audio/hi/bodyweight_squats_active.mp3",
+        "text": "आइए आराम से साथ में पूर्ण बॉडीवेट स्क्वाट्स करें। समय: 12 बार, 3 सेट। [pause 2s] कंधे की चौड़ाई पर पैर रखकर सीधे खड़े हों। [pause 2s] सांस लेते हुए कूल्हे पीछे ले जाकर नीचे झुकें। [pause 2s] घुटने पंजों की सीध में रखें। [pause 2s] सांस छोड़ते हुए पैरों के बल सीधे उठें। [pause 2s] सांस लेने का तरीका: नीचे जाते सांस लें; ऊपर उठते सांस छोड़ें। [pause 2s] सावधानी: घुटना दर्द, ऑस्टियोपोरोसिस या उच्च बीपी में न करें।"
+      }
+    },
+    {
+      "id": "tempo_walk_jog",
+      "exercise_id": "tempo_walk_jog",
+      "phase": "main",
+      "posture": "standing",
+      "en": {
+        "file": "/audio/en/tempo_walk_jog.mp3",
+        "text": "Let us do Brisk Walk-Jog Intervals gently together. Duration: 25 minutes (3m walk / 1m jog). [pause 2s] Warm up with 5 minutes of easy walking. [pause 2s] Alternate 3 minutes brisk walk with 1 minute light jog. [pause 2s] Keep posture tall and shoulders loose. [pause 2s] Cool down with 5 minutes slow walk and calf stretch. [pause 2s] Breathing reminder: Easy talkable breathing on walks; rhythmic on jogs. [pause 2s] Safety tip: Stop immediately if dizzy, breathless, or feeling chest pain."
+      },
+      "hi": {
+        "file": "/audio/hi/tempo_walk_jog.mp3",
+        "text": "आइए आराम से साथ में तेज़ वॉक व हल्का जॉग अंतराल करें। समय: 25 मिनट (3 मि. वॉक / 1 मि. जॉग)। [pause 2s] 5 मिनट धीमी सैर से वार्म-अप करें। [pause 2s] 3 मिनट तेज़ वॉक और 1 मिनट हल्का जॉग करें। [pause 2s] शरीर सीधा और कंधे ढीले रखें। [pause 2s] अंत में 5 मिनट धीरे टहलकर कूल-डाउन करें। [pause 2s] सांस लेने का तरीका: वॉक में सामान्य और जॉग में लयबद्ध सांस। [pause 2s] सावधानी: चक्कर, सांस फूलने या सीने में दर्द पर तुरंत रुकें।"
+      }
+    },
+    {
+      "id": "seated_hamstring_stretch",
+      "exercise_id": "seated_hamstring_stretch",
+      "phase": "cooldown",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/seated_hamstring_stretch.mp3",
+        "text": "Let us do Gentle Seated Calf & Leg Stretch gently together. Duration: 20 seconds per leg. [pause 2s] Sit upright toward the front half of a sturdy chair. [pause 2s] Extend one heel forward on the floor with toes up. [pause 2s] Keep back tall and breathe softly without bouncing. [pause 2s] Hold 20 seconds, then switch legs. [pause 2s] Breathing reminder: Slow exhale while easing gently into the stretch. [pause 2s] Safety tip: Do not round your lower back; avoid painful stretching."
+      },
+      "hi": {
+        "file": "/audio/hi/seated_hamstring_stretch.mp3",
+        "text": "आइए आराम से साथ में बैठकर पिंडली व पैर स्ट्रेच करें। समय: प्रत्येक पैर 20 सेकंड। [pause 2s] मजबूत कुर्सी पर आगे की ओर सीधे बैठें। [pause 2s] एक पैर सीधा कर एड़ी ज़मीन पर और पंजा ऊपर रखें। [pause 2s] पीठ सीधी रखकर आराम से सांस लें। [pause 2s] 20 सेकंड रुकें और दूसरा पैर बदलें। [pause 2s] सांस लेने का तरीका: धीरे सांस छोड़ते हुए हल्का स्ट्रेच महसूस करें। [pause 2s] सावधानी: पीठ को अधिक न मोड़ें और दर्द होने पर रुकें।"
+      }
+    },
+    {
+      "id": "box_breathing_cooldown",
+      "exercise_id": "box_breathing_cooldown",
+      "phase": "cooldown",
+      "posture": "seated",
+      "en": {
+        "file": "/audio/en/box_breathing_cooldown.mp3",
+        "text": "Let us do Calming 4-4-4 Breathing Cool-Down gently together. Duration: 3 minutes calm rhythm. [pause 2s] Sit comfortably with shoulders dropped and hands on lap. [pause 2s] Inhale slowly through the nose for 4 counts. [pause 2s] Pause softly for 1 count (no straining). [pause 2s] Exhale calmly for 4 counts; continue for 3 minutes. [pause 2s] Breathing reminder: Inhale 4, soft rest 1, exhale 4. [pause 2s] Safety tip: Skip any pause if you feel breathless or have high BP."
+      },
+      "hi": {
+        "file": "/audio/hi/box_breathing_cooldown.mp3",
+        "text": "आइए आराम से साथ में शांत 4-4-4 श्वास कूल-डाउन करें। समय: 3 मिनट शांत लय। [pause 2s] कंधे ढीले रखकर आराम से बैठें। [pause 2s] नाक से 4 गिनती तक धीरे सांस अंदर लें। [pause 2s] बिना ज़ोर लगाए 1 सेकंड रुकें। [pause 2s] 4 गिनती तक सांस बाहर छोड़ें; 3 मिनट करें। [pause 2s] सांस लेने का तरीका: 4 गिनती सांस लें, 1 सेकंड सहज, 4 गिनती छोड़ें। [pause 2s] सावधानी: सांस फूलने या उच्च बीपी में सांस बिल्कुल न रोकें।"
+      }
+    }
+  ]
+}

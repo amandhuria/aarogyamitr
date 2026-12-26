@@ -801,6 +801,26 @@ def _create_escalation_ladder(conn, alert_id, member_id, severity):
         """, (alert_id, member_id, step_num, channel, label, tz, 1 if (quiet and step_num >= 2) else 0, due, _utc_now_str()))
 
 
+def _canonical_alert_bucket(code, metric=None, op=None):
+    cl = f"{code or ''} {metric or ''}".lower()
+    if "bp_urgent" in cl or "bp_systolic" in cl or "bp_diastolic" in cl:
+        return "bp_urgent"
+    if "sugar_low" in cl or ("blood_sugar" in cl and op in ("<", "<=")):
+        return "sugar_low_urgent"
+    if "sugar_high" in cl or ("blood_sugar" in cl and op in (">", ">=")):
+        return "sugar_high_urgent"
+    if "spo2" in cl:
+        return "spo2_low_urgent"
+    if "blood_sugar" in cl:
+        return "sugar_urgent"
+    return str(code or metric or "alert").strip().lower()
+
+
+def _is_vitals_metric_or_code(val):
+    cl = str(val or "").lower()
+    return any(k in cl for k in ("bp_", "bp_systolic", "bp_diastolic", "sugar_", "blood_sugar", "spo2", "resting_hr", "hrv", "mmhg", "mg/dl"))
+
+
 def evaluate_member_alerts(conn, member_id, actor_user=None, write_audit_fn=None):
     cur = conn.cursor()
     rules = cur.execute("""
@@ -812,7 +832,8 @@ def evaluate_member_alerts(conn, member_id, actor_user=None, write_audit_fn=None
     vrow = cur.execute("""
         SELECT bp_systolic, bp_diastolic, blood_sugar_fasting, blood_sugar_pp, spo2, resting_hr
         FROM member_vitals_logs WHERE member_id = ? ORDER BY id DESC LIMIT 1
-    """, (member_id,)).fetchone()
+    """, (member_id,)).fetchall()
+    vrow = vrow[0] if vrow else None
     latest = {
         "bp_systolic": vrow[0] if vrow else None,
         "bp_diastolic": vrow[1] if vrow else None,
@@ -825,14 +846,19 @@ def evaluate_member_alerts(conn, member_id, actor_user=None, write_audit_fn=None
     missed_hp = sum(1 for d in med_payload["today_doses"] if d["status"] == "missed" and d["priority"] == "high")
     latest["missed_high_priority_dose"] = missed_hp
 
+    open_buckets = {
+        _canonical_alert_bucket(r[0])
+        for r in cur.execute("SELECT code FROM care_alerts WHERE member_id = ? AND status = 'open'", (member_id,)).fetchall()
+    }
     opened = []
     for rid, metric, op, threshold, severity, grace in rules:
         val = latest.get(metric)
         if not _compare_rule(val, op, float(threshold)):
             continue
         code = f"rule_{rid}_{metric}"
+        bucket = _canonical_alert_bucket(code, metric=metric, op=op)
         dup = cur.execute("SELECT id FROM care_alerts WHERE member_id = ? AND code = ? AND status = 'open' LIMIT 1", (member_id, code)).fetchone()
-        if dup:
+        if dup or bucket in open_buckets:
             continue
         msg_en = f"Alert triggered ({metric} {val}). Please check in and consult a doctor if needed. Call 112 in India for emergencies."
         msg_hi = f"अलर्ट ({metric} {val})। कृपया जांचें और आवश्यकता होने पर डॉक्टर या 112 पर संपर्क करें।"
@@ -841,6 +867,7 @@ def evaluate_member_alerts(conn, member_id, actor_user=None, write_audit_fn=None
             VALUES (?, ?, ?, ?, ?, ?, 'open', ?)
         """, (member_id, severity, code, msg_en, msg_hi, f"{metric}={val}", _utc_now_str()))
         aid = cur.lastrowid
+        open_buckets.add(bucket)
         _create_escalation_ladder(conn, aid, member_id, severity)
         if write_audit_fn:
             write_audit_fn(conn, actor_user, "alert_opened", "care_alert", aid, metadata={"severity": severity, "rule_id": rid})
@@ -867,8 +894,9 @@ def generate_weekly_digest(conn, family_id, member_id, compute_member_state_fn):
         f"Average sleep: {avg_sleep}h. Open alerts: {open_alerts}. "
         f"Suggested action: review any missed doses and confirm next doctor visit. ({DISCLAIMER_EN})"
     )
+    zone_hi_map = {"red": "लाल (तुरंत ध्यान दें)", "amber": "पीला (सावधानी)", "green": "हरा (अच्छा)"}
     rendered_hi = (
-        f"{pname} जी का साप्ताहिक सारांश ({start_d} से {end_d}) — स्थिति: {zone}. "
+        f"{pname} जी का साप्ताहिक सारांश ({start_d} से {end_d}) — स्थिति: {zone_hi_map.get(zone, zone)}। "
         f"आज की दवाइयाँ: {meds['taken_count']}/{meds['total_doses']} ली गईं। "
         f"औसत नींद: {avg_sleep} घंटे। खुले अलर्ट: {open_alerts}। "
         f"सुझाव: छूटी खुराक की समीक्षा करें और डॉक्टर परामर्श तय करें। ({DISCLAIMER_HI})"
@@ -1129,16 +1157,37 @@ def handle_get(handler, conn, user, path, qs, ctx):
         ok, err, code = verify_member(conn, user, mid, require_caregiver=False)
         if not ok:
             handler._send_json({"error": err}, code); return True
+        if crole != "parent":
+            prefs = get_sharing(conn.cursor(), mid)
+            if not prefs.get("share_medicines", True):
+                handler._send_json({
+                    "hidden": True, "date": _today_str(),
+                    "medications": [], "today_doses": [],
+                    "taken_count": 0, "total_doses": 0, "missed_count": 0,
+                    "refill_alerts": [], "change_logs": [],
+                    "safety_note_en": "Parent has turned off medication sharing.",
+                    "safety_note_hi": "माता-पिता ने दवाई साझाकरण बंद रखा है।",
+                })
+                return True
         handler._send_json(get_member_medications_payload(conn, mid))
         return True
 
     if path == "/api/alert-rules":
         if not is_flag(conn, "alerts_v2"):
             handler._send_json({"error": "Feature disabled (alerts_v2)"}, 403); return True
-        rows = conn.execute("""
-            SELECT id, scope, member_id, metric, operator, threshold_value, severity, grace_minutes, reviewer_name, reviewer_signed_at, status, active
-            FROM alert_rules ORDER BY scope ASC, id ASC
-        """).fetchall()
+        if is_admin or crole == "clinical_reviewer":
+            rows = conn.execute("""
+                SELECT id, scope, member_id, metric, operator, threshold_value, severity, grace_minutes, reviewer_name, reviewer_signed_at, status, active
+                FROM alert_rules ORDER BY scope ASC, id ASC
+            """).fetchall()
+        else:
+            rows = conn.execute("""
+                SELECT id, scope, member_id, metric, operator, threshold_value, severity, grace_minutes, reviewer_name, reviewer_signed_at, status, active
+                FROM alert_rules
+                WHERE scope = 'global'
+                   OR member_id IN (SELECT id FROM family_members WHERE family_id = ?)
+                ORDER BY scope ASC, id ASC
+            """, (user["family_id"],)).fetchall()
         handler._send_json({"rules": [{
             "id": r[0], "scope": r[1], "member_id": r[2], "metric": r[3], "operator": r[4],
             "threshold_value": r[5], "severity": r[6], "grace_minutes": r[7],
@@ -1153,16 +1202,18 @@ def handle_get(handler, conn, user, path, qs, ctx):
         ok, err, code = verify_member(conn, user, mid, require_caregiver=False)
         if not ok:
             handler._send_json({"error": err}, code); return True
+        hide_vitals = (crole != "parent") and (not get_sharing(conn.cursor(), mid).get("share_vitals", True))
         rows = conn.execute("""
             SELECT e.id, e.alert_id, e.step_number, e.channel, e.recipient_label, e.recipient_tz,
-                   e.quiet_hours_deferred, e.status, e.due_at, e.acknowledged_by, e.acknowledged_at, a.severity, a.metric_value
+                   e.quiet_hours_deferred, e.status, e.due_at, e.acknowledged_by, e.acknowledged_at, a.severity, a.metric_value, a.code
             FROM alert_escalations e JOIN care_alerts a ON e.alert_id = a.id
             WHERE e.member_id = ? ORDER BY e.alert_id DESC, e.step_number ASC LIMIT 60
         """, (mid,)).fetchall()
         handler._send_json({"escalations": [{
             "id": r[0], "alert_id": r[1], "step_number": r[2], "channel": r[3], "recipient_label": r[4],
             "recipient_tz": r[5], "quiet_hours_deferred": bool(r[6]), "status": r[7], "due_at": r[8],
-            "acknowledged_by": r[9], "acknowledged_at": r[10], "severity": r[11], "metric_value": r[12],
+            "acknowledged_by": r[9], "acknowledged_at": r[10], "severity": r[11],
+            "metric_value": ("Hidden" if (hide_vitals and (_is_vitals_metric_or_code(r[13]) or _is_vitals_metric_or_code(r[12]))) else r[12]),
         } for r in rows]})
         return True
 
@@ -1531,13 +1582,30 @@ def handle_post(handler, conn, user, path, data, ctx):
             handler._send_json({"error": "Feature disabled (alerts_v2)"}, 403); return True
         if crole not in ("caregiver_primary", "clinical_reviewer", "platform_admin") and not is_admin:
             handler._send_json({"error": "Permission denied"}, 403); return True
+        rule_mid = None
+        if data.get("member_id") not in (None, ""):
+            rule_mid = _safe_int(data.get("member_id"))
+            if not rule_mid:
+                handler._send_json({"error": "Invalid member_id"}, 400); return True
+            ok, err, code = verify_member(conn, user, rule_mid, require_caregiver=True)
+            if not ok:
+                handler._send_json({"error": err}, code); return True
+        elif not is_admin and crole != "clinical_reviewer":
+            handler._send_json({"error": "Only platform admins or clinical reviewers can create global alert rules."}, 403); return True
+        try:
+            th_val = float(data.get("threshold_value", 180))
+            grace_val = int(data.get("grace_minutes", 0))
+        except (ValueError, TypeError):
+            handler._send_json({"error": "Invalid threshold_value or grace_minutes."}, 400); return True
+        if not (0 <= th_val <= 1000) or not (0 <= grace_val <= 1440):
+            handler._send_json({"error": "threshold_value (0–1000) or grace_minutes (0–1440) out of bounds."}, 400); return True
         cur.execute("""
             INSERT INTO alert_rules (scope, member_id, metric, operator, threshold_value, severity, grace_minutes, status, active)
             VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', 1)
-        """, ("member" if data.get("member_id") else "global", _safe_int(data.get("member_id")),
+        """, ("member" if rule_mid else "global", rule_mid,
               (data.get("metric") or "bp_systolic")[:40], data.get("operator") if data.get("operator") in (">=", ">", "<=", "<", "==") else ">=",
-              float(data.get("threshold_value", 180)), data.get("severity") if data.get("severity") in ("info", "watch", "urgent") else "watch",
-              int(data.get("grace_minutes", 0))))
+              th_val, data.get("severity") if data.get("severity") in ("info", "watch", "urgent") else "watch",
+              grace_val))
         write_audit(conn, user, "alert_rule_created", "alert_rule", cur.lastrowid)
         conn.commit()
         handler._send_json({"success": True, "id": cur.lastrowid})

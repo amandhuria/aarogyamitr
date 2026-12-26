@@ -239,7 +239,7 @@ textarea:focus-visible,
 
 /* Segmented Tabs (wrap cleanly, zero overlap at 360px!) */
 .seg-bar {
-  display: flex; flex-wrap: wrap; gap: 0.45rem;
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: 0.45rem;
   background: var(--surface-alt);
   border: 1px solid var(--border);
   border-radius: var(--r-row);
@@ -247,7 +247,7 @@ textarea:focus-visible,
 }
 .seg-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
-  flex: 1 1 auto; min-height: 48px;
+  flex: 1 1 auto; min-height: 48px; margin: 0;
   padding: 0.5rem 0.75rem;
   border: 1px solid transparent; border-radius: 10px;
   background: transparent; color: var(--ink-sec);
@@ -910,3 +910,47 @@ textarea:focus-visible,
   border: 1.5px solid var(--neem);
   border-radius: var(--r-row);
 }
+
+/* v4.0.0: Live production polish — wrapping, 200% xlarge, dark fallback, voiceover controls */
+.card, .list-row, .list-row > div, .row-between > div { min-width: 0; }
+.urgent-box, .watch-box, .list-row strong, .meta-txt, .body-txt { overflow-wrap: anywhere; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ink: #F1F5F9;
+    --ink-sec: #D6E0EB;
+    --ink-muted: #B0C0D1;
+    --paper: #0F1722;
+    --surface: #182332;
+    --surface-alt: #213044;
+    --border: #2E4158;
+    --border-strong: #4A6482;
+    --neem: #22A89C;
+    --neem-hover: #35BFB3;
+    --neem-on: #091518;
+    --neem-soft: #133135;
+    --neem-ink: #7FE3D9;
+  }
+}
+html[data-text-size="xlarge"], body[data-text-size="xlarge"] { font-size: 135%; }
+@media (min-width: 480px) {
+  html[data-text-size="xlarge"], body[data-text-size="xlarge"] { font-size: 150%; }
+}
+.audio-controls-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--r-row);
+}
+.audio-caption-box {
+  min-height: 2.6rem;
+  padding: 0.55rem 0.8rem;
+  background: var(--neem-soft);
+  color: var(--neem-ink);
+  border: 1px solid var(--border);
+  border-radius: var(--r-row);
+  font-size: 0.95rem;
+  line-height: 1.45;
+  text-align: left;
+}
+#cg-parents-grid .row-between { flex-wrap: wrap; gap: 0.5rem; }

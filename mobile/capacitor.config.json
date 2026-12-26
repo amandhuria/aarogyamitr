@@ -1,0 +1,27 @@
+{
+  "appId": "com.amanishe.aarogyamitr",
+  "appName": "AarogyaMitr",
+  "webDir": "../public",
+  "server": {
+    "url": "https://web-production-cba1251b.up.railway.app/app",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "limitsNavigationsToAppBoundDomains": true
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_icon_config_sample",
+      "iconColor": "#0F766E"
+    },
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

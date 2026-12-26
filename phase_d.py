@@ -501,20 +501,27 @@ def process_inbound_event(conn, event_id, payload, ctx, simulate_outage=False):
     # 7. Meal photo AI
     elif mtype == "image":
         prof = ctx["compute_member_state"](conn, mid)["profile"]
-        analysis = ctx["analyze_food"]({"dish_name": text or "Home Style Thali", "meal_type": "lunch", "image_base64": payload.get("media_ref") or ""}, prof)
-        tot = analysis.get("totals") or {}
-        cur.execute("""
-            INSERT INTO member_meal_logs (member_id, log_date, meal_type, dish_name_en, dish_name_hi, calories, protein, carbs, fat, fiber, calcium, sodium, potassium, food_quality_score, glycemic_impact, data_source)
-            VALUES (?, ?, 'lunch', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'photo_ai')
-        """, (mid, _today_str(), analysis.get("dish_name_en"), analysis.get("dish_name_hi"),
-              tot.get("calories", 0), tot.get("protein", 0), tot.get("carbs", 0), tot.get("fat", 0),
-              tot.get("fiber", 0), tot.get("calcium", 0), tot.get("sodium", 0), tot.get("potassium", 0),
-              int(analysis.get("food_quality_score", 84)), analysis.get("glycemic_impact", "low")))
-        ctx["record_event"](conn, "meal_logged", {"channel": "whatsapp"}, None, "")
-        verdict = analysis.get("dish_name_hi") if lang == "hi" else analysis.get("dish_name_en")
-        note = ((analysis.get("health_notes_hi") if lang == "hi" else analysis.get("health_notes_en")) or [""])[0]
-        reply_text = f"{verdict} दर्ज हो गया। {note} ({DISCLAIMER_HI})" if lang == "hi" else f"Logged {verdict}. {note} ({DISCLAIMER_EN})"
-        action = "meal_photo_logged"
+        analysis = ctx["analyze_food"]({"dish_name": text or "", "meal_type": "lunch", "image_base64": payload.get("media_ref") or ""}, prof)
+        if analysis.get("retry_required"):
+            reply_text = (analysis.get("message_hi") if lang == "hi" else analysis.get("message_en")) or (
+                f"इस फ़ोटो में भोजन स्पष्ट नहीं दिखा। कृपया अच्छी रोशनी में दोबारा फ़ोटो भेजें या भोजन का नाम लिखें। ({DISCLAIMER_HI})" if lang == "hi"
+                else f"Could not clearly identify a meal in this photo. Please resend in good light or type the dish name. ({DISCLAIMER_EN})"
+            )
+            action = "meal_photo_retry"
+        else:
+            tot = analysis.get("totals") or {}
+            cur.execute("""
+                INSERT INTO member_meal_logs (member_id, log_date, meal_type, dish_name_en, dish_name_hi, calories, protein, carbs, fat, fiber, calcium, sodium, potassium, food_quality_score, glycemic_impact, data_source)
+                VALUES (?, ?, 'lunch', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'photo_ai')
+            """, (mid, _today_str(), analysis.get("dish_name_en"), analysis.get("dish_name_hi"),
+                  tot.get("calories", 0), tot.get("protein", 0), tot.get("carbs", 0), tot.get("fat", 0),
+                  tot.get("fiber", 0), tot.get("calcium", 0), tot.get("sodium", 0), tot.get("potassium", 0),
+                  int(analysis.get("food_quality_score", 84)), analysis.get("glycemic_impact", "low")))
+            ctx["record_event"](conn, "meal_logged", {"channel": "whatsapp"}, None, "")
+            verdict = analysis.get("dish_name_hi") if lang == "hi" else analysis.get("dish_name_en")
+            note = ((analysis.get("health_notes_hi") if lang == "hi" else analysis.get("health_notes_en")) or [""])[0]
+            reply_text = f"{verdict} दर्ज हो गया। {note} ({DISCLAIMER_HI})" if lang == "hi" else f"Logged {verdict}. {note} ({DISCLAIMER_EN})"
+            action = "meal_photo_logged"
 
     # 8. Voice note classification
     elif mtype == "audio":
