@@ -1613,13 +1613,13 @@ async function generateExerciseWithAi(sourceInput) {
     document.getElementById("cx-steps").value = ((isHi ? ex.steps_hi : ex.steps_en) || []).join("\n");
     document.getElementById("cx-prec").value = isHi ? (ex.precautions_hi || ex.precautions_en || "") : (ex.precautions_en || "");
     if (suitBox) {
-      const srcBadge = res.source === "gemini" ? t("care.ai_source_gemini") : t("care.ai_source_engine");
+      const srcBadge = res.cached || res.source === "library_cache" ? t("care.ai_source_cache") : (res.source === "gemini" ? t("care.ai_source_gemini") : t("care.ai_source_engine"));
       const tierTxt = res.fitness_tier ? ` · ${tierBadgeLabel(res.fitness_tier)}` : "";
       const note = isHi ? (ex.suitability_note_hi || ex.suitability_note_en || "") : (ex.suitability_note_en || "");
       suitBox.style.display = "block";
       suitBox.title = res.model_used || res.ai_error || "";
       const previewImg = ex.image_file ? `<img class="cx-preview-img" src="${escapeHtml(ex.image_file)}" alt="${escapeHtml(isHi ? (ex.name_hi || ex.name_en) : ex.name_en)}">` : "";
-      suitBox.innerHTML = `<strong>${escapeHtml(srcBadge + tierTxt)}:</strong> ${escapeHtml(note || t("care.ex_generated_ready"))}${previewImg}${res.source !== "gemini" && res.ai_error ? `<div class="meta-txt" style="margin-top:0.2rem;">${escapeHtml(res.ai_error)}</div>` : ""}`;
+      suitBox.innerHTML = `<strong>${escapeHtml(srcBadge + tierTxt)}:</strong> ${escapeHtml(note || t("care.ex_generated_ready"))}${previewImg}${res.source !== "gemini" && !res.cached && res.ai_error ? `<div class="meta-txt" style="margin-top:0.2rem;">${escapeHtml(res.ai_error)}</div>` : ""}`;
     }
     if (sourceInput === "quick" && srcEl) srcEl.value = "";
     const formBox = document.getElementById("custom-ex-form-box");
@@ -1633,7 +1633,7 @@ async function generateExerciseWithAi(sourceInput) {
     if (fBtn) fBtn.disabled = false;
   }
 }
-function addCustomExerciseToDraft() {
+async function addCustomExerciseToDraft() {
   if (!fitnessDraft) return;
   const name = (document.getElementById("cx-name").value || "").trim();
   if (!name) { showToast(t("care.custom_ex_need_name")); return; }
@@ -1643,11 +1643,9 @@ function addCustomExerciseToDraft() {
   const bestTime = ((document.getElementById("cx-best-time") && document.getElementById("cx-best-time").value) || "").trim();
   const stepsRaw = (document.getElementById("cx-steps").value || "").split("\n").map((s) => s.trim()).filter(Boolean);
   const prec = (document.getElementById("cx-prec").value || "Stop immediately if you feel pain or dizziness.").trim();
-  const newId = `custom_${Math.random().toString(16).slice(2, 10)}`;
-  const imgMap = { recovery: "/exercises/chair_surya_namaskar.jpg", cardio: "/exercises/shatapawali_brisk_walk.jpg", strength: "/exercises/chair_knee_extension.jpg" };
   const pm = pendingAiExMeta;
-  fitnessDraft.custom_exercises.push({
-    id: newId,
+  let customObj = {
+    id: (pm && pm.id && String(pm.id).startsWith("saved_")) ? pm.id : `custom_${Math.random().toString(16).slice(2, 10)}`,
     name_en: (pm && pm.name_en) || name,
     name_hi: (pm && pm.name_hi) || name,
     category_en: (pm && pm.category_en) || "Custom Care Routine",
@@ -1661,11 +1659,32 @@ function addCustomExerciseToDraft() {
     steps_en: stepsRaw.length ? stepsRaw : ((pm && pm.steps_en) || ["Move gently with steady support and breathe naturally."]),
     steps_hi: stepsRaw.length ? ((pm && pm.steps_hi) || stepsRaw) : ((pm && pm.steps_hi) || ["स्थिर सहारे के साथ धीरे-धीरे करें और सामान्य सांस लें।"]),
     precautions_en: prec, precautions_hi: (pm && pm.precautions_hi) || prec,
-    image_file: (pm && pm.image_file) || imgMap[wtype] || "/exercises/chair_surya_namaskar.jpg",
+    image_file: (pm && pm.image_file) || "",
     is_custom: true,
-  });
+  };
+  // Persist into reusable server library so future plans reuse it with 0 AI quota!
+  try {
+    const savedRes = await apiFetch("/api/exercises/library", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(customObj),
+    });
+    if (savedRes && savedRes.exercise) {
+      customObj = savedRes.exercise;
+      if (templates && Array.isArray(templates.exercises) && !templates.exercises.some((e) => e.id === customObj.id)) {
+        templates.exercises.push(customObj);
+      }
+    }
+  } catch (_) {
+    if (!customObj.image_file) {
+      const imgMap = { recovery: "/exercises/chair_surya_namaskar.jpg", cardio: "/exercises/shatapawali_brisk_walk.jpg", strength: "/exercises/chair_knee_extension.jpg" };
+      customObj.image_file = imgMap[wtype] || "/exercises/chair_surya_namaskar.jpg";
+    }
+  }
+  fitnessDraft.custom_exercises.push(customObj);
+  const newId = customObj.id;
   pendingAiExMeta = null;
-  fitnessDraft.exercise_ids.push(newId);
+  if (!fitnessDraft.exercise_ids.includes(newId)) fitnessDraft.exercise_ids.push(newId);
   ["cx-name", "cx-dur", "cx-best-time", "cx-steps", "cx-prec"].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ""; });
   document.getElementById("cx-secs").value = "60";
   const suitBox = document.getElementById("cx-ai-suitability");
@@ -1730,8 +1749,9 @@ function renderFitnessPlanEditor() {
         const added = inSet.has(ex.id);
         return `
           <div class="ex-lib-item ${added ? 'in-routine' : ''}">
+            <img class="slot-thumb" src="${escapeHtml(ex.image_file || '/exercises/chair_surya_namaskar.jpg')}" alt="">
             <div style="min-width:0;flex:1;">
-              <strong style="display:block;font-size:0.95rem;">${escapeHtml(isHi ? ex.name_hi : ex.name_en)}</strong>
+              <strong style="display:block;font-size:0.95rem;">${escapeHtml(isHi ? ex.name_hi : ex.name_en)} ${ex.is_saved_library ? `<span class="badge badge-neem" style="font-size:0.72rem;padding:0.1rem 0.45rem;">${escapeHtml(t("care.ex_saved_badge"))}</span>` : ""}</strong>
               <span class="meta-txt">${escapeHtml(isHi ? ex.duration_hi : ex.duration_en)}</span>
             </div>
             <button type="button" class="btn ${added ? 'btn-soft' : 'btn-secondary'}" style="min-height:42px;padding:0.35rem 0.7rem;font-size:0.86rem;" onclick="toggleExInRoutine('${escapeHtml(ex.id)}')">${added ? `${window.iconSvg("check", 14)} ${escapeHtml(t("care.ex_in_routine"))}` : `${window.iconSvg("plus", 14)} ${escapeHtml(t("care.ex_add"))}`}</button>

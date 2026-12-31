@@ -589,5 +589,7 @@
   "audio.replay": "Replay guide",
   "pb.step_lbl": "Step {n}",
   "pb.acknowledged": "Acknowledged",
-  "pb.quiet_deferred": "(quiet hours deferred)"
+  "pb.quiet_deferred": "(quiet hours deferred)",
+  "care.ai_source_cache": "Saved library (0 AI quota)",
+  "care.ex_saved_badge": "Saved"
 }

@@ -589,5 +589,7 @@
   "audio.replay": "दोबारा सुनें",
   "pb.step_lbl": "चरण {n}",
   "pb.acknowledged": "स्वीकृत",
-  "pb.quiet_deferred": "(रात्रि शांत समय में रोका गया)"
+  "pb.quiet_deferred": "(रात्रि शांत समय में रोका गया)",
+  "care.ai_source_cache": "सहेजी गई सूची (AI कोटा बचत)",
+  "care.ex_saved_badge": "सहेजा गया"
 }

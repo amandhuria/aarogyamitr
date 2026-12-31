@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="640" height="480" role="img" aria-label="Exercise illustration">
+  <defs>
+    <radialGradient id="floorShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1B2A41" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#1B2A41" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bodyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C4CFD8"/>
+      <stop offset="55%" stop-color="#9BAABA"/>
+      <stop offset="100%" stop-color="#768799"/>
+    </linearGradient>
+    <linearGradient id="headGrad" x1="25%" y1="15%" x2="80%" y2="90%">
+      <stop offset="0%" stop-color="#CDD7DF"/>
+      <stop offset="100%" stop-color="#7F90A2"/>
+    </linearGradient>
+    <radialGradient id="muscleGlow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#E8A317" stop-opacity="0.92"/>
+      <stop offset="48%" stop-color="#0F766E" stop-opacity="0.90"/>
+      <stop offset="100%" stop-color="#0F766E" stop-opacity="0.08"/>
+    </radialGradient>
+    <radialGradient id="tealGlow" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#0F766E" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#0F766E" stop-opacity="0.05"/>
+    </radialGradient>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0F766E"/>
+    </marker>
+    
+  </defs>
+  <rect width="640" height="480" fill="#F6F8F7"/>
+  <ellipse cx="320" cy="408" rx="165" ry="20" fill="url(#floorShadow)"/>
+  
+    <rect x="318" y="346" width="132" height="52" rx="8" fill="#DDE4EA" stroke="#BAC6D1" stroke-width="2.5"/>
+    <line x1="210" y1="154" x2="210" y2="398" stroke="#BAC6D1" stroke-width="10" stroke-linecap="round"/>
+    <line x1="176" y1="168" x2="262" y2="168" stroke="#BAC6D1" stroke-width="8" stroke-linecap="round"/>
+    <g>
+      <line x1="274" y1="218" x2="280" y2="130" stroke="url(#bodyGrad)" stroke-width="42" stroke-linecap="round"/>
+      <line x1="272" y1="152" x2="222" y2="170" stroke="url(#bodyGrad)" stroke-width="18" stroke-linecap="round"/>
+      <line x1="276" y1="226" x2="272" y2="382" stroke="url(#bodyGrad)" stroke-width="24" stroke-linecap="round"/>
+      <line x1="282" y1="228" x2="344" y2="274" stroke="url(#bodyGrad)" stroke-width="24" stroke-linecap="round"/>
+      <line x1="344" y1="274" x2="358" y2="338" stroke="url(#bodyGrad)" stroke-width="20" stroke-linecap="round"/>
+      <circle cx="284" cy="96" r="23" fill="url(#headGrad)"/>
+      <ellipse cx="316" cy="252" rx="24" ry="15" fill="url(#muscleGlow)" transform="rotate(34 316 252)"/>
+      <ellipse cx="352" cy="312" rx="14" ry="20" fill="url(#muscleGlow)"/>
+      <ellipse cx="274" cy="326" rx="15" ry="26" fill="url(#tealGlow)"/>
+      <path d="M 312 368 Q 378 292 388 334" fill="none" stroke="#0F766E" stroke-width="4" stroke-linecap="round" marker-end="url(#arrowTeal)"/>
+    </g>
+</svg>

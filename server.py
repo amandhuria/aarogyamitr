@@ -29,6 +29,7 @@ import phase_c
 import phase_d
 import phase_e
 import phase_f
+import exercise_media
 import wearables
 
 PORT = int(os.environ.get("PORT", "8080"))
@@ -1478,7 +1479,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "बेहद आसान",
         "duration_en": "10 gentle opens + wrist turns",
         "duration_hi": "10 बार मुट्ठी खोलना व कलाई घुमाना",
-        "image_file": "/exercises/seated_arm_raises.jpg",
+        "image_file": "/exercises/wrist_finger_mobility.svg",
         "description_en": "Eases morning finger stiffness and supports comfortable grip.",
         "description_hi": "सुबह उंगलियों की जकड़न कम करता है और पकड़ को मजबूत बनाता है।",
         "steps_en": [
@@ -1513,7 +1514,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "हल्का गतिशील व्यायाम",
         "duration_en": "2 minutes comfortable pace",
         "duration_hi": "आरामदायक गति से 2 मिनट",
-        "image_file": "/exercises/chair_knee_extension.jpg",
+        "image_file": "/exercises/seated_marching.svg",
         "description_en": "Safe indoor walking alternative for hot, rainy, or polluted days.",
         "description_hi": "गर्मी, बारिश या प्रदूषण वाले दिनों में घर के अंदर सैर का सुरक्षित विकल्प।",
         "steps_en": [
@@ -1555,7 +1556,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Thoracic Spine & Posture", "target_muscles_hi": "पीठ व रीढ़",
         "strain_points": 4.0, "calories_burned": 18, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
         "duration_en": "8 slow breath cycles", "duration_hi": "8 धीमी सांस चक्र",
-        "image_file": "/exercises/chair_surya_namaskar.jpg", "description_en": "Mobilizes stiff upper back safely without getting on the floor.",
+        "image_file": "/exercises/seated_cat_cow.svg", "description_en": "Mobilizes stiff upper back safely without getting on the floor.",
         "description_hi": "जमीन पर लेटे बिना पीठ की अकड़न दूर करता है।",
         "steps_en": ["Sit tall with hands resting on knees.", "Inhale, gently lift chest and look slightly forward.", "Exhale, return to a tall comfortable neutral back.", "Repeat smoothly with calm breathing."],
         "steps_hi": ["घुटनों पर हाथ रखकर सीधे बैठें।", "सांस लें और सीना हल्का आगे उठाएं।", "सांस छोड़ते हुए सीधी सामान्य स्थिति में लौटें।", "शांत सांस के साथ दोहराएं।"],
@@ -1569,7 +1570,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Chest & Upper Back", "target_muscles_hi": "सीना व ऊपरी पीठ",
         "strain_points": 4.0, "calories_burned": 14, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
         "duration_en": "6 slow breaths", "duration_hi": "6 गहरी सांसें",
-        "image_file": "/exercises/chair_surya_namaskar.jpg", "description_en": "Encourages fuller breathing and upright posture.",
+        "image_file": "/exercises/seated_chest_opener.svg", "description_en": "Encourages fuller breathing and upright posture.",
         "description_hi": "खुली सांस और सही बैठने की मुद्रा में सहायक।",
         "steps_en": ["Sit tall with palms facing forward beside shoulders.", "Inhale and gently draw shoulder blades together.", "Hold 3 seconds keeping chin level.", "Exhale and soften arms forward."],
         "steps_hi": ["कंधों के पास हथेलियां सामने रखकर सीधे बैठें।", "सांस लेते हुए कंधे पीछे हल्का मिलाएं।", "3 सेकंड रुकें और ठोड़ी सीधी रखें।", "सांस छोड़ते हुए हाथ ढीले छोड़ें।"],
@@ -1583,7 +1584,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Knee Mobility & Hamstrings", "target_muscles_hi": "घुटने की लचक व जांघ",
         "strain_points": 5.0, "calories_burned": 18, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
         "duration_en": "10 slides each leg", "duration_hi": "प्रत्येक पैर 10 बार",
-        "image_file": "/exercises/chair_knee_extension.jpg", "description_en": "Zero-load lubrication movement for stiff arthritic knees.",
+        "image_file": "/exercises/seated_leg_slides.svg", "description_en": "Zero-load lubrication movement for stiff arthritic knees.",
         "description_hi": "कठोर घुटनों की हल्की गतिशीलता के लिए सुरक्षित।",
         "steps_en": ["Sit upright on a firm chair with feet on floor.", "Slide right heel slowly forward until knee relaxes open.", "Pause 2 seconds breathing steadily.", "Slide heel gently back under chair; switch legs."],
         "steps_hi": ["मजबूत कुर्सी पर सीधे बैठें।", "दाईं एड़ी धीरे आगे सरकाएं।", "सांस लेते हुए 2 सेकंड रुकें।", "धीरे वापस लाएं और दूसरा पैर बदलें।"],
@@ -1597,7 +1598,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Outer Hips & Glutes", "target_muscles_hi": "कूल्हे व जांघ",
         "strain_points": 7.0, "calories_burned": 24, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
         "duration_en": "10 reps, 2 sets", "duration_hi": "10 बार, 2 सेट",
-        "image_file": "/exercises/chair_knee_extension.jpg", "description_en": "Builds hip stability to support knees and balance.",
+        "image_file": "/exercises/seated_hip_abduction.svg", "description_en": "Builds hip stability to support knees and balance.",
         "description_hi": "संतुलन व घुटनों की सुरक्षा के लिए कूल्हे मजबूत करता है।",
         "steps_en": ["Sit tall with feet hip-width apart.", "Place palms gently on the outside of your knees.", "Press knees outward lightly against steady hands for 3 seconds.", "Release, breathe out, and repeat 10 times."],
         "steps_hi": ["सीधे बैठकर पैर बराबर दूरी पर रखें।", "हथेलियां घुटनों के बाहर रखें।", "3 सेकंड हल्का बाहर दबाव डालें।", "सांस छोड़ते हुए ढीला छोड़ें और 10 बार दोहराएं।"],
@@ -1611,7 +1612,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Upper Back & Shoulders", "target_muscles_hi": "पीठ व कंधे",
         "strain_points": 8.0, "calories_burned": 26, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
         "duration_en": "8 slow glides", "duration_hi": "8 धीमे अभ्यास",
-        "image_file": "/exercises/wall_pushups.jpg", "description_en": "Improves upright posture against a supportive wall.",
+        "image_file": "/exercises/wall_angel_glide.svg", "description_en": "Improves upright posture against a supportive wall.",
         "description_hi": "दीवार के सहारे शरीर की सीधी मुद्रा सुधारता है।",
         "steps_en": ["Stand with back resting lightly against a bare wall.", "Keep elbows bent gently at sides near wall.", "Inhale and slide arms slightly upward without arching back.", "Exhale and lower smoothly."],
         "steps_hi": ["पीठ दीवार से हल्के टिकाकर खड़े हों।", "कोहनियां मोड़कर बगल में रखें।", "सांस लेते हुए हाथ हल्का ऊपर ले जाएं।", "सांस छोड़ते हुए धीरे नीचे लाएं।"],
@@ -1625,7 +1626,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Hip Abductors & Balance", "target_muscles_hi": "कूल्हे व संतुलन",
         "strain_points": 9.0, "calories_burned": 30, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
         "duration_en": "8 lifts per leg", "duration_hi": "प्रत्येक पैर 8 बार",
-        "image_file": "/exercises/calf_raises_chair.jpg", "description_en": "Strengthens lateral hip stabilizers for steadier walking.",
+        "image_file": "/exercises/supported_side_leg_lift.svg", "description_en": "Strengthens lateral hip stabilizers for steadier walking.",
         "description_hi": "स्थिर चाल के लिए बगल की मांसपेशियां मजबूत करता है।",
         "steps_en": ["Stand tall behind a sturdy chair holding the backrest.", "Keep toes pointing forward.", "Lift right leg out to the side just a few inches.", "Lower with control; switch legs after 8 lifts."],
         "steps_hi": ["मजबूत कुर्सी की पीठ पकड़कर सीधे खड़े हों।", "पंजे सामने की ओर रखें।", "दायां पैर बगल में कुछ इंच उठाएं।", "धीरे नीचे रखें; फिर दूसरा पैर बदलें।"],
@@ -1639,7 +1640,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Thighs & Glutes", "target_muscles_hi": "जांघ व कूल्हे",
         "strain_points": 12.0, "calories_burned": 42, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
         "duration_en": "8 slow reps, 2 sets", "duration_hi": "8 बार, 2 सेट",
-        "image_file": "/exercises/chair_sit_to_stand.jpg", "description_en": "Builds functional lower-body strength using large muscle groups.",
+        "image_file": "/exercises/supported_mini_squat.svg", "description_en": "Builds functional lower-body strength using large muscle groups.",
         "description_hi": "पैरों की ताकत व शुगर नियंत्रण हेतु उपयोगी।",
         "steps_en": ["Stand holding a firm kitchen counter or heavy chair.", "Place feet slightly wider than hip-width.", "Bend knees slightly as if starting to sit back a few inches.", "Exhale and press through heels back to standing."],
         "steps_hi": ["मजबूत कुर्सी या काउंटर पकड़कर खड़े हों।", "पैर कंधों से थोड़ा चौड़े रखें।", "हल्का घुटने मोड़कर बैठने की मुद्रा बनाएं।", "सांस छोड़ते हुए धीरे सीधे खड़े हों।"],
@@ -1653,7 +1654,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Ankle & Core Balance", "target_muscles_hi": "टखना व संतुलन",
         "strain_points": 6.0, "calories_burned": 16, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
         "duration_en": "15 seconds per leg, 2 sets", "duration_hi": "प्रत्येक पैर 15 सेकंड, 2 सेट",
-        "image_file": "/exercises/calf_raises_chair.jpg", "description_en": "Improves single-leg stability safely next to a counter.",
+        "image_file": "/exercises/single_leg_stand_support.svg", "description_en": "Improves single-leg stability safely next to a counter.",
         "description_hi": "काउंटर के सहारे संतुलन अभ्यास।",
         "steps_en": ["Stand next to a firm wall or kitchen counter with both hands ready.", "Shift weight onto left foot.", "Lift right foot 1 to 2 inches off the floor.", "Hold calmly breathing naturally, then switch sides."],
         "steps_hi": ["मजबूत दीवार या काउंटर के सहारे खड़े हों।", "शरीर का भार बाएं पैर पर लाएं।", "दायां पैर 1–2 इंच ऊपर उठाएं।", "सामान्य सांस के साथ रुकें और फिर पैर बदलें।"],
@@ -1667,7 +1668,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Legs & Aerobic Capacity", "target_muscles_hi": "पैर व हृदय क्षमता",
         "strain_points": 11.0, "calories_burned": 38, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
         "duration_en": "2 minutes steady pace", "duration_hi": "2 मिनट नियमित गति",
-        "image_file": "/exercises/shatapawali_brisk_walk.jpg", "description_en": "Gentle step cadence without full stair climbing strain.",
+        "image_file": "/exercises/gentle_stair_tap.svg", "description_en": "Gentle step cadence without full stair climbing strain.",
         "description_hi": "पूरी सीढ़ी चढ़े बिना हल्का कार्डियो अभ्यास।",
         "steps_en": ["Stand beside a stair railing facing the bottom step.", "Tap right toes gently onto the bottom step, then step down.", "Alternate with left toes at a talkable pace.", "Breathe smoothly throughout."],
         "steps_hi": ["सीढ़ी की रेलिंग पकड़कर सबसे निचली सीढ़ी के पास खड़े हों।", "दाएं पंजे से सीढ़ी को हल्का छुएं और नीचे रखें।", "अब बाएं पैर से आरामदायक लय में दोहराएं।", "नियमित सांस लेते रहें।"],
@@ -1681,7 +1682,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Mid-Back & Arms", "target_muscles_hi": "पीठ व भुजाएं",
         "strain_points": 8.0, "calories_burned": 28, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
         "duration_en": "10 pulls, 2 sets", "duration_hi": "10 बार, 2 सेट",
-        "image_file": "/exercises/wall_pushups.jpg", "description_en": "Strengthens upper back using a folded towel or light band.",
+        "image_file": "/exercises/light_band_row.svg", "description_en": "Strengthens upper back using a folded towel or light band.",
         "description_hi": "हल्के तौलिए या बैंड से पीठ मजबूत करता है।",
         "steps_en": ["Sit upright holding a towel or light band with arms forward.", "Exhale and pull elbows gently back toward ribs.", "Squeeze shoulder blades lightly for 2 seconds.", "Inhale and extend arms forward slowly."],
         "steps_hi": ["सीधे बैठकर सामने तौलिया या हल्का बैंड पकड़ें।", "सांस छोड़ते हुए कोहनियां पीछे की ओर खींचें।", "कंधे हल्का पीछे मिलाते हुए 2 सेकंड रुकें।", "सांस लेते हुए हाथ धीरे आगे लाएं।"],
@@ -1695,7 +1696,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Legs & Cardiovascular Engine", "target_muscles_hi": "पैर व हृदय सहनशक्ति",
         "strain_points": 16.0, "calories_burned": 310, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
         "duration_en": "30 minutes steady tempo", "duration_hi": "30 मिनट निरंतर गति",
-        "image_file": "/exercises/shatapawali_brisk_walk.jpg", "description_en": "Authentic aerobic cycling session for healthy active adults.",
+        "image_file": "/exercises/road_cycling_active.svg", "description_en": "Authentic aerobic cycling session for healthy active adults.",
         "description_hi": "स्वस्थ सक्रिय वयस्कों के लिए नियमित साइकिलिंग सत्र।",
         "steps_en": ["Check helmet, brakes, and saddle height.", "Warm up 5 minutes at easy 70 RPM cadence.", "Ride 20 minutes steady 80-90 RPM aerobic effort.", "Cool down 5 minutes easy spinning and stretch calves."],
         "steps_hi": ["हेलमेट, ब्रेक व सीट की ऊंचाई जांचें।", "5 मिनट 70 RPM पर हल्का वार्म-अप करें।", "20 मिनट 80-90 RPM पर निरंतर चलाएं।", "5 मिनट धीमा कूल-डाउन व स्ट्रेच करें।"],
@@ -1709,7 +1710,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Quads, Glutes & Core", "target_muscles_hi": "जांघ, कूल्हे व कोर",
         "strain_points": 14.0, "calories_burned": 120, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
         "duration_en": "12 reps, 3 sets", "duration_hi": "12 बार, 3 सेट",
-        "image_file": "/exercises/chair_sit_to_stand.jpg", "description_en": "Compound strength exercise for active adults without knee flares.",
+        "image_file": "/exercises/bodyweight_squats_active.svg", "description_en": "Compound strength exercise for active adults without knee flares.",
         "description_hi": "स्वस्थ सक्रिय वयस्कों हेतु पैरों की शक्ति।",
         "steps_en": ["Stand feet shoulder-width apart with chest proud.", "Inhale, push hips back and bend knees to comfortable depth.", "Keep knees aligned over toes.", "Exhale and drive up cleanly through mid-foot."],
         "steps_hi": ["कंधे की चौड़ाई पर पैर रखकर सीधे खड़े हों।", "सांस लेते हुए कूल्हे पीछे ले जाकर नीचे झुकें।", "घुटने पंजों की सीध में रखें।", "सांस छोड़ते हुए पैरों के बल सीधे उठें।"],
@@ -1723,7 +1724,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Cardiovascular & Legs", "target_muscles_hi": "हृदय व पैर",
         "strain_points": 17.0, "calories_burned": 260, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
         "duration_en": "25 minutes (3m walk / 1m jog)", "duration_hi": "25 मिनट (3 मि. वॉक / 1 मि. जॉग)",
-        "image_file": "/exercises/shatapawali_brisk_walk.jpg", "description_en": "Progressive aerobic conditioning for active adults.",
+        "image_file": "/exercises/tempo_walk_jog.svg", "description_en": "Progressive aerobic conditioning for active adults.",
         "description_hi": "सक्रिय वयस्कों के लिए कार्डियो अंतराल अभ्यास।",
         "steps_en": ["Warm up with 5 minutes of easy walking.", "Alternate 3 minutes brisk walk with 1 minute light jog.", "Keep posture tall and shoulders loose.", "Cool down with 5 minutes slow walk and calf stretch."],
         "steps_hi": ["5 मिनट धीमी सैर से वार्म-अप करें।", "3 मिनट तेज़ वॉक और 1 मिनट हल्का जॉग करें।", "शरीर सीधा और कंधे ढीले रखें।", "अंत में 5 मिनट धीरे टहलकर कूल-डाउन करें।"],
@@ -1737,7 +1738,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Calves & Back of Thigh", "target_muscles_hi": "पिंडली व जांघ",
         "strain_points": 3.0, "calories_burned": 12, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
         "duration_en": "20 seconds per leg", "duration_hi": "प्रत्येक पैर 20 सेकंड",
-        "image_file": "/exercises/chair_knee_extension.jpg", "description_en": "Calms tight leg muscles after walking or standing exercises.",
+        "image_file": "/exercises/seated_hamstring_stretch.svg", "description_en": "Calms tight leg muscles after walking or standing exercises.",
         "description_hi": "सैर के बाद पैरों के खिंचाव को शांत करता है।",
         "steps_en": ["Sit upright toward the front half of a sturdy chair.", "Extend one heel forward on the floor with toes up.", "Keep back tall and breathe softly without bouncing.", "Hold 20 seconds, then switch legs."],
         "steps_hi": ["मजबूत कुर्सी पर आगे की ओर सीधे बैठें।", "एक पैर सीधा कर एड़ी ज़मीन पर और पंजा ऊपर रखें।", "पीठ सीधी रखकर आराम से सांस लें।", "20 सेकंड रुकें और दूसरा पैर बदलें।"],
@@ -1751,7 +1752,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Autonomic Calm & Heart Rate", "target_muscles_hi": "मानसिक शांति व हृदय गति",
         "strain_points": 2.0, "calories_burned": 8, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
         "duration_en": "3 minutes calm rhythm", "duration_hi": "3 मिनट शांत लय",
-        "image_file": "/exercises/deep_belly_breathing.jpg", "description_en": "Gentle heart-rate lowering breath without long breath holds.",
+        "image_file": "/exercises/box_breathing_cooldown.svg", "description_en": "Gentle heart-rate lowering breath without long breath holds.",
         "description_hi": "बिना सांस रोके हृदय गति शांत करने का अभ्यास।",
         "steps_en": ["Sit comfortably with shoulders dropped and hands on lap.", "Inhale slowly through the nose for 4 counts.", "Pause softly for 1 count (no straining).", "Exhale calmly for 4 counts; continue for 3 minutes."],
         "steps_hi": ["कंधे ढीले रखकर आराम से बैठें।", "नाक से 4 गिनती तक धीरे सांस अंदर लें।", "बिना ज़ोर लगाए 1 सेकंड रुकें।", "4 गिनती तक सांस बाहर छोड़ें; 3 मिनट करें।"],
@@ -2411,6 +2412,43 @@ def init_db():
     phase_e.init_phase_e_db(conn, hash_password)
     phase_f.init_phase_f_db(conn, hash_password)
     wearables.init_tables(conn)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS saved_exercises (
+            id TEXT PRIMARY KEY,
+            slug TEXT NOT NULL,
+            fitness_tier TEXT NOT NULL DEFAULT 'gentle',
+            family_id INTEGER,
+            created_by_user_id INTEGER,
+            name_en TEXT NOT NULL,
+            name_hi TEXT,
+            category_en TEXT,
+            category_hi TEXT,
+            workout_type TEXT DEFAULT 'recovery',
+            posture TEXT DEFAULT 'standing',
+            target_muscles_en TEXT,
+            target_muscles_hi TEXT,
+            duration_en TEXT,
+            duration_hi TEXT,
+            recommended_time_en TEXT,
+            recommended_time_hi TEXT,
+            timer_seconds INTEGER DEFAULT 60,
+            calories_burned INTEGER DEFAULT 25,
+            strain_points REAL DEFAULT 6.0,
+            steps_en_json TEXT DEFAULT '[]',
+            steps_hi_json TEXT DEFAULT '[]',
+            precautions_en TEXT,
+            precautions_hi TEXT,
+            suitability_note_en TEXT,
+            suitability_note_hi TEXT,
+            image_file TEXT,
+            source TEXT DEFAULT 'wellness_engine',
+            use_count INTEGER DEFAULT 1,
+            created_at TEXT,
+            updated_at TEXT,
+            UNIQUE(slug, fitness_tier)
+        )
+    """)
+    conn.commit()
     conn.close()
 
 
@@ -3471,8 +3509,198 @@ def _evaluate_urgent_vitals(cur, member_id, bp_sys, bp_dia, fbs, ppbs, spo2):
     return found
 
 
-_EXERCISE_IMG_API_RE = re.compile(r"^/api/exercise-image/([a-z0-9_-]{2,80}\.(?:jpg|jpeg|png|webp))$")
+_EXERCISE_IMG_API_RE = re.compile(r"^/api/exercise-image/([a-z0-9_-]{2,80}\.(?:jpg|jpeg|png|webp|svg))$")
 _GENERATED_EX_IMG_LOCK = threading.Lock()
+
+
+def _exercise_slug(name):
+    return exercise_media.slugify_exercise(name)
+
+
+def _row_to_saved_exercise(r):
+    try:
+        steps_en = json.loads(r[19]) if r[19] else []
+    except Exception:
+        steps_en = []
+    try:
+        steps_hi = json.loads(r[20]) if r[20] else []
+    except Exception:
+        steps_hi = []
+    return {
+        "id": r[0],
+        "slug": r[1],
+        "fitness_tier": r[2] or "gentle",
+        "family_id": r[3],
+        "name_en": r[5],
+        "name_hi": r[6] or r[5],
+        "category_en": r[7] or "Saved Library",
+        "category_hi": r[8] or "सहेजा गया व्यायाम",
+        "primary_ailments": [],
+        "workout_type": r[9] or "recovery",
+        "posture": r[10] or "standing",
+        "target_muscles_en": r[11] or "Full Body",
+        "target_muscles_hi": r[12] or "संपूर्ण शरीर",
+        "duration_en": r[13] or "10 mins",
+        "duration_hi": r[14] or r[13] or "10 मिनट",
+        "recommended_time_en": r[15] or "",
+        "recommended_time_hi": r[16] or r[15] or "",
+        "timer_seconds": int(r[17] or 60),
+        "calories_burned": int(r[18] or 25),
+        "strain_points": float(r[21] or 6.0),
+        "steps_en": steps_en,
+        "steps_hi": steps_hi or steps_en,
+        "precautions_en": r[22] or "Stop immediately if you feel pain or dizziness.",
+        "precautions_hi": r[23] or "दर्द या चक्कर महसूस होने पर तुरंत रुक जाएं।",
+        "suitability_note_en": r[24] or "",
+        "suitability_note_hi": r[25] or "",
+        "image_file": r[26] or "/exercises/chair_surya_namaskar.jpg",
+        "source": r[27] or "wellness_engine",
+        "use_count": int(r[28] or 1),
+        "is_custom": True,
+        "is_saved_library": True,
+        "contraindication_tags": [],
+        "breathing_cue_en": "Breathe steadily and never hold your breath.",
+        "breathing_cue_hi": "सामान्य सांस लेते रहें; सांस न रोकें।",
+    }
+
+
+_SAVED_EX_SELECT = """
+    SELECT id, slug, fitness_tier, family_id, created_by_user_id,
+           name_en, name_hi, category_en, category_hi, workout_type, posture,
+           target_muscles_en, target_muscles_hi, duration_en, duration_hi,
+           recommended_time_en, recommended_time_hi, timer_seconds, calories_burned,
+           steps_en_json, steps_hi_json, strain_points,
+           precautions_en, precautions_hi, suitability_note_en, suitability_note_hi,
+           image_file, source, use_count
+    FROM saved_exercises
+"""
+
+
+def _lookup_saved_exercise(conn, slug, fitness_tier):
+    cur = conn.cursor()
+    row = cur.execute(_SAVED_EX_SELECT + " WHERE slug = ? AND fitness_tier = ? LIMIT 1", (slug, fitness_tier)).fetchone()
+    if not row:
+        return None
+    cur.execute("UPDATE saved_exercises SET use_count = COALESCE(use_count, 0) + 1, updated_at = ? WHERE id = ?", (_utc_now_str(), row[0]))
+    ex = _row_to_saved_exercise(row)
+    ex["use_count"] = int(ex["use_count"]) + 1
+    return ex
+
+
+def _upsert_saved_exercise(conn, ex_obj, fitness_tier="gentle", family_id=None, user_id=None, source="wellness_engine", allow_external_ai_img=False):
+    if not isinstance(ex_obj, dict) or not (ex_obj.get("name_en") or ex_obj.get("name_hi")):
+        return None
+    name_en = str(ex_obj.get("name_en") or ex_obj.get("name_hi")).strip()[:90]
+    slug = _exercise_slug(name_en)
+    ft = str(fitness_tier or ex_obj.get("fitness_tier") or "gentle").strip().lower()
+    if ft not in ("gentle", "moderate", "athletic"):
+        ft = "gentle"
+    ex_id = str(ex_obj.get("id") or "").strip()
+    if not ex_id or not re.match(r"^[a-zA-Z0-9_-]{4,64}$", ex_id) or any(e["id"] == ex_id for e in EXERCISES_DATABASE):
+        ex_id = f"saved_{slug[:30]}_{ft[:3]}"
+    wtype = str(ex_obj.get("workout_type") or "recovery").strip().lower()
+    if wtype not in ("recovery", "strength", "cardio"):
+        wtype = "recovery"
+    posture = str(ex_obj.get("posture") or ("seated" if "seat" in name_en.lower() or "chair" in name_en.lower() else "standing")).strip().lower()
+    img = str(ex_obj.get("image_file") or "").strip()
+    if not img or not (img.startswith("/api/exercise-image/") or img.startswith("/exercises/")):
+        img = _generate_or_match_exercise_image(
+            name_en,
+            target_muscles=str(ex_obj.get("target_muscles_en") or ""),
+            workout_type=wtype,
+            posture=posture,
+            allow_external_ai=allow_external_ai_img,
+        )
+    now_s = _utc_now_str()
+    cur = conn.cursor()
+    existing = cur.execute("SELECT id, use_count FROM saved_exercises WHERE slug = ? AND fitness_tier = ? LIMIT 1", (slug, ft)).fetchone()
+    if existing:
+        ex_id = existing[0]
+        cur.execute("""
+            UPDATE saved_exercises
+            SET name_en = ?, name_hi = ?, category_en = ?, category_hi = ?,
+                workout_type = ?, posture = ?, target_muscles_en = ?, target_muscles_hi = ?,
+                duration_en = ?, duration_hi = ?, recommended_time_en = ?, recommended_time_hi = ?,
+                timer_seconds = ?, calories_burned = ?, strain_points = ?,
+                steps_en_json = ?, steps_hi_json = ?, precautions_en = ?, precautions_hi = ?,
+                suitability_note_en = ?, suitability_note_hi = ?, image_file = ?, source = ?,
+                use_count = COALESCE(use_count, 0) + 1, updated_at = ?
+            WHERE id = ?
+        """, (
+            name_en, str(ex_obj.get("name_hi") or name_en)[:90],
+            str(ex_obj.get("category_en") or "Saved Library")[:60],
+            str(ex_obj.get("category_hi") or "सहेजा गया व्यायाम")[:60],
+            wtype, posture,
+            str(ex_obj.get("target_muscles_en") or "Full Body")[:60],
+            str(ex_obj.get("target_muscles_hi") or "संपूर्ण शरीर")[:60],
+            str(ex_obj.get("duration_en") or "10 mins")[:60],
+            str(ex_obj.get("duration_hi") or ex_obj.get("duration_en") or "10 मिनट")[:60],
+            str(ex_obj.get("recommended_time_en") or "")[:120],
+            str(ex_obj.get("recommended_time_hi") or "")[:120],
+            int(ex_obj.get("timer_seconds") or 60),
+            int(ex_obj.get("calories_burned") or 25),
+            float(ex_obj.get("strain_points") or 6.0),
+            json.dumps(ex_obj.get("steps_en") or []),
+            json.dumps(ex_obj.get("steps_hi") or ex_obj.get("steps_en") or []),
+            str(ex_obj.get("precautions_en") or "Stop immediately if you feel pain or dizziness.")[:200],
+            str(ex_obj.get("precautions_hi") or "दर्द या चक्कर आने पर तुरंत रुकें।")[:200],
+            str(ex_obj.get("suitability_note_en") or "")[:200],
+            str(ex_obj.get("suitability_note_hi") or "")[:200],
+            img, source, now_s, ex_id,
+        ))
+    else:
+        cur.execute("""
+            INSERT INTO saved_exercises (
+                id, slug, fitness_tier, family_id, created_by_user_id,
+                name_en, name_hi, category_en, category_hi, workout_type, posture,
+                target_muscles_en, target_muscles_hi, duration_en, duration_hi,
+                recommended_time_en, recommended_time_hi, timer_seconds, calories_burned, strain_points,
+                steps_en_json, steps_hi_json, precautions_en, precautions_hi,
+                suitability_note_en, suitability_note_hi, image_file, source, use_count, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+        """, (
+            ex_id, slug, ft, family_id, user_id,
+            name_en, str(ex_obj.get("name_hi") or name_en)[:90],
+            str(ex_obj.get("category_en") or "Saved Library")[:60],
+            str(ex_obj.get("category_hi") or "सहेजा गया व्यायाम")[:60],
+            wtype, posture,
+            str(ex_obj.get("target_muscles_en") or "Full Body")[:60],
+            str(ex_obj.get("target_muscles_hi") or "संपूर्ण शरीर")[:60],
+            str(ex_obj.get("duration_en") or "10 mins")[:60],
+            str(ex_obj.get("duration_hi") or ex_obj.get("duration_en") or "10 मिनट")[:60],
+            str(ex_obj.get("recommended_time_en") or "")[:120],
+            str(ex_obj.get("recommended_time_hi") or "")[:120],
+            int(ex_obj.get("timer_seconds") or 60),
+            int(ex_obj.get("calories_burned") or 25),
+            float(ex_obj.get("strain_points") or 6.0),
+            json.dumps(ex_obj.get("steps_en") or []),
+            json.dumps(ex_obj.get("steps_hi") or ex_obj.get("steps_en") or []),
+            str(ex_obj.get("precautions_en") or "Stop immediately if you feel pain or dizziness.")[:200],
+            str(ex_obj.get("precautions_hi") or "दर्द या चक्कर आने पर तुरंत रुकें।")[:200],
+            str(ex_obj.get("suitability_note_en") or "")[:200],
+            str(ex_obj.get("suitability_note_hi") or "")[:200],
+            img, source, now_s, now_s,
+        ))
+    row = cur.execute(_SAVED_EX_SELECT + " WHERE id = ?", (ex_id,)).fetchone()
+    return _row_to_saved_exercise(row) if row else None
+
+
+def _get_all_library_exercises(conn, family_id=None):
+    out = list(EXERCISES_DATABASE)
+    seen = {e["id"] for e in out}
+    try:
+        cur = conn.cursor()
+        if family_id is not None:
+            rows = cur.execute(_SAVED_EX_SELECT + " WHERE family_id IS NULL OR family_id = ? ORDER BY use_count DESC, updated_at DESC LIMIT 200", (family_id,)).fetchall()
+        else:
+            rows = cur.execute(_SAVED_EX_SELECT + " ORDER BY use_count DESC, updated_at DESC LIMIT 200").fetchall()
+        for r in rows:
+            if r[0] not in seen:
+                out.append(_row_to_saved_exercise(r))
+                seen.add(r[0])
+    except Exception:
+        pass
+    return out
 
 
 def _generated_exercises_dir():
@@ -3519,67 +3747,20 @@ def _match_best_exercise_image(name_en, workout_type="recovery", target_muscles=
     return "/exercises/chair_surya_namaskar.jpg"
 
 
-def _generate_or_match_exercise_image(exercise_name, target_muscles="", workout_type="recovery", posture="standing"):
-    """Generate & cache a Bevel-style AI anatomical image via Gemini image models, or match the closest Bevel asset."""
-    fallback = _match_best_exercise_image(exercise_name, workout_type, target_muscles)
-    clean_slug = re.sub(r"[^a-z0-9]+", "_", str(exercise_name or "").lower()).strip("_")[:56]
-    if len(clean_slug) < 2:
-        return fallback
-
+def _generate_or_match_exercise_image(exercise_name, target_muscles="", workout_type="recovery", posture="standing", allow_external_ai=True):
+    """Cache-first resolver: cached file -> optional Gemini/HF/OpenAI raster -> guaranteed zero-quota Bevel SVG."""
     try:
-        cache_dir = _generated_exercises_dir()
-        for ext in ("jpg", "png", "webp"):
-            p = os.path.join(cache_dir, f"{clean_slug}.{ext}")
-            if os.path.isfile(p) and os.path.getsize(p) > 1024:
-                return f"/api/exercise-image/{clean_slug}.{ext}"
+        return exercise_media.resolve_exercise_image(
+            _generated_exercises_dir(),
+            exercise_name,
+            target_muscles=target_muscles,
+            workout_type=workout_type,
+            posture=posture,
+            gemini_key=_get_gemini_key() if allow_external_ai else "",
+            allow_external_ai=allow_external_ai,
+        )
     except Exception:
-        return fallback
-
-    api_key = _get_gemini_key()
-    if not api_key:
-        return fallback
-
-    mus_hint = target_muscles or ("primary active muscles" if workout_type != "recovery" else "back, spine and shoulders")
-    prompt = (
-        f"Minimalist 3D anatomical fitness illustration in the style of the Bevel fitness app: "
-        f"a matte light-slate sculpted human figure performing {exercise_name} ({posture} posture). "
-        f"Active target muscles ({mus_hint}) glow smoothly in neem teal (#0F766E) with warm turmeric amber (#E8A317) peak highlights. "
-        f"One subtle crisp neem-teal directional motion arrow shows the movement path. "
-        f"Clean flat #F6F8F7 studio background, soft grounded shadow, balanced 4:3 framing, strictly zero text, zero numbers, zero letters, zero watermarks."
-    )
-    for model in ("gemini-2.5-flash-image", "gemini-2.0-flash-exp-image-generation"):
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-            body = json.dumps({
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"responseModalities": ["IMAGE"]},
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                url, data=body,
-                headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-            )
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
-            for p in parts:
-                if not isinstance(p, dict):
-                    continue
-                inline = p.get("inlineData") or p.get("inline_data")
-                if not isinstance(inline, dict) or not inline.get("data"):
-                    continue
-                mime = str(inline.get("mimeType") or inline.get("mime_type") or "image/jpeg").lower()
-                ext = "png" if "png" in mime else ("webp" if "webp" in mime else "jpg")
-                raw = base64.b64decode(inline["data"])
-                if len(raw) < 1024:
-                    continue
-                out_path = os.path.join(_generated_exercises_dir(), f"{clean_slug}.{ext}")
-                with _GENERATED_EX_IMG_LOCK:
-                    with open(out_path, "wb") as f:
-                        f.write(raw)
-                return f"/api/exercise-image/{clean_slug}.{ext}"
-        except Exception:
-            continue
-    return fallback
+        return _match_best_exercise_image(exercise_name, workout_type, target_muscles)
 
 
 def _sanitize_custom_exercises(raw_list):
@@ -3624,7 +3805,7 @@ def _sanitize_custom_exercises(raw_list):
         prec_hi = _apply_medical_safety_text(str(item.get("precautions_hi") or "दर्द या चक्कर महसूस होने पर तुरंत रुक जाएं।").strip()[:180], "hi")
         default_img = _match_best_exercise_image(name_en, wtype, str(item.get("target_muscles_en") or ""))
         img = str(item.get("image_file") or default_img).strip()
-        is_valid_static = img.startswith("/exercises/") and ".." not in img and bool(re.match(r"^/exercises/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$", img))
+        is_valid_static = img.startswith("/exercises/") and ".." not in img and bool(re.match(r"^/exercises/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp|svg)$", img))
         is_valid_gen = bool(_EXERCISE_IMG_API_RE.match(img))
         if not (is_valid_static or is_valid_gen):
             img = default_img
@@ -4716,7 +4897,7 @@ def compute_member_state(conn, member_id):
                 custom_exercises = []
         except Exception:
             custom_exercises = []
-        combined_ex_map = {e["id"]: e for e in EXERCISES_DATABASE}
+        combined_ex_map = {e["id"]: e for e in _get_all_library_exercises(conn, profile.get("family_id"))}
         for ce in custom_exercises:
             if isinstance(ce, dict) and ce.get("id"):
                 combined_ex_map[ce["id"]] = ce
@@ -5317,9 +5498,16 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         q_mid = qs.get("member_id", [None])[0]
 
         if path == "/health":
+            saved_cnt = 0
+            try:
+                _hc = sqlite3.connect(DB_PATH)
+                saved_cnt = int(_hc.execute("SELECT COUNT(*) FROM saved_exercises").fetchone()[0] or 0)
+                _hc.close()
+            except Exception:
+                pass
             self._send_json({
                 "status": "ok",
-                "version": "4.1.0-bevel-ai-visuals",
+                "version": "4.2.0-exercise-library-cache",
                 "background_regulator": REGULATOR_ACTIVE,
                 "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
                 "gemini_model": _get_gemini_model(),
@@ -5327,12 +5515,13 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "demo_enabled": os.environ.get("DISABLE_DEMO_MODE") != "1",
                 "wearables_api": True,
                 "exercises_count": len(EXERCISES_DATABASE),
+                "saved_exercises_count": saved_cnt,
             })
             return
 
         if path.startswith("/api/exercise-image/"):
             fname = path.split("/api/exercise-image/", 1)[1]
-            if not re.match(r"^[a-z0-9_-]{2,80}\.(?:jpg|jpeg|png|webp)$", fname):
+            if not re.match(r"^[a-z0-9_-]{2,80}\.(?:jpg|jpeg|png|webp|svg)$", fname):
                 self._send_json({"error": "Invalid image name"}, 400)
                 return
             img_path = os.path.join(_generated_exercises_dir(), fname)
@@ -5340,13 +5529,18 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 self._send_json({"error": "Image not found"}, 404)
                 return
             ext = fname.rsplit(".", 1)[1]
-            ctype = "image/png" if ext == "png" else ("image/webp" if ext == "webp" else "image/jpeg")
+            if ext == "svg":
+                ctype = "image/svg+xml; charset=utf-8"
+            else:
+                ctype = "image/png" if ext == "png" else ("image/webp" if ext == "webp" else "image/jpeg")
             with open(img_path, "rb") as f:
                 body = f.read()
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "public, max-age=604800")
+            if ext == "svg":
+                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
             self.end_headers()
             self.wfile.write(body)
             return
@@ -5476,7 +5670,10 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/plan-templates":
-            self._send_json({"meal_plans": MEAL_PLAN_TEMPLATES, "fitness_plans": FITNESS_PLAN_TEMPLATES, "exercises": EXERCISES_DATABASE, "food_presets": INDIAN_FOOD_PRESETS, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
+            _pt_conn = sqlite3.connect(DB_PATH)
+            _all_ex = _get_all_library_exercises(_pt_conn, None)
+            _pt_conn.close()
+            self._send_json({"meal_plans": MEAL_PLAN_TEMPLATES, "fitness_plans": FITNESS_PLAN_TEMPLATES, "exercises": _all_ex, "food_presets": INDIAN_FOOD_PRESETS, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
             return
 
         # -------- AUTHENTICATED GET ROUTES --------
@@ -5833,6 +6030,13 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(body)
                 return
 
+            if path == "/api/exercises/library":
+                ex_list = _get_all_library_exercises(conn, user.get("family_id"))
+                saved_only = [e for e in ex_list if e.get("is_saved_library")]
+                conn.close()
+                self._send_json({"exercises": ex_list, "saved_count": len(saved_only), "builtin_count": len(EXERCISES_DATABASE)})
+                return
+
             if path == "/api/privacy/export":
                 mid = self._resolve_member_id(conn, user, q_mid)
                 if not mid:
@@ -6030,6 +6234,32 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/api/exercises/library/"):
+            conn = sqlite3.connect(DB_PATH)
+            user = _get_session_user(conn, self.headers)
+            if not user:
+                conn.close()
+                self._send_json({"error": "Authentication required"}, 401)
+                return
+            ex_id = path.split("/api/exercises/library/", 1)[1].strip()
+            if any(e["id"] == ex_id for e in EXERCISES_DATABASE):
+                conn.close()
+                self._send_json({"error": "Built-in exercises cannot be deleted"}, 400)
+                return
+            row = conn.execute("SELECT family_id FROM saved_exercises WHERE id = ?", (ex_id,)).fetchone()
+            if not row:
+                conn.close()
+                self._send_json({"error": "Exercise not found"}, 404)
+                return
+            if not _is_platform_admin(user) and (user.get("role") != "child" or (row[0] is not None and row[0] != user.get("family_id"))):
+                conn.close()
+                self._send_json({"error": "Permission denied"}, 403)
+                return
+            conn.execute("DELETE FROM saved_exercises WHERE id = ?", (ex_id,))
+            conn.commit()
+            conn.close()
+            self._send_json({"success": True})
+            return
         if path.startswith("/api/meal/"):
             conn = sqlite3.connect(DB_PATH)
             user = _get_session_user(conn, self.headers)
@@ -6944,7 +7174,40 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             })
             return
 
-        # AI Exercise Generator (any activity): POST /api/member/<id>/generate-exercise
+        # Save custom exercise persistently to reusable library: POST /api/exercises/library
+        if path == "/api/exercises/library":
+            if user.get("role") != "child" and not _is_platform_admin(user):
+                conn.close()
+                self._send_json({"error": "Caregiver role required"}, 403)
+                return
+            san_list = _sanitize_custom_exercises([data])
+            if not san_list:
+                conn.close()
+                self._send_json({"error": "Please enter a valid exercise name."}, 400)
+                return
+            ex_obj = san_list[0]
+            if not str(data.get("image_file") or "").strip():
+                ex_obj["image_file"] = _generate_or_match_exercise_image(
+                    ex_obj["name_en"],
+                    target_muscles=ex_obj.get("target_muscles_en") or "",
+                    workout_type=ex_obj.get("workout_type") or "recovery",
+                    posture=str(data.get("posture") or "standing"),
+                    allow_external_ai=bool(data.get("use_ai_image", False)),
+                )
+            saved = _upsert_saved_exercise(
+                conn, ex_obj,
+                fitness_tier=str(data.get("fitness_tier") or "gentle"),
+                family_id=user.get("family_id"),
+                user_id=user.get("id"),
+                source="user_saved",
+                allow_external_ai_img=bool(data.get("use_ai_image", False)),
+            )
+            conn.commit()
+            conn.close()
+            self._send_json({"success": True, "exercise": saved})
+            return
+
+        # AI Exercise Generator (cache-first, zero-repeat-AI!): POST /api/member/<id>/generate-exercise
         if path.startswith("/api/member/") and path.endswith("/generate-exercise"):
             try:
                 mid = int(path.split("/")[3])
@@ -6957,12 +7220,6 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json({"error": err_msg}, err_code)
                 return
-            u_ok, u_retry = _check_rate_limit(f"ai_user:{user['id']}", 20, 600)
-            f_ok, f_retry = _check_rate_limit(f"ai_fam:{user['family_id']}", 40, 600)
-            if not u_ok or not f_ok:
-                conn.close()
-                self._send_json({"error": f"AI limit reached. Try again in {max(u_retry, f_retry)}s."}, 429)
-                return
             ex_name = str(data.get("exercise_name") or "").strip()[:100]
             if len(ex_name) < 2:
                 conn.close()
@@ -6970,20 +7227,69 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 return
             goal_note = str(data.get("goal_note") or "").strip()[:200]
             intensity_level = str(data.get("intensity_level") or "auto").strip().lower()
+            force_regen = bool(data.get("force_regenerate", False))
             profile = _fetch_member(cur, mid)
             state = compute_member_state(conn, mid)
-            conn.close()
             if not profile or not state:
+                conn.close()
                 self._send_json({"error": "Member not found"}, 404)
                 return
+
+            # Safety check ALWAYS runs first (never serve cached exercise on urgent vitals!)
+            safety_block = _check_exercise_safety_block(profile, state)
+            if not safety_block and not force_regen:
+                tier = _resolve_fitness_tier(profile, intensity_level, state=state)
+                slug = _exercise_slug(ex_name)
+                cached_ex = _lookup_saved_exercise(conn, slug, tier)
+                if cached_ex:
+                    safe_cached = _apply_frail_exercise_filter(cached_ex, profile)
+                    conn.commit()
+                    conn.close()
+                    self._send_json({
+                        "ok": True,
+                        "source": "library_cache",
+                        "model_used": "saved_library",
+                        "ai_error": "",
+                        "cached": True,
+                        "quota_saved": True,
+                        "fitness_tier": tier,
+                        "exercise": safe_cached,
+                        "disclaimer_en": DISCLAIMER_EN,
+                        "disclaimer_hi": DISCLAIMER_HI,
+                    })
+                    return
+
+            u_ok, u_retry = _check_rate_limit(f"ai_user:{user['id']}", 20, 600)
+            f_ok, f_retry = _check_rate_limit(f"ai_fam:{user['family_id']}", 40, 600)
+            if not u_ok or not f_ok:
+                conn.close()
+                self._send_json({"error": f"AI limit reached. Try again in {max(u_retry, f_retry)}s."}, 429)
+                return
             res = _generate_exercise_with_ai(profile, state, ex_name, goal_note, intensity_level=intensity_level)
+            saved_ex = res["exercise"]
+            saved_to_lib = False
+            if not res.get("exercise_blocked") and saved_ex and not saved_ex.get("exercise_blocked"):
+                persisted = _upsert_saved_exercise(
+                    conn, saved_ex,
+                    fitness_tier=res.get("fitness_tier", "gentle"),
+                    family_id=user.get("family_id"),
+                    user_id=user.get("id"),
+                    source=res.get("source", "wellness_engine"),
+                )
+                if persisted:
+                    saved_ex = persisted
+                    saved_to_lib = True
+                conn.commit()
+            conn.close()
             payload_out = {
                 "ok": True,
                 "source": res["source"],
                 "model_used": res["model_used"],
                 "ai_error": res.get("ai_error", ""),
+                "cached": False,
+                "saved_to_library": saved_to_lib,
                 "fitness_tier": res.get("fitness_tier", "gentle"),
-                "exercise": res["exercise"],
+                "exercise": saved_ex,
                 "disclaimer_en": DISCLAIMER_EN,
                 "disclaimer_hi": DISCLAIMER_HI,
             }
@@ -7113,7 +7419,10 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 self._send_json({"error": "Please confirm you will check this plan with the parent's doctor or dietitian."}, 400)
                 return
             custom_exercises = _sanitize_custom_exercises(data.get("custom_exercises") or [])
-            valid_ex_ids = {e["id"] for e in EXERCISES_DATABASE} | {c["id"] for c in custom_exercises}
+            saved_lib_list = _get_all_library_exercises(conn, user.get("family_id"))
+            valid_ex_ids = {e["id"] for e in saved_lib_list} | {c["id"] for c in custom_exercises}
+            for ce in custom_exercises:
+                _upsert_saved_exercise(conn, ce, fitness_tier="gentle", family_id=user.get("family_id"), user_id=user.get("id"), source="plan_assigned")
             raw_ids = data.get("exercise_ids")
             if isinstance(raw_ids, list):
                 ex_ids = []
@@ -7323,7 +7632,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/log-workout":
             ex_id = data.get("exercise_id")
-            ex = next((e for e in EXERCISES_DATABASE if e["id"] == ex_id), None)
+            ex = next((e for e in _get_all_library_exercises(conn, user.get("family_id")) if e["id"] == ex_id), None)
             if not ex and ex_id:
                 try:
                     cur.execute("SELECT COALESCE(custom_exercises_json, '[]') FROM assigned_fitness_plans WHERE member_id = ?", (mid,))
@@ -7673,7 +7982,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 4.1.0-bevel-ai-visuals (Bevel AI Exercise Visuals + Wearables + 30 Exercises) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 4.2.0-exercise-library-cache (Zero-Quota Bevel Visuals + Saved Library) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 
