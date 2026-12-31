@@ -714,6 +714,7 @@ function renderHabitsGrid(targetId) {
 
 function renderParentShell() {
   const isHi = window.AM_I18N.getLang() === "hi";
+  if (window.AM_NATIVE_HEALTH) window.AM_NATIVE_HEALTH.updateWearableButtonsUI(isHi);
   const p = dash.profile;
   const mp = dash.assigned_meal_plan;
   const fp = dash.assigned_fitness_plan;
@@ -984,6 +985,7 @@ function renderParentShell() {
 // ---------- Caregiver Shell Rendering (Full Parity) ----------
 function renderCaregiverShell() {
   const isHi = window.AM_I18N.getLang() === "hi";
+  if (window.AM_NATIVE_HEALTH) window.AM_NATIVE_HEALTH.updateWearableButtonsUI(isHi);
   setText("cg-family-heading", familyOverview.family_name);
   setText("cg-rail-family", familyOverview.family_name);
 
@@ -2555,14 +2557,34 @@ async function submitAddParent(e) {
   showToast(t("toast.parent_added"));
   await refreshAll();
 }
+async function openNativeHealthSettings() {
+  try {
+    if (window.AM_NATIVE_HEALTH) await window.AM_NATIVE_HEALTH.openHealthSettings();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
 async function syncWearable() {
   try {
+    if (window.AM_NATIVE_HEALTH && window.AM_NATIVE_HEALTH.isNative()) {
+      const isHi = window.AM_I18N.getLang() === "hi";
+      setText("p-wearable-status", isHi ? "हेल्थ कनेक्ट से रीडिंग लाई जा रही हैं…" : "Reading data from Health Connect…");
+      const res = await window.AM_NATIVE_HEALTH.connectAndSync({ memberId: activeMemberId, authToken });
+      const msg = isHi ? (res.message_hi || res.message_en) : (res.message_en || res.message_hi);
+      setText("p-wearable-status", msg || "");
+      showToast(msg || t("toast.saved"));
+      await refreshAll();
+      return;
+    }
     const res = await apiFetch("/api/wearable-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: activeMemberId }) });
     const msg = window.AM_I18N.getLang() === "hi" ? (res.message_hi || res.source) : (res.message_en || res.source);
     setText("p-wearable-status", msg || "");
     showToast(msg || t("toast.saved"));
     await refreshAll();
-  } catch (err) { showToast(err.message); }
+  } catch (err) {
+    setText("p-wearable-status", err.message || "");
+    showToast(err.message);
+  }
 }
 async function exportHealthCsv() {
   try {

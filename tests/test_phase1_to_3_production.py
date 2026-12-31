@@ -697,6 +697,23 @@ class TestPhase1To3Production(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertFalse(dis["connected"])
 
+    def test_08_android_health_connect_scaffold_present(self):
+        self.assertTrue(os.path.isfile("public/native-health.js"))
+        self.assertTrue(os.path.isfile("mobile/scripts/configure-android.mjs"))
+        self.assertTrue(os.path.isfile(".github/workflows/build-android-apk.yml"))
+        with open("mobile/package.json", encoding="utf-8") as f:
+            pkg = json.load(f)
+        self.assertIn("@capgo/capacitor-health", pkg.get("dependencies", {}))
+        self.assertIn("@capacitor/android", pkg.get("devDependencies", {}))
+        with open("mobile/scripts/configure-android.mjs", encoding="utf-8") as f:
+            cfg_js = f.read()
+        self.assertIn("minSdkVersion = 26", cfg_js)
+        self.assertIn("com.google.android.apps.healthdata", cfg_js)
+        with open("public/native-health.js", encoding="utf-8") as f:
+            nh = f.read()
+        self.assertIn("/api/v1/wearables/sync", nh)
+        self.assertIn("health_connect", nh)
+
 
 if __name__ == "__main__":
     unittest.main()

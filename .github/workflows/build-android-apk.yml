@@ -1,0 +1,85 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "mobile/**"
+      - ".github/workflows/build-android-apk.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm install --no-audit --no-fund
+
+      - name: Generate Android project (if missing)
+        working-directory: mobile
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+
+      - name: Configure Health Connect manifest, icons & SDK versions
+        working-directory: mobile
+        run: node scripts/configure-android.mjs
+
+      - name: Sync Capacitor plugins & assets to Android
+        working-directory: mobile
+        run: npx cap sync android
+
+      - name: Build Android debug APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Stage APK artifact
+        run: |
+          mkdir -p dist
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk dist/AarogyaMitr-android.apk
+          ls -lh dist/AarogyaMitr-android.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AarogyaMitr-Android-APK
+          path: dist/AarogyaMitr-android.apk
+          retention-days: 30
+
+      - name: Publish APK to GitHub Release (android-latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="android-latest"
+          NOTES="Automated Android APK build with native Google Health Connect (@capgo/capacitor-health) wrapping https://web-production-cba1251b.up.railway.app/app (commit ${GITHUB_SHA::7})."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/AarogyaMitr-android.apk --clobber
+            gh release edit "$TAG" --notes "$NOTES" --latest=false
+          else
+            gh release create "$TAG" dist/AarogyaMitr-android.apk \
+              --title "AarogyaMitr Android App (Latest APK)" \
+              --notes "$NOTES" \
+              --prerelease
+          fi

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aarogyamitr-v25';
+const CACHE_NAME = 'aarogyamitr-v26';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -6,6 +6,7 @@ const PRECACHE_ASSETS = [
   '/styles.css',
   '/icons.js',
   '/i18n.js',
+  '/native-health.js',
   '/app.js',
   '/phase_b.js',
   '/phase_c.js',

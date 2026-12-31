@@ -453,11 +453,18 @@
             </form>
             <div style="border-top:1px solid var(--border);padding-top:0.8rem;" class="stack-sm">
               <div class="row-between wrap">
-                <button class="btn btn-secondary" onclick="syncWearable()" type="button">
+                <button class="btn btn-secondary" id="btn-sync-wearable" onclick="syncWearable()" type="button">
                   <span data-icon="watch" data-icon-size="18"></span>
                   <span data-i18n="health.sync_wearable">Sync Wearable (Demo data)</span>
                 </button>
-                <span class="badge badge-watch" data-i18n="health.source_demo_tag">Demo data</span>
+                <span class="badge badge-watch" id="p-wearable-badge" data-i18n="health.source_demo_tag">Demo data</span>
+              </div>
+              <div class="row-gap wrap">
+                <a id="btn-download-android-apk" class="btn btn-soft" href="https://github.com/amandhuria/aarogyamitr/releases/download/android-latest/AarogyaMitr-android.apk" target="_blank" rel="noopener noreferrer">
+                  <span data-icon="download" data-icon-size="16"></span>
+                  <span data-i18n="health.download_apk_btn">Download Android App (.apk)</span>
+                </a>
+                <button id="btn-hc-settings" class="btn btn-secondary" style="display:none;" onclick="openNativeHealthSettings()" type="button" data-i18n="health.hc_settings_btn">Health Connect settings</button>
               </div>
               <p class="meta-txt" id="p-wearable-status"></p>
             </div>
@@ -1140,6 +1147,7 @@
 
   <script src="/icons.js"></script>
   <script src="/i18n.js"></script>
+  <script src="/native-health.js"></script>
   <script src="/app.js"></script>
   <script src="/phase_b.js"></script>
   <script src="/phase_c.js"></script>
