@@ -35,6 +35,7 @@ let showExLibrary = false;
 let showCustomExForm = false;
 let exLibraryCategory = "all";
 let exLibraryQuery = "";
+let editingRoutineExId = null;
 const RANDOM_BONUS_EXERCISES = [
   { name_en: "Neck Side Tilt Stretch", name_hi: "गर्दन का हल्का साइड स्ट्रेच", workout_type: "recovery", duration_en: "6 slow holds each side", duration_hi: "दोनों ओर 6 धीमे होल्ड", timer_seconds: 60, steps_en: ["Sit upright with relaxed shoulders.", "Tilt your right ear gently toward your right shoulder and hold 5 seconds.", "Return to center and switch sides slowly."], steps_hi: ["कंधे ढीले रखकर सीधे बैठें।", "दायां कान हल्के से दाएं कंधे की ओर झुकाएं और 5 सेकंड रुकें।", "मध्य में आकर दूसरी ओर धीरे दोहराएं।"], precautions_en: "Never roll the neck backward forcefully.", precautions_hi: "गर्दन को जबरदस्ती पीछे न घुमाएं।" },
   { name_en: "Seated Torso Twist", name_hi: "कुर्सी पर हल्का कमर घुमाव", workout_type: "recovery", duration_en: "5 gentle twists each side", duration_hi: "दोनों ओर 5 हल्के घुमाव", timer_seconds: 60, steps_en: ["Sit tall with feet flat on the floor.", "Place right hand on outer left knee and gently turn chest left.", "Breathe calmly for 5 seconds, then switch sides."], steps_hi: ["पैर ज़मीन पर टिकाकर सीधे बैठें।", "दायां हाथ बाएं घुटने पर रखकर सीने को हल्के से बाईं ओर मोड़ें।", "5 सेकंड सामान्य सांस लें और फिर दूसरी ओर दोहराएं।"], precautions_en: "Keep the twist gentle; stop if lower back hurts.", precautions_hi: "मोड़ बिल्कुल हल्का रखें; कमर दर्द होने पर रुकें।" },
@@ -1460,8 +1461,13 @@ function onFitnessDraftNameChange(val) {
 function toggleExInRoutine(exId) {
   if (!fitnessDraft) return;
   const idx = fitnessDraft.exercise_ids.indexOf(exId);
-  if (idx >= 0) fitnessDraft.exercise_ids.splice(idx, 1);
-  else fitnessDraft.exercise_ids.push(exId);
+  if (idx >= 0) {
+    fitnessDraft.exercise_ids.splice(idx, 1);
+    if (editingRoutineExId === exId) editingRoutineExId = null;
+    fitnessDraft.custom_exercises = (fitnessDraft.custom_exercises || []).filter((c) => c.id !== exId);
+  } else {
+    fitnessDraft.exercise_ids.push(exId);
+  }
   markFitnessDraftCustom();
   renderFitnessPlanEditor();
 }
@@ -1668,12 +1674,15 @@ async function addCustomExerciseToDraft() {
     const savedRes = await apiFetch("/api/exercises/library", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(customObj),
+      body: JSON.stringify({ ...customObj, fitness_tier: (pm && pm.fitness_tier) || "gentle" }),
     });
     if (savedRes && savedRes.exercise) {
       customObj = savedRes.exercise;
-      if (templates && Array.isArray(templates.exercises) && !templates.exercises.some((e) => e.id === customObj.id)) {
-        templates.exercises.push(customObj);
+      if (templates && Array.isArray(templates.exercises)) {
+        const cKey = canonicalExerciseKey(customObj.name_en);
+        const existingIdx = templates.exercises.findIndex((e) => e.id === customObj.id || canonicalExerciseKey(e.name_en) === cKey);
+        if (existingIdx >= 0) templates.exercises[existingIdx] = customObj;
+        else templates.exercises.push(customObj);
       }
     }
   } catch (_) {
@@ -1695,6 +1704,92 @@ async function addCustomExerciseToDraft() {
   renderFitnessPlanEditor();
   showToast(t("care.ex_added_custom", { name }));
 }
+function canonicalExerciseKey(name) {
+  let s = String(name || "").toLowerCase();
+  s = s.replace(/\s*\([^)]*\)\s*/g, " ");
+  s = s.replace(/\bpush[\s-]+ups?\b/g, "pushup");
+  s = s.replace(/\bsit[\s-]+to[\s-]+stands?\b/g, "sit to stand");
+  s = s.replace(/[^a-z0-9\s]+/g, " ").replace(/\s+/g, " ").trim();
+  s = s.replace(/^(?:(?:gentle|moderate|athletic|beginner|intermediate|advanced)\s+)+/, "").trim();
+  const skipEs = new Set(["series", "moves", "glutes", "knees", "toes"]);
+  const words = s.split(" ").filter(Boolean).map((w) => {
+    if (w.length > 3 && w.endsWith("es") && !skipEs.has(w)) {
+      const stem = w.slice(0, -2);
+      if (/(sh|ch|x|z|s)$/.test(stem)) return stem;
+      if (w.slice(0, -1).endsWith("e")) return w.slice(0, -1);
+    } else if (w.length > 3 && w.endsWith("s") && !/(ss|us|is|series)$/.test(w)) {
+      return w.slice(0, -1);
+    }
+    return w;
+  });
+  return words.join(" ") || s;
+}
+
+function dedupeExerciseList(list, activeIds) {
+  const inSet = new Set(activeIds || []);
+  const byKey = new Map();
+  const out = [];
+  (list || []).forEach((ex) => {
+    if (!ex || !ex.id) return;
+    const key = canonicalExerciseKey(ex.name_en || ex.name_hi || ex.id);
+    if (!byKey.has(key)) {
+      const idx = out.length;
+      byKey.set(key, idx);
+      out.push(ex);
+    } else {
+      const idx = byKey.get(key);
+      if (inSet.has(ex.id) && !inSet.has(out[idx].id)) {
+        out[idx] = ex;
+      }
+    }
+  });
+  return out;
+}
+
+function toggleEditRoutineExercise(exId) {
+  editingRoutineExId = (editingRoutineExId === exId) ? null : exId;
+  renderFitnessPlanEditor();
+}
+
+function ensureDraftExerciseOverride(exId) {
+  if (!fitnessDraft) return null;
+  if (!Array.isArray(fitnessDraft.custom_exercises)) fitnessDraft.custom_exercises = [];
+  let existing = fitnessDraft.custom_exercises.find((c) => c.id === exId);
+  if (existing) return existing;
+  const exMap = getAllDraftExercisesMap();
+  const base = exMap[exId];
+  if (!base) return null;
+  existing = {
+    ...base,
+    steps_en: Array.isArray(base.steps_en) ? [...base.steps_en] : [],
+    steps_hi: Array.isArray(base.steps_hi) ? [...base.steps_hi] : [],
+    is_custom: Boolean(base.is_custom),
+  };
+  fitnessDraft.custom_exercises.push(existing);
+  return existing;
+}
+
+function onRoutineExField(exId, field, val) {
+  const ov = ensureDraftExerciseOverride(exId);
+  if (!ov) return;
+  const isHi = window.AM_I18N.getLang() === "hi";
+  if (field === "duration") {
+    if (isHi) ov.duration_hi = String(val || "").slice(0, 60);
+    else { ov.duration_en = String(val || "").slice(0, 60); ov.duration_hi = ov.duration_en; }
+  } else if (field === "timer_seconds") {
+    ov.timer_seconds = Math.max(15, Math.min(3600, parseInt(val, 10) || 60));
+  } else if (field === "recommended_time") {
+    if (isHi) ov.recommended_time_hi = String(val || "").slice(0, 120);
+    else { ov.recommended_time_en = String(val || "").slice(0, 120); ov.recommended_time_hi = ov.recommended_time_en; }
+  }
+  const sub = document.getElementById(`ex-sub-${exId}`);
+  if (sub) {
+    const durTxt = isHi ? (ov.duration_hi || ov.duration_en) : (ov.duration_en || ov.duration_hi);
+    sub.textContent = `${durTxt} · ${Math.max(1, Math.round((ov.timer_seconds || 60) / 60))} min`;
+  }
+  markFitnessDraftCustom();
+}
+
 const EX_LIBRARY_CATEGORIES = [
   { key: "strength", icon: "activity", labelKey: "care.ex_lib_cat_strength" },
   { key: "cardio", icon: "footprints", labelKey: "care.ex_lib_cat_cardio" },
@@ -1831,10 +1926,11 @@ function renderExerciseLibraryBody(resultsEl, allLib, ids, isHi) {
 function renderExerciseLibrary(libEl, allLib, ids, isHi) {
   libEl.style.display = showExLibrary ? "flex" : "none";
   if (!showExLibrary) return;
+  const dedupedLib = dedupeExerciseList(allLib, ids);
 
-  const counts = { all: allLib.length, saved: 0 };
+  const counts = { all: dedupedLib.length, saved: 0 };
   EX_LIBRARY_CATEGORIES.forEach((c) => { counts[c.key] = 0; });
-  allLib.forEach((ex) => {
+  dedupedLib.forEach((ex) => {
     if (ex.is_saved_library) counts.saved += 1;
     const ck = getExerciseLibraryCategory(ex);
     counts[ck] = (counts[ck] || 0) + 1;
@@ -1882,7 +1978,7 @@ function renderExerciseLibrary(libEl, allLib, ids, isHi) {
     chipsEl.innerHTML = chipsHtml;
   }
 
-  renderExerciseLibraryBody(resultsEl, allLib, ids, isHi);
+  renderExerciseLibraryBody(resultsEl, dedupedLib, ids, isHi);
 }
 
 function renderFitnessPlanEditor() {
@@ -1893,7 +1989,7 @@ function renderFitnessPlanEditor() {
   const libLbl = document.getElementById("lbl-toggle-ex-lib");
   if (!selEl || !fitnessDraft) return;
   const isHi = window.AM_I18N.getLang() === "hi";
-  const allLib = templates.exercises || [];
+  const allLib = dedupeExerciseList(templates.exercises || [], fitnessDraft.exercise_ids || []);
   if (libLbl) libLbl.textContent = showExLibrary ? t("care.hide_ex_lib") : t("care.browse_ex_lib", { n: allLib.length });
   if (nameInput && document.activeElement !== nameInput) {
     nameInput.value = isHi ? (fitnessDraft.plan_name_hi || fitnessDraft.plan_name_en) : (fitnessDraft.plan_name_en || fitnessDraft.plan_name_hi);
@@ -1919,15 +2015,25 @@ function renderFitnessPlanEditor() {
               ${ex.is_custom ? `<span class="badge badge-neutral">${escapeHtml(t("care.ex_custom_badge"))}</span>` : ""}
               <span class="badge ${ex.workout_type === 'cardio' ? 'badge-watch' : 'badge-good'}">${escapeHtml(intLbl)}</span>
             </div>
-            <div class="meta-txt">${escapeHtml(isHi ? (ex.duration_hi || ex.duration_en) : (ex.duration_en || ex.duration_hi))} · ${Math.max(1, Math.round((ex.timer_seconds || 60) / 60))} min</div>
+            <div id="ex-sub-${escapeHtml(eid)}" class="meta-txt">${escapeHtml(isHi ? (ex.duration_hi || ex.duration_en) : (ex.duration_en || ex.duration_hi))} · ${Math.max(1, Math.round((ex.timer_seconds || 60) / 60))} min</div>
             ${bestTime ? `<div class="meta-txt" style="color:var(--neem-ink);font-weight:600;">${escapeHtml(t("care.ex_best_time_prefix"))}: ${escapeHtml(bestTime)}</div>` : ""}
           </div>
         </div>
         <div class="ex-edit-actions">
+          <button type="button" class="icon-btn" aria-label="${escapeHtml(t("care.ex_edit_sets"))}" title="${escapeHtml(t("care.ex_edit_sets"))}" onclick="toggleEditRoutineExercise('${escapeHtml(eid)}')">${window.iconSvg("edit", 16)}</button>
           <button type="button" class="icon-btn" aria-label="${escapeHtml(t("care.ex_move_up"))}" ${idx === 0 ? "disabled" : ""} onclick="moveDraftExercise('${escapeHtml(eid)}', -1)">${window.iconSvg("arrow-up", 16)}</button>
           <button type="button" class="icon-btn" aria-label="${escapeHtml(t("care.ex_move_down"))}" ${idx === ids.length - 1 ? "disabled" : ""} onclick="moveDraftExercise('${escapeHtml(eid)}', 1)">${window.iconSvg("arrow-down", 16)}</button>
           <button type="button" class="icon-btn" aria-label="${escapeHtml(t("action.remove"))}" onclick="removeDraftExercise('${escapeHtml(eid)}')">${window.iconSvg("trash", 16)}</button>
         </div>
+        ${editingRoutineExId === eid ? `
+          <div class="ex-inline-edit">
+            <div class="ex-inline-edit-grid">
+              <div class="field"><label class="meta-txt">${escapeHtml(t("care.ex_sets_reps_lbl"))}</label><input type="text" class="input" value="${escapeHtml(isHi ? (ex.duration_hi || ex.duration_en) : (ex.duration_en || ex.duration_hi))}" oninput="onRoutineExField('${escapeHtml(eid)}', 'duration', this.value)"></div>
+              <div class="field"><label class="meta-txt">${escapeHtml(t("care.custom_ex_secs"))}</label><input type="number" class="input" min="15" max="3600" value="${escapeHtml(String(ex.timer_seconds || 60))}" oninput="onRoutineExField('${escapeHtml(eid)}', 'timer_seconds', this.value)"></div>
+              <div class="field"><label class="meta-txt">${escapeHtml(t("care.custom_ex_best_time"))}</label><input type="text" class="input" value="${escapeHtml(bestTime)}" oninput="onRoutineExField('${escapeHtml(eid)}', 'recommended_time', this.value)"></div>
+            </div>
+            <button type="button" class="btn btn-soft" style="align-self:flex-start;min-height:38px;padding:0.25rem 0.8rem;font-size:0.86rem;" onclick="toggleEditRoutineExercise('${escapeHtml(eid)}')">${escapeHtml(t("care.ex_edit_done"))}</button>
+          </div>` : ""}
         ${(steps.length || prec) ? `<details class="ex-directions-details"><summary>${escapeHtml(t("care.view_directions"))}</summary>${steps.length ? `<ol>${steps.map((st) => `<li>${escapeHtml(st)}</li>`).join("")}</ol>` : ""}${prec ? `<p class="meta-txt"><strong>${escapeHtml(t("move.precaution"))}:</strong> ${escapeHtml(prec)}</p>` : ""}</details>` : ""}
       </div>`;
   }).join("") : `<p class="muted-txt">${escapeHtml(t("care.ex_none_selected"))}</p>`;

@@ -2464,6 +2464,7 @@ def init_db():
             UNIQUE(slug, fitness_tier)
         )
     """)
+    _dedupe_saved_exercises(conn)
     conn.commit()
     conn.close()
 
@@ -3541,6 +3542,120 @@ def _exercise_slug(name):
     return exercise_media.slugify_exercise(name)
 
 
+_TIER_PREFIX_RE = re.compile(r"^(?:gentle|moderate|athletic|beginner|intermediate|advanced)\s+")
+_PAREN_SUFFIX_RE = re.compile(r"\s*\([^)]*\)\s*")
+
+
+def _canonical_exercise_key(name):
+    """Normalize an exercise name so tier/plural/punctuation variants map to one canonical key."""
+    s = str(name or "").lower()
+    s = _PAREN_SUFFIX_RE.sub(" ", s)
+    s = re.sub(r"\bpush[\s-]+ups?\b", "pushup", s)
+    s = re.sub(r"\bsit[\s-]+to[\s-]+stands?\b", "sit to stand", s)
+    s = re.sub(r"[^a-z0-9\s]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    while _TIER_PREFIX_RE.match(s):
+        s = _TIER_PREFIX_RE.sub("", s, count=1).strip()
+    # Simple singularization on each word longer than 3 chars (lunges->lunge, squats->squat, raises->raise)
+    words = []
+    for w in s.split():
+        if len(w) > 3 and w.endswith("es") and w not in ("series", "moves", "glutes", "knees", "toes"):
+            if w[:-2].endswith(("sh", "ch", "x", "z", "s")):
+                w = w[:-2]
+            elif w[:-1].endswith("e"):
+                w = w[:-1]
+        elif len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is", "series")):
+            w = w[:-1]
+        words.append(w)
+    return " ".join(words) or _exercise_slug(name)
+
+
+def _builtin_canonical_map():
+    return {_canonical_exercise_key(e.get("name_en", "")): e for e in EXERCISES_DATABASE}
+
+
+def _dedupe_saved_exercises(conn):
+    """Startup-safe, idempotent deduplication of saved_exercises + plan ID remapping."""
+    try:
+        cur = conn.cursor()
+        rows = cur.execute(
+            "SELECT id, slug, name_en, use_count, updated_at FROM saved_exercises ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC"
+        ).fetchall()
+        if not rows:
+            return 0
+        builtin_map = _builtin_canonical_map()
+        builtin_ids = {e["id"] for e in EXERCISES_DATABASE}
+        kept_by_key = {}
+        remap = {}
+        delete_ids = []
+        bonus_uses = {}
+        for ex_id, _slug, name_en, use_cnt, _upd in rows:
+            uc = int(use_cnt or 0)
+            key = _canonical_exercise_key(name_en)
+            if ex_id in builtin_ids:
+                delete_ids.append(ex_id)
+                continue
+            if key in builtin_map:
+                remap[ex_id] = builtin_map[key]["id"]
+                delete_ids.append(ex_id)
+                continue
+            if key in kept_by_key:
+                keeper_id = kept_by_key[key]
+                remap[ex_id] = keeper_id
+                delete_ids.append(ex_id)
+                bonus_uses[keeper_id] = bonus_uses.get(keeper_id, 0) + uc
+            else:
+                kept_by_key[key] = ex_id
+        if not delete_ids:
+            return 0
+        # Remap any assigned fitness plans referencing removed duplicate IDs
+        plan_rows = cur.execute(
+            "SELECT member_id, exercise_ids_json, COALESCE(custom_exercises_json, '[]') FROM assigned_fitness_plans"
+        ).fetchall()
+        for mid, ex_ids_raw, custom_raw in plan_rows:
+            changed = False
+            try:
+                ex_ids = json.loads(ex_ids_raw) if ex_ids_raw else []
+            except Exception:
+                ex_ids = []
+            new_ids = []
+            for eid in ex_ids:
+                mapped = remap.get(eid, eid)
+                if mapped != eid:
+                    changed = True
+                if mapped not in new_ids:
+                    new_ids.append(mapped)
+            try:
+                c_list = json.loads(custom_raw) if custom_raw else []
+            except Exception:
+                c_list = []
+            new_custom = []
+            seen_c = set()
+            for ce in c_list:
+                if isinstance(ce, dict) and ce.get("id"):
+                    cid = ce["id"]
+                    mapped = remap.get(cid, cid)
+                    if mapped != cid:
+                        ce = {**ce, "id": mapped}
+                        changed = True
+                    if mapped not in seen_c:
+                        seen_c.add(mapped)
+                        new_custom.append(ce)
+            if changed:
+                cur.execute(
+                    "UPDATE assigned_fitness_plans SET exercise_ids_json = ?, custom_exercises_json = ? WHERE member_id = ?",
+                    (json.dumps(new_ids), json.dumps(new_custom), mid),
+                )
+        for keeper_id, add_u in bonus_uses.items():
+            if add_u > 0:
+                cur.execute("UPDATE saved_exercises SET use_count = COALESCE(use_count, 0) + ? WHERE id = ?", (add_u, keeper_id))
+        for did in delete_ids:
+            cur.execute("DELETE FROM saved_exercises WHERE id = ?", (did,))
+        return len(delete_ids)
+    except Exception:
+        return 0
+
+
 def _row_to_saved_exercise(r):
     try:
         steps_en = json.loads(r[19]) if r[19] else []
@@ -3615,12 +3730,20 @@ def _upsert_saved_exercise(conn, ex_obj, fitness_tier="gentle", family_id=None, 
     if not isinstance(ex_obj, dict) or not (ex_obj.get("name_en") or ex_obj.get("name_hi")):
         return None
     name_en = str(ex_obj.get("name_en") or ex_obj.get("name_hi")).strip()[:90]
+    raw_in_id = str(ex_obj.get("id") or "").strip()
+    builtin_ids = {e["id"] for e in EXERCISES_DATABASE}
+    if raw_in_id in builtin_ids:
+        return None
+    canon_key = _canonical_exercise_key(name_en)
+    builtin_match = _builtin_canonical_map().get(canon_key)
+    if builtin_match:
+        return None
     slug = _exercise_slug(name_en)
     ft = str(fitness_tier or ex_obj.get("fitness_tier") or "gentle").strip().lower()
     if ft not in ("gentle", "moderate", "athletic"):
         ft = "gentle"
-    ex_id = str(ex_obj.get("id") or "").strip()
-    if not ex_id or not re.match(r"^[a-zA-Z0-9_-]{4,64}$", ex_id) or any(e["id"] == ex_id for e in EXERCISES_DATABASE):
+    ex_id = raw_in_id
+    if not ex_id or not re.match(r"^[a-zA-Z0-9_-]{4,64}$", ex_id) or ex_id in builtin_ids:
         ex_id = f"saved_{slug[:30]}_{ft[:3]}"
     wtype = str(ex_obj.get("workout_type") or "recovery").strip().lower()
     if wtype not in ("recovery", "strength", "cardio"):
@@ -3637,9 +3760,19 @@ def _upsert_saved_exercise(conn, ex_obj, fitness_tier="gentle", family_id=None, 
         )
     now_s = _utc_now_str()
     cur = conn.cursor()
-    existing = cur.execute("SELECT id, use_count FROM saved_exercises WHERE slug = ? AND fitness_tier = ? LIMIT 1", (slug, ft)).fetchone()
+    # One row per canonical exercise in saved_exercises (no double-ups across tiers or sets/reps)
+    existing = cur.execute("SELECT id, use_count, fitness_tier FROM saved_exercises WHERE slug = ? AND fitness_tier = ? LIMIT 1", (slug, ft)).fetchone()
+    if not existing:
+        existing = cur.execute("SELECT id, use_count, fitness_tier FROM saved_exercises WHERE slug = ? ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC LIMIT 1", (slug,)).fetchone()
+    if not existing:
+        for cand_id, cand_name, cand_uc, cand_ft in cur.execute("SELECT id, name_en, use_count, fitness_tier FROM saved_exercises ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC").fetchall():
+            if _canonical_exercise_key(cand_name) == canon_key:
+                existing = (cand_id, cand_uc, cand_ft)
+                break
     if existing:
         ex_id = existing[0]
+        if source in ("user_saved", "plan_assigned") and existing[2]:
+            ft = existing[2]
         cur.execute("""
             UPDATE saved_exercises
             SET name_en = ?, name_hi = ?, category_en = ?, category_hi = ?,
@@ -3648,7 +3781,7 @@ def _upsert_saved_exercise(conn, ex_obj, fitness_tier="gentle", family_id=None, 
                 timer_seconds = ?, calories_burned = ?, strain_points = ?,
                 steps_en_json = ?, steps_hi_json = ?, precautions_en = ?, precautions_hi = ?,
                 suitability_note_en = ?, suitability_note_hi = ?, image_file = ?, source = ?,
-                use_count = COALESCE(use_count, 0) + 1, updated_at = ?
+                fitness_tier = ?, use_count = COALESCE(use_count, 0) + 1, updated_at = ?
             WHERE id = ?
         """, (
             name_en, str(ex_obj.get("name_hi") or name_en)[:90],
@@ -3670,7 +3803,7 @@ def _upsert_saved_exercise(conn, ex_obj, fitness_tier="gentle", family_id=None, 
             str(ex_obj.get("precautions_hi") or "दर्द या चक्कर आने पर तुरंत रुकें।")[:200],
             str(ex_obj.get("suitability_note_en") or "")[:200],
             str(ex_obj.get("suitability_note_hi") or "")[:200],
-            img, source, now_s, ex_id,
+            img, source, ft, now_s, ex_id,
         ))
     else:
         cur.execute("""
@@ -3711,17 +3844,21 @@ def _upsert_saved_exercise(conn, ex_obj, fitness_tier="gentle", family_id=None, 
 
 def _get_all_library_exercises(conn, family_id=None):
     out = list(EXERCISES_DATABASE)
-    seen = {e["id"] for e in out}
+    seen_ids = {e["id"] for e in out}
+    seen_keys = {_canonical_exercise_key(e.get("name_en", "")) for e in out}
     try:
         cur = conn.cursor()
         if family_id is not None:
-            rows = cur.execute(_SAVED_EX_SELECT + " WHERE family_id IS NULL OR family_id = ? ORDER BY use_count DESC, updated_at DESC LIMIT 200", (family_id,)).fetchall()
+            rows = cur.execute(_SAVED_EX_SELECT + " WHERE family_id IS NULL OR family_id = ? ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC LIMIT 200", (family_id,)).fetchall()
         else:
-            rows = cur.execute(_SAVED_EX_SELECT + " ORDER BY use_count DESC, updated_at DESC LIMIT 200").fetchall()
+            rows = cur.execute(_SAVED_EX_SELECT + " ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC LIMIT 200").fetchall()
         for r in rows:
-            if r[0] not in seen:
-                out.append(_row_to_saved_exercise(r))
-                seen.add(r[0])
+            ex_obj = _row_to_saved_exercise(r)
+            ckey = _canonical_exercise_key(ex_obj.get("name_en", ""))
+            if ex_obj["id"] not in seen_ids and ckey not in seen_keys:
+                out.append(ex_obj)
+                seen_ids.add(ex_obj["id"])
+                seen_keys.add(ckey)
     except Exception:
         pass
     return out
@@ -3787,13 +3924,14 @@ def _generate_or_match_exercise_image(exercise_name, target_muscles="", workout_
         return _match_best_exercise_image(exercise_name, workout_type, target_muscles)
 
 
-def _sanitize_custom_exercises(raw_list):
-    """Validate and normalize caregiver/AI custom exercises with safety filtering."""
+def _sanitize_custom_exercises(raw_list, allow_override_ids=True):
+    """Validate and normalize caregiver/AI custom exercises & per-plan overrides with safety filtering."""
     if not isinstance(raw_list, list):
         return []
     out = []
     seen = set()
-    for item in raw_list[:12]:
+    builtin_ids = {e["id"] for e in EXERCISES_DATABASE}
+    for item in raw_list[:20]:
         if not isinstance(item, dict):
             continue
         name_en = _apply_medical_safety_text(str(item.get("name_en") or item.get("name") or "").strip()[:90], "en")
@@ -3801,10 +3939,11 @@ def _sanitize_custom_exercises(raw_list):
         if not name_en:
             continue
         raw_id = str(item.get("id") or "").strip()
-        if not raw_id or not re.match(r"^[a-zA-Z0-9_-]{4,48}$", raw_id) or any(e["id"] == raw_id for e in EXERCISES_DATABASE):
+        is_valid_id = bool(raw_id and re.match(r"^[a-zA-Z0-9_-]{4,64}$", raw_id))
+        if not is_valid_id or (not allow_override_ids and raw_id in builtin_ids):
             raw_id = f"custom_{secrets.token_hex(4)}"
         if raw_id in seen:
-            raw_id = f"custom_{secrets.token_hex(4)}"
+            continue
         seen.add(raw_id)
         wtype = str(item.get("workout_type") or "recovery").strip().lower()
         if wtype not in ("recovery", "strength", "cardio"):
@@ -7578,11 +7717,15 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json({"error": "Please confirm you will check this plan with the parent's doctor or dietitian."}, 400)
                 return
-            custom_exercises = _sanitize_custom_exercises(data.get("custom_exercises") or [])
+            custom_exercises = _sanitize_custom_exercises(data.get("custom_exercises") or [], allow_override_ids=True)
             saved_lib_list = _get_all_library_exercises(conn, user.get("family_id"))
-            valid_ex_ids = {e["id"] for e in saved_lib_list} | {c["id"] for c in custom_exercises}
+            saved_lib_ids = {e["id"] for e in saved_lib_list}
+            builtin_ids = {e["id"] for e in EXERCISES_DATABASE}
+            valid_ex_ids = saved_lib_ids | {c["id"] for c in custom_exercises}
             for ce in custom_exercises:
-                _upsert_saved_exercise(conn, ce, fitness_tier="gentle", family_id=user.get("family_id"), user_id=user.get("id"), source="plan_assigned")
+                # Only save genuinely new custom exercises; never duplicate built-in/existing library rows when tweaking sets/reps
+                if ce["id"] not in builtin_ids and ce["id"] not in saved_lib_ids:
+                    _upsert_saved_exercise(conn, ce, fitness_tier="gentle", family_id=user.get("family_id"), user_id=user.get("id"), source="plan_assigned")
             raw_ids = data.get("exercise_ids")
             if isinstance(raw_ids, list):
                 ex_ids = []

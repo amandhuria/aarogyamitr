@@ -603,5 +603,8 @@
   "care.ex_lib_posture_seated": "Seated",
   "care.ex_lib_posture_standing": "Standing",
   "care.ex_lib_no_match": "No exercises match this filter.",
-  "care.ex_lib_clear_filter": "Show all exercises"
+  "care.ex_lib_clear_filter": "Show all exercises",
+  "care.ex_edit_sets": "Edit sets & reps",
+  "care.ex_edit_done": "Done",
+  "care.ex_sets_reps_lbl": "Sets, reps or duration"
 }

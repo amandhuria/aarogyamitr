@@ -603,5 +603,8 @@
   "care.ex_lib_posture_seated": "बैठकर",
   "care.ex_lib_posture_standing": "खड़े होकर",
   "care.ex_lib_no_match": "इस फ़िल्टर से कोई व्यायाम मेल नहीं खाता।",
-  "care.ex_lib_clear_filter": "सभी व्यायाम दिखाएं"
+  "care.ex_lib_clear_filter": "सभी व्यायाम दिखाएं",
+  "care.ex_edit_sets": "सेट और दोहराव बदलें",
+  "care.ex_edit_done": "पूर्ण",
+  "care.ex_sets_reps_lbl": "सेट, दोहराव या अवधि"
 }
