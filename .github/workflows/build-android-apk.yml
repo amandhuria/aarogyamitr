@@ -49,6 +49,9 @@ jobs:
         working-directory: mobile
         run: npx cap sync android
 
+      - name: Accept Android SDK licenses
+        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
       - name: Build Android debug APK
         working-directory: mobile/android
         run: |
@@ -73,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="android-latest"
-          NOTES="Automated Android APK build with native Google Health Connect (@capgo/capacitor-health) wrapping https://web-production-cba1251b.up.railway.app/app (commit ${GITHUB_SHA::7})."
+          NOTES="Automated Android APK v1.1.0 build (Capacitor 8 + @capgo/capacitor-health 8.14.1 with full 10-metric Google Health Connect support) wrapping https://web-production-cba1251b.up.railway.app/app (commit ${GITHUB_SHA::7})."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/AarogyaMitr-android.apk --clobber
             gh release edit "$TAG" --notes "$NOTES" --latest=false

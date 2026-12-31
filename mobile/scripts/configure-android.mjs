@@ -17,15 +17,25 @@ if (!fs.existsSync(androidDir)) {
   process.exit(1);
 }
 
-// 1. Patch android/variables.gradle (Health Connect requires minSdkVersion >= 26)
+// 1. Patch android/variables.gradle (Health Connect v8.14.1 uses minSdk=26, compileSdk=36, targetSdk=36)
 const varsPath = path.join(androidDir, "variables.gradle");
 if (fs.existsSync(varsPath)) {
   let vars = fs.readFileSync(varsPath, "utf8");
   vars = vars.replace(/minSdkVersion\s*=\s*\d+/, "minSdkVersion = 26");
-  vars = vars.replace(/compileSdkVersion\s*=\s*\d+/, "compileSdkVersion = 35");
-  vars = vars.replace(/targetSdkVersion\s*=\s*\d+/, "targetSdkVersion = 35");
+  vars = vars.replace(/compileSdkVersion\s*=\s*\d+/, "compileSdkVersion = 36");
+  vars = vars.replace(/targetSdkVersion\s*=\s*\d+/, "targetSdkVersion = 36");
   fs.writeFileSync(varsPath, vars, "utf8");
-  console.log("[configure-android] Updated variables.gradle (minSdk=26, compileSdk=35, targetSdk=35)");
+  console.log("[configure-android] Updated variables.gradle (minSdk=26, compileSdk=36, targetSdk=36)");
+}
+
+// 1b. Bump android/app/build.gradle versionCode/versionName so updates install cleanly over v1.0.0
+const appGradlePath = path.join(androidDir, "app", "build.gradle");
+if (fs.existsSync(appGradlePath)) {
+  let gradle = fs.readFileSync(appGradlePath, "utf8");
+  gradle = gradle.replace(/versionCode\s+\d+/, "versionCode 2");
+  gradle = gradle.replace(/versionName\s+"[^"]*"/, 'versionName "1.1.0"');
+  fs.writeFileSync(appGradlePath, gradle, "utf8");
+  console.log("[configure-android] Updated app/build.gradle (versionCode=2, versionName=1.1.0)");
 }
 
 // 2. Copy real AarogyaMitr launcher icons into mipmap-* folders

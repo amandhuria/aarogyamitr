@@ -7,7 +7,7 @@
  */
 (function () {
   const APK_DOWNLOAD_URL = "https://github.com/amandhuria/aarogyamitr/releases/download/android-latest/AarogyaMitr-android.apk";
-  const READ_TYPES = [
+  const READ_TYPES_FULL = [
     "steps",
     "heartRate",
     "restingHeartRate",
@@ -19,6 +19,7 @@
     "bloodGlucose",
     "workouts",
   ];
+  const READ_TYPES_BASIC = ["steps", "heartRate", "calories", "weight"];
 
   function getCap() {
     return window.Capacitor || null;
@@ -137,11 +138,25 @@
       throw new Error("Apple Health is not available on this device.");
     }
 
-    // 2. Request read-only permissions (strictly zero WRITE permissions)
-    const authRes = await Health.requestAuthorization({
-      read: READ_TYPES,
-      write: [],
-    });
+    // 2. Request read-only permissions (strictly zero WRITE permissions; fall back gracefully on older v1.0.0 APK)
+    let authRes = null;
+    let basicMode = false;
+    try {
+      authRes = await Health.requestAuthorization({
+        read: READ_TYPES_FULL,
+        write: [],
+      });
+    } catch (authErr) {
+      if (/unsupported data type/i.test(String((authErr && authErr.message) || authErr || ""))) {
+        basicMode = true;
+        authRes = await Health.requestAuthorization({
+          read: READ_TYPES_BASIC,
+          write: [],
+        });
+      } else {
+        throw authErr;
+      }
+    }
 
     // 3. Register device connection on AarogyaMitr backend
     const devLabel = platform === "health_connect" ? "Android Health Connect" : "Apple Watch / HealthKit";
@@ -150,10 +165,11 @@
       platform,
       device_name: devLabel,
       os_version: navigator.userAgent.slice(0, 40),
-      app_version: "1.0.0",
+      app_version: basicMode ? "1.0.0" : "1.1.0",
       permissions: {
         readAuthorized: (authRes && authRes.readAuthorized) || [],
         readDenied: (authRes && authRes.readDenied) || [],
+        basicMode,
       },
     });
 
@@ -186,7 +202,7 @@
     }
 
     // Resting HR (with lowest recent HR fallback if device didn't write restingHeartRate)
-    const rhrSamples = await safeRead(Health, "restingHeartRate", startDate, endDate, 200);
+    const rhrSamples = basicMode ? [] : await safeRead(Health, "restingHeartRate", startDate, endDate, 200);
     if (rhrSamples.length) {
       rhrSamples.slice(-10).forEach((s, i) => {
         const val = Math.round(Number(s.value) || 0);
@@ -219,7 +235,7 @@
     }
 
     // HRV
-    const hrvSamples = await safeRead(Health, "heartRateVariability", startDate, endDate, 100);
+    const hrvSamples = basicMode ? [] : await safeRead(Health, "heartRateVariability", startDate, endDate, 100);
     hrvSamples.slice(-10).forEach((s, i) => {
       const val = Math.round(Number(s.value) || 0);
       if (val >= 1 && val <= 300) {
@@ -235,7 +251,7 @@
     });
 
     // SpO2 (handle both 0-1 fraction and 0-100 percent)
-    const spo2Samples = await safeRead(Health, "oxygenSaturation", startDate, endDate, 100);
+    const spo2Samples = basicMode ? [] : await safeRead(Health, "oxygenSaturation", startDate, endDate, 100);
     spo2Samples.slice(-10).forEach((s, i) => {
       let val = Number(s.value) || 0;
       if (val > 0 && val <= 1) val = val * 100;
@@ -253,7 +269,7 @@
     });
 
     // Respiratory rate
-    const rrSamples = await safeRead(Health, "respiratoryRate", startDate, endDate, 100);
+    const rrSamples = basicMode ? [] : await safeRead(Health, "respiratoryRate", startDate, endDate, 100);
     rrSamples.slice(-10).forEach((s, i) => {
       const val = Number(s.value) || 0;
       if (val >= 4 && val <= 60) {
@@ -269,7 +285,7 @@
     });
 
     // Blood pressure
-    const bpSamples = await safeRead(Health, "bloodPressure", startDate, endDate, 50);
+    const bpSamples = basicMode ? [] : await safeRead(Health, "bloodPressure", startDate, endDate, 50);
     bpSamples.slice(-10).forEach((s, i) => {
       const sys = Math.round(Number(s.systolic) || 0);
       const dia = Math.round(Number(s.diastolic) || 0);
@@ -286,7 +302,7 @@
     });
 
     // Blood glucose (auto-convert mmol/L to mg/dL)
-    const glSamples = await safeRead(Health, "bloodGlucose", startDate, endDate, 50);
+    const glSamples = basicMode ? [] : await safeRead(Health, "bloodGlucose", startDate, endDate, 50);
     glSamples.slice(-10).forEach((s, i) => {
       let val = Number(s.value) || 0;
       const unit = String(s.unit || "").toLowerCase();
@@ -307,7 +323,7 @@
     });
 
     // Sleep stages aggregated per IST day
-    const sleepSamples = await safeRead(Health, "sleep", startDate, endDate, 200);
+    const sleepSamples = basicMode ? [] : await safeRead(Health, "sleep", startDate, endDate, 200);
     if (sleepSamples.length) {
       const byDay = {};
       const ensureDay = (dk) => {
@@ -360,7 +376,7 @@
     }
 
     // Workouts
-    if (typeof Health.queryWorkouts === "function") {
+    if (!basicMode && typeof Health.queryWorkouts === "function") {
       try {
         const wRes = await Health.queryWorkouts({ startDate, endDate, limit: 30 });
         const workouts = Array.isArray(wRes && wRes.workouts) ? wRes.workouts : [];
@@ -386,6 +402,9 @@
       } catch (_) {}
     }
 
+    const basicTipEn = basicMode ? " Update to the latest APK (v1.1.0) to unlock Sleep, SpO2, HRV, BP & Glucose." : "";
+    const basicTipHi = basicMode ? " नींद, SpO2, HRV, BP और शुगर सिंक करने के लिए नया APK (v1.1.0) इंस्टॉल करें।" : "";
+
     if (!samples.length) {
       return {
         ok: true,
@@ -394,8 +413,9 @@
         duplicates_skipped: 0,
         samples_found: 0,
         urgent_alerts_count: 0,
-        message_en: `${devLabel} connected! No new readings found in the last 72 hours. Wear your watch or open Samsung Health / Fitbit and sync again.`,
-        message_hi: `${devLabel} जुड़ गया है! पिछले 72 घंटों में कोई नया डेटा नहीं मिला। अपनी वॉच पहनें या हेल्थ ऐप अपडेट करके फिर सिंक करें।`,
+        basic_mode: basicMode,
+        message_en: `${devLabel} connected! No new readings found in the last 72 hours. Wear your watch or open Samsung Health / Fitbit and sync again.${basicTipEn}`,
+        message_hi: `${devLabel} जुड़ गया है! पिछले 72 घंटों में कोई नया डेटा नहीं मिला। अपनी वॉच पहनें या हेल्थ ऐप अपडेट करके फिर सिंक करें।${basicTipHi}`,
       };
     }
 
@@ -422,8 +442,9 @@
       duplicates_skipped,
       samples_found: samples.length,
       urgent_alerts_count,
-      message_en: `Synced ${accepted} new reading(s) from ${devLabel}${duplicates_skipped ? ` (${duplicates_skipped} already up to date)` : ""}.`,
-      message_hi: `${devLabel} से ${accepted} नई रीडिंग सिंक हो गईं${duplicates_skipped ? ` (${duplicates_skipped} पहले से अपडेट थीं)` : ""}।`,
+      basic_mode: basicMode,
+      message_en: `Synced ${accepted} new reading(s) from ${devLabel}${duplicates_skipped ? ` (${duplicates_skipped} already up to date)` : ""}.${basicTipEn}`,
+      message_hi: `${devLabel} से ${accepted} नई रीडिंग सिंक हो गईं${duplicates_skipped ? ` (${duplicates_skipped} पहले से अपडेट थीं)` : ""}।${basicTipHi}`,
     };
   }
 

@@ -703,16 +703,18 @@ class TestPhase1To3Production(unittest.TestCase):
         self.assertTrue(os.path.isfile(".github/workflows/build-android-apk.yml"))
         with open("mobile/package.json", encoding="utf-8") as f:
             pkg = json.load(f)
-        self.assertIn("@capgo/capacitor-health", pkg.get("dependencies", {}))
+        self.assertEqual(pkg.get("dependencies", {}).get("@capgo/capacitor-health"), "^8.14.1")
         self.assertIn("@capacitor/android", pkg.get("devDependencies", {}))
         with open("mobile/scripts/configure-android.mjs", encoding="utf-8") as f:
             cfg_js = f.read()
         self.assertIn("minSdkVersion = 26", cfg_js)
+        self.assertIn("compileSdkVersion = 36", cfg_js)
         self.assertIn("com.google.android.apps.healthdata", cfg_js)
         with open("public/native-health.js", encoding="utf-8") as f:
             nh = f.read()
         self.assertIn("/api/v1/wearables/sync", nh)
         self.assertIn("health_connect", nh)
+        self.assertIn("READ_TYPES_BASIC", nh)
 
 
 if __name__ == "__main__":
