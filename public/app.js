@@ -1607,7 +1607,6 @@ async function generateExerciseWithAi(sourceInput) {
     document.getElementById("cx-name").value = isHi ? (ex.name_hi || ex.name_en) : (ex.name_en || ex.name_hi);
     document.getElementById("cx-dur").value = isHi ? (ex.duration_hi || ex.duration_en) : (ex.duration_en || ex.duration_hi);
     document.getElementById("cx-secs").value = String(ex.timer_seconds || 60);
-    document.getElementById("cx-type").value = ex.workout_type || "cardio";
     const bt = document.getElementById("cx-best-time");
     if (bt) bt.value = isHi ? (ex.recommended_time_hi || ex.recommended_time_en || "") : (ex.recommended_time_en || "");
     document.getElementById("cx-steps").value = ((isHi ? ex.steps_hi : ex.steps_en) || []).join("\n");
@@ -1639,11 +1638,11 @@ async function addCustomExerciseToDraft() {
   if (!name) { showToast(t("care.custom_ex_need_name")); return; }
   const dur = (document.getElementById("cx-dur").value || "10 slow reps").trim();
   const secs = Math.max(15, Math.min(3600, parseInt(document.getElementById("cx-secs").value, 10) || 60));
-  const wtype = document.getElementById("cx-type").value || "recovery";
   const bestTime = ((document.getElementById("cx-best-time") && document.getElementById("cx-best-time").value) || "").trim();
   const stepsRaw = (document.getElementById("cx-steps").value || "").split("\n").map((s) => s.trim()).filter(Boolean);
   const prec = (document.getElementById("cx-prec").value || "Stop immediately if you feel pain or dizziness.").trim();
   const pm = pendingAiExMeta;
+  const wtype = (pm && pm.workout_type) || "recovery";
   let customObj = {
     id: (pm && pm.id && String(pm.id).startsWith("saved_")) ? pm.id : `custom_${Math.random().toString(16).slice(2, 10)}`,
     name_en: (pm && pm.name_en) || name,
