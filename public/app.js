@@ -863,7 +863,11 @@ function renderParentShell() {
   const planExMap = {};
   ((fp && fp.exercises) || []).forEach((e) => { planExMap[e.id] = e; });
   const doneIds = new Set((dash.workouts || []).map((w) => w.exercise_id));
-  const allEx = (dash.exercises || []).slice().sort((a, b) => (planExMap[a.id] ? -1 : 1) - (planExMap[b.id] ? -1 : 1));
+  // Show ONLY the caregiver-assigned plan in exact order (preserving sets/reps overrides).
+  // Fall back to top 6 recommended exercises only when no plan is assigned.
+  const allEx = (fp && Array.isArray(fp.exercises) && fp.exercises.length > 0)
+    ? fp.exercises
+    : (dash.exercises || []).slice(0, 6);
   document.getElementById("p-exercise-list").innerHTML = allEx.map((ex) => {
     const inPlan = Boolean(planExMap[ex.id]);
     const isDone = doneIds.has(ex.id) || (planExMap[ex.id] && planExMap[ex.id].completed);
@@ -2431,8 +2435,14 @@ async function logWorkout(exId) {
   showToast(t("toast.ex_ok"));
   await refreshAll();
 }
+function findParentExercise(exId) {
+  const assigned = (dash && dash.assigned_fitness_plan && dash.assigned_fitness_plan.exercises) || [];
+  const inPlan = assigned.find((e) => e.id === exId);
+  if (inPlan) return inPlan;
+  return ((dash && dash.exercises) || []).find((e) => e.id === exId) || null;
+}
 function openTimer(exId) {
-  const ex = (dash.exercises || []).find((e) => e.id === exId); if (!ex) return;
+  const ex = findParentExercise(exId); if (!ex) return;
   timerEx = ex;
   const isHi = window.AM_I18N.getLang() === "hi";
   setText("timer-title", isHi ? ex.name_hi : ex.name_en);
@@ -2541,12 +2551,16 @@ async function saveAssignedMealPlan() {
 async function saveAssignedFitnessPlan() {
   try {
     const n = document.getElementById("fitness-caregiver-note").value.trim();
+    const keepIds = new Set((fitnessDraft && fitnessDraft.exercise_ids) || []);
+    const survivingCustom = fitnessDraft
+      ? (fitnessDraft.custom_exercises || []).filter((c) => c && keepIds.has(c.id))
+      : [];
     const payload = {
       plan_id: (fitnessDraft && fitnessDraft.plan_id) || selectedFitnessPlanId,
       plan_name_en: fitnessDraft ? fitnessDraft.plan_name_en : undefined,
       plan_name_hi: fitnessDraft ? fitnessDraft.plan_name_hi : undefined,
       exercise_ids: fitnessDraft ? fitnessDraft.exercise_ids : undefined,
-      custom_exercises: fitnessDraft ? (fitnessDraft.custom_exercises || []) : [],
+      custom_exercises: survivingCustom,
       caregiver_note_en: n, caregiver_note_hi: n,
       clinician_confirmed: document.getElementById("fitness-clinician-confirm").checked,
     };
@@ -2857,7 +2871,7 @@ function speakCoachReply() {
   if (lastCoachReply && lastCoachReply.reply) speakText(lastCoachReply.reply);
 }
 function speakExercise(exId) {
-  const ex = (dash.exercises || []).find((e) => e.id === exId); if (!ex) return;
+  const ex = findParentExercise(exId); if (!ex) return;
   const lang = window.AM_I18N.getLang() === "hi" ? "hi" : "en";
   const isHi = lang === "hi";
   const steps = (isHi ? ex.steps_hi : ex.steps_en) || [];

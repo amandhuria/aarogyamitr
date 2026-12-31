@@ -769,6 +769,65 @@ class TestPhase1To3Production(unittest.TestCase):
         self.assertIn("Samsung Health", ws["connected_apps"])
         self.assertIn("Google Fit", ws["connected_apps"])
 
+    def test_10_fitness_plan_removal_and_replacement_reflected_in_parent_dashboard(self):
+        with server.RATE_LOCK:
+            server.RATE_BUCKETS.clear()
+        tok, _, mid = self._register_family("exreplace@v4test.example")
+        # Save a library exercise first
+        st_lib, saved_res, _ = self._req("POST", "/api/exercises/library", {
+            "name_en": "Morning Balcony Breathing",
+            "workout_type": "recovery",
+            "duration_en": "5 calm minutes",
+            "timer_seconds": 300,
+        }, token=tok)
+        self.assertEqual(st_lib, 200)
+        saved_ex_id = saved_res["exercise"]["id"]
+
+        # 1. Assign initial plan with 2 built-in exercises + 1 custom exercise
+        st1, _, _ = self._req("POST", f"/api/member/{mid}/fitness-plan", {
+            "plan_id": "custom",
+            "plan_name_en": "Initial Routine",
+            "clinician_confirmed": True,
+            "exercise_ids": ["chair_knee_extension", "wall_pushups", "custom_old_99"],
+            "custom_exercises": [{
+                "id": "custom_old_99",
+                "name_en": "Old Custom Stretch",
+                "workout_type": "recovery",
+                "duration_en": "3 mins",
+                "timer_seconds": 180,
+            }],
+        }, token=tok)
+        self.assertEqual(st1, 200)
+
+        # 2. Replace plan: remove all 3 previous exercises and assign ONLY 2 new ones (1 built-in + 1 saved library)
+        st2, _, _ = self._req("POST", f"/api/member/{mid}/fitness-plan", {
+            "plan_id": "custom",
+            "plan_name_en": "Updated Routine",
+            "clinician_confirmed": True,
+            "exercise_ids": ["anulom_vilom_pranayama", saved_ex_id],
+            "custom_exercises": [{
+                "id": "custom_old_99",
+                "name_en": "Old Custom Stretch",
+                "workout_type": "recovery",
+                "duration_en": "3 mins",
+                "timer_seconds": 180,
+            }],
+        }, token=tok)
+        self.assertEqual(st2, 200)
+
+        # 3. Verify GET /api/dashboard reflects ONLY the updated 2 exercises in exact order
+        st_d, dash, _ = self._req("GET", f"/api/dashboard?member_id={mid}", token=tok)
+        self.assertEqual(st_d, 200)
+        fp = dash["assigned_fitness_plan"]
+        self.assertEqual(fp["exercise_ids"], ["anulom_vilom_pranayama", saved_ex_id])
+        self.assertEqual([e["id"] for e in fp["exercises"]], ["anulom_vilom_pranayama", saved_ex_id])
+        self.assertNotIn("chair_knee_extension", [e["id"] for e in fp["exercises"]])
+        self.assertNotIn("wall_pushups", [e["id"] for e in fp["exercises"]])
+        self.assertEqual(fp["custom_exercises"], [], "Removed custom exercises must be purged on save")
+        # dash.exercises leads with the assigned exercises (including saved_ex_id at index 1) for timer/TTS
+        self.assertEqual(dash["exercises"][0]["id"], "anulom_vilom_pranayama")
+        self.assertEqual(dash["exercises"][1]["id"], saved_ex_id)
+
 
 if __name__ == "__main__":
     unittest.main()

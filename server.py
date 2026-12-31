@@ -5508,21 +5508,26 @@ def compute_member_state(conn, member_id):
         history_7d[-1].update({"sleep_score": sleep_score, "recovery_score": recovery_score, "strain_score": strain_score, "stress_score": stress_score, "energy_bank": energy_bank})
 
     assigned_ex_ids = assigned_fitness_plan["exercise_ids"] if assigned_fitness_plan else []
-    ranked_ex = rank_exercises(ailments, recovery_zone, assigned_ex_ids, age=profile.get("age", 60))
-    if custom_exercises:
-        existing_ids = {e["id"] for e in ranked_ex}
-        assigned_set = set(assigned_ex_ids)
-        custom_merged = []
-        for ce in custom_exercises:
-            if isinstance(ce, dict) and ce.get("id") and ce["id"] not in existing_ids:
-                custom_merged.append({
-                    **ce,
-                    "matched_ailments": [],
-                    "is_assigned": ce["id"] in assigned_set,
+    base_ranked = rank_exercises(ailments, recovery_zone, assigned_ex_ids, age=profile.get("age", 60))
+    # Lead ranked_ex with assigned_fitness_plan.exercises in exact caregiver order
+    # (preserving inline sets/reps overrides & saved library items so timer/TTS/briefing always match!)
+    ranked_ex = []
+    seen_ranked = set()
+    if assigned_fitness_plan and assigned_fitness_plan.get("exercises"):
+        for ae in assigned_fitness_plan["exercises"]:
+            aid = ae.get("id")
+            if aid and aid not in seen_ranked:
+                ranked_ex.append({
+                    **ae,
+                    "matched_ailments": ae.get("matched_ailments") or [],
+                    "is_assigned": True,
                     "is_recommended": True,
-                    "is_custom": True,
                 })
-        ranked_ex = custom_merged + ranked_ex
+                seen_ranked.add(aid)
+    for re_item in base_ranked:
+        if re_item["id"] not in seen_ranked:
+            ranked_ex.append(re_item)
+            seen_ranked.add(re_item["id"])
     top_ex = ranked_ex[0]
 
     # Care Alerts & Persistent Urgent Alerts (configurable clinical thresholds)
@@ -7903,6 +7908,8 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 self._send_json({"error": "Please keep at least one exercise in the routine."}, 400)
                 return
+            ex_ids_set = set(ex_ids)
+            custom_exercises = [c for c in custom_exercises if c.get("id") in ex_ids_set]
             note_en = _apply_medical_safety_text(str(data.get("caregiver_note_en") or "")[:240], "en")
             note_hi = _apply_medical_safety_text(str(data.get("caregiver_note_hi") or note_en)[:240], "hi")
             p_en = _apply_medical_safety_text(str(data.get("plan_name_en") or tpl["name_en"]).strip()[:100], "en")
