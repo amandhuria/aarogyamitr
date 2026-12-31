@@ -710,6 +710,22 @@ def _run_live_smoke_test():
                 results["whatsapp"] = {"ok": True, "detail": f"Sender: {d.get('display_phone_number') or 'connected'} ({d.get('verified_name') or 'test'})"}
         except Exception as exc:
             results["whatsapp"] = {"ok": False, "detail": f"WhatsApp check failed: {_format_http_error(exc)}"}
+    # 4. Gemini/Imagen Image Models (read-only /v1beta/models discovery, zero quota burn)
+    if not gkey:
+        results["gemini_image"] = {"ok": False, "detail": "GEMINI_API_KEY not set (using Bevel SVG fallback)"}
+    else:
+        try:
+            disc_img = exercise_media.discover_gemini_image_models(gkey, force=True)
+            im_list = list(disc_img.get("imagen") or [])
+            gm_list = list(disc_img.get("gemini") or [])
+            all_img = im_list + gm_list
+            if all_img:
+                results["gemini_image"] = {"ok": True, "detail": f"Discovered: {', '.join(all_img[:5])}"}
+            else:
+                err_txt = f" ({disc_img.get('error')})" if disc_img.get("error") else ""
+                results["gemini_image"] = {"ok": False, "detail": f"No Imagen/Gemini-Image models enabled on key{err_txt}; using Bevel SVG v2 fallback"}
+        except Exception as exc:
+            results["gemini_image"] = {"ok": False, "detail": f"Image discovery failed: {str(exc)[:140]}"}
     return results
 
 
@@ -3509,8 +3525,16 @@ def _evaluate_urgent_vitals(cur, member_id, bp_sys, bp_dia, fbs, ppbs, spo2):
     return found
 
 
-_EXERCISE_IMG_API_RE = re.compile(r"^/api/exercise-image/([a-z0-9_-]{2,80}\.(?:jpg|jpeg|png|webp|svg))$")
+_EXERCISE_IMG_API_RE = re.compile(r"^/api/exercise-image/([a-z0-9_-]{2,80}\.(?:jpg|jpeg|png|webp|svg))(?:\?v=\d+)?$")
 _GENERATED_EX_IMG_LOCK = threading.Lock()
+
+
+def _version_exercise_image_url(url):
+    """Append cache-busting ?v=2 to generated .svg URLs so stale v1 browser caches refresh."""
+    u = str(url or "").strip()
+    if u.startswith("/api/exercise-image/") and u.endswith(".svg") and "?" not in u:
+        return f"{u}?v=2"
+    return u
 
 
 def _exercise_slug(name):
@@ -3553,7 +3577,7 @@ def _row_to_saved_exercise(r):
         "precautions_hi": r[23] or "दर्द या चक्कर महसूस होने पर तुरंत रुक जाएं।",
         "suitability_note_en": r[24] or "",
         "suitability_note_hi": r[25] or "",
-        "image_file": r[26] or "/exercises/chair_surya_namaskar.jpg",
+        "image_file": _version_exercise_image_url(r[26] or "/exercises/chair_surya_namaskar.jpg"),
         "source": r[27] or "wellness_engine",
         "use_count": int(r[28] or 1),
         "is_custom": True,
@@ -3809,6 +3833,8 @@ def _sanitize_custom_exercises(raw_list):
         is_valid_gen = bool(_EXERCISE_IMG_API_RE.match(img))
         if not (is_valid_static or is_valid_gen):
             img = default_img
+        else:
+            img = _version_exercise_image_url(img)
         try:
             strain_pts = round(max(1.0, min(21.0, float(item.get("strain_points") or (5.0 if wtype == "recovery" else (10.0 if wtype == "strength" else 13.0))))), 1)
         except Exception:
@@ -5552,7 +5578,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 pass
             self._send_json({
                 "status": "ok",
-                "version": "4.2.0-exercise-library-cache",
+                "version": "4.2.1-accurate-exercise-visuals",
                 "background_regulator": REGULATOR_ACTIVE,
                 "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
                 "gemini_model": _get_gemini_model(),
@@ -5569,21 +5595,67 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             if not re.match(r"^[a-z0-9_-]{2,80}\.(?:jpg|jpeg|png|webp|svg)$", fname):
                 self._send_json({"error": "Invalid image name"}, 400)
                 return
-            img_path = os.path.join(_generated_exercises_dir(), fname)
+            gen_dir = _generated_exercises_dir()
+            img_path = os.path.join(gen_dir, fname)
+            slug_part, ext = fname.rsplit(".", 1)
+            # If a raster upgrade (.jpg/.png/.webp) exists for this slug, prefer serving it directly
+            if ext == "svg":
+                for r_ext in ("jpg", "png", "webp"):
+                    r_path = os.path.join(gen_dir, f"{slug_part}.{r_ext}")
+                    if os.path.isfile(r_path) and os.path.getsize(r_path) > 500:
+                        img_path = r_path
+                        ext = r_ext
+                        break
             if not os.path.isfile(img_path):
                 self._send_json({"error": "Image not found"}, 404)
                 return
-            ext = fname.rsplit(".", 1)[1]
             if ext == "svg":
                 ctype = "image/svg+xml; charset=utf-8"
+                with open(img_path, "rb") as f:
+                    body = f.read()
+                # Transparently upgrade stale v1 SVGs on disk using metadata from saved_exercises
+                if exercise_media.SVG_VERSION_MARKER.encode("ascii") not in body[:512]:
+                    ex_name = slug_part.replace("_", " ")
+                    ex_muscles = ""
+                    ex_wtype = "recovery"
+                    ex_posture = "standing"
+                    try:
+                        _sc = sqlite3.connect(DB_PATH)
+                        _sr = _sc.execute(
+                            "SELECT name_en, target_muscles_en, workout_type, posture FROM saved_exercises WHERE slug = ? LIMIT 1",
+                            (slug_part,),
+                        ).fetchone()
+                        _sc.close()
+                        if _sr:
+                            ex_name = _sr[0] or ex_name
+                            ex_muscles = _sr[1] or ""
+                            ex_wtype = _sr[2] or "recovery"
+                            ex_posture = _sr[3] or "standing"
+                    except Exception:
+                        pass
+                    svg_txt = exercise_media.render_bevel_svg(ex_name, ex_muscles, ex_wtype, ex_posture)
+                    body = svg_txt.encode("utf-8")
+                    tmp_path = f"{img_path}.tmp.{os.getpid()}.{threading.get_ident()}"
+                    try:
+                        with open(tmp_path, "wb") as tf:
+                            tf.write(body)
+                        os.replace(tmp_path, img_path)
+                    except Exception:
+                        try:
+                            if os.path.exists(tmp_path):
+                                os.remove(tmp_path)
+                        except Exception:
+                            pass
+                cache_hdr = "public, max-age=300, must-revalidate"
             else:
                 ctype = "image/png" if ext == "png" else ("image/webp" if ext == "webp" else "image/jpeg")
-            with open(img_path, "rb") as f:
-                body = f.read()
+                with open(img_path, "rb") as f:
+                    body = f.read()
+                cache_hdr = "public, max-age=604800"
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "public, max-age=604800")
+            self.send_header("Cache-Control", cache_hdr)
             if ext == "svg":
                 self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
             self.end_headers()
@@ -7252,6 +7324,49 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             self._send_json({"success": True, "exercise": saved})
             return
 
+        # Refresh visual only for a saved exercise (zero text-AI rerun): POST /api/exercises/library/<ex_id>/refresh-image
+        if path.startswith("/api/exercises/library/") and path.endswith("/refresh-image"):
+            if user.get("role") != "child" and not _is_platform_admin(user):
+                conn.close()
+                self._send_json({"error": "Caregiver role required"}, 403)
+                return
+            ex_id = path[len("/api/exercises/library/"):-len("/refresh-image")].strip("/")
+            if not re.match(r"^[a-zA-Z0-9_-]{2,64}$", ex_id):
+                conn.close()
+                self._send_json({"error": "Invalid exercise ID"}, 400)
+                return
+            row = conn.execute(_SAVED_EX_SELECT + " WHERE id = ? LIMIT 1", (ex_id,)).fetchone()
+            if not row:
+                conn.close()
+                self._send_json({"error": "Exercise not found"}, 404)
+                return
+            if not _is_platform_admin(user) and row[3] is not None and row[3] != user.get("family_id"):
+                conn.close()
+                self._send_json({"error": "Permission denied"}, 403)
+                return
+            ex_dict = _row_to_saved_exercise(row)
+            new_img = exercise_media.resolve_exercise_image(
+                _generated_exercises_dir(),
+                ex_dict["name_en"],
+                target_muscles=ex_dict.get("target_muscles_en") or "",
+                workout_type=ex_dict.get("workout_type") or "recovery",
+                posture=ex_dict.get("posture") or "standing",
+                gemini_key=_get_gemini_key(),
+                allow_external_ai=True,
+                force_refresh=True,
+            )
+            new_img = _version_exercise_image_url(new_img)
+            conn.execute("UPDATE saved_exercises SET image_file = ?, updated_at = ? WHERE id = ?", (new_img, _utc_now_str(), ex_id))
+            conn.commit()
+            updated_row = conn.execute(_SAVED_EX_SELECT + " WHERE id = ? LIMIT 1", (ex_id,)).fetchone()
+            conn.close()
+            self._send_json({
+                "ok": True,
+                "exercise": _row_to_saved_exercise(updated_row),
+                "image_provider_status": dict(exercise_media.LAST_IMAGE_GEN_STATUS),
+            })
+            return
+
         # AI Exercise Generator (cache-first, zero-repeat-AI!): POST /api/member/<id>/generate-exercise
         if path.startswith("/api/member/") and path.endswith("/generate-exercise"):
             try:
@@ -8027,7 +8142,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 4.2.0-exercise-library-cache (Zero-Quota Bevel Visuals + Saved Library) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 4.2.1-accurate-exercise-visuals (Accurate Bevel Visuals + AI Image Discovery) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 

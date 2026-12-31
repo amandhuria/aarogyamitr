@@ -16,6 +16,8 @@ import base64
 import json
 import os
 import re
+import threading
+import time
 import urllib.request
 
 
@@ -25,6 +27,21 @@ _AMBER = "#E8A317"
 _CHAIR_FILL = "#DDE4EA"
 _CHAIR_STROKE = "#BAC6D1"
 
+SVG_VERSION_MARKER = "bevel-svg-v2"
+_GEMINI_IMG_CACHE_LOCK = threading.Lock()
+_GEMINI_IMG_MODEL_CACHE = {"ts": 0.0, "imagen": [], "gemini": [], "error": ""}
+LAST_IMAGE_GEN_STATUS = {"provider": "", "model": "", "ok": False, "detail": ""}
+
+
+def is_current_svg(path):
+    """Return True if an SVG file contains the current version marker."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(512)
+        return SVG_VERSION_MARKER.encode("ascii") in head
+    except Exception:
+        return False
+
 
 def slugify_exercise(name):
     s = re.sub(r"[^a-z0-9]+", "_", str(name or "").lower()).strip("_")[:56]
@@ -33,6 +50,7 @@ def slugify_exercise(name):
 
 def _svg_shell(body, defs_extra=""):
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="640" height="480" role="img" aria-label="Exercise illustration">
+  <!-- {SVG_VERSION_MARKER} -->
   <defs>
     <radialGradient id="floorShadow" cx="50%" cy="50%" r="50%">
       <stop offset="0%" stop-color="#1B2A41" stop-opacity="0.16"/>
@@ -479,8 +497,143 @@ def _pose_swimming():
     </g>''')
 
 
+def _pose_forward_lunge():
+    """Side-view athletic split-stance forward lunge (front knee ~90 deg, back knee lowered)."""
+    return _svg_shell(f'''
+    <!-- pose:forward_lunge -->
+    <g>
+      <!-- Back leg (trailing, lowered knee) -->
+      {_limb(292, 232, 224, 314, 24)}
+      {_limb(224, 314, 166, 376, 20)}
+      <line x1="152" y1="382" x2="180" y2="382" stroke="url(#bodyGrad)" stroke-width="13" stroke-linecap="round"/>
+      <!-- Upright torso -->
+      {_limb(298, 228, 304, 130, 44)}
+      <!-- Front leg (leading, bent ~90 degrees) -->
+      {_limb(306, 228, 396, 250, 26)}
+      {_limb(396, 250, 396, 374, 22)}
+      <line x1="384" y1="382" x2="432" y2="382" stroke="url(#bodyGrad)" stroke-width="14" stroke-linecap="round"/>
+      <!-- Arms bent gently at hips/sides for balance -->
+      {_limb(302, 146, 268, 198, 18)}
+      {_limb(268, 198, 294, 224, 16)}
+      {_limb(308, 146, 344, 196, 18)}
+      {_limb(344, 196, 326, 224, 16)}
+      {_head(308, 94, 23)}
+      <!-- Primary muscle glows: front quad, glute, and trailing thigh -->
+      {_glow(352, 240, 32, 18, 12)}
+      {_glow(294, 228, 24, 20)}
+      {_tglow(258, 276, 28, 16, -48)}
+      <!-- Vertical descent & rise arrows -->
+      {_arrow("M 468 206 L 468 290")}
+      {_arrow("M 488 290 L 488 206")}
+    </g>''')
+
+
+def _pose_pushup_floor():
+    """Diagonal athletic floor push-up pose with chest/triceps/shoulder activation."""
+    return _svg_shell(f'''
+    <!-- pose:pushup_floor -->
+    <rect x="110" y="352" width="420" height="12" rx="6" fill="#DCE5EC"/>
+    <g>
+      <!-- Straight torso & legs -->
+      {_limb(216, 266, 352, 304, 42)}
+      {_limb(352, 304, 482, 344, 24)}
+      <line x1="478" y1="344" x2="500" y2="352" stroke="url(#bodyGrad)" stroke-width="14" stroke-linecap="round"/>
+      <!-- Bent arms supporting chest -->
+      {_limb(226, 270, 200, 306, 20)}
+      {_limb(200, 306, 214, 348, 18)}
+      {_head(178, 248, 22)}
+      {_glow(232, 272, 28, 18, 15)}
+      {_glow(214, 294, 18, 22)}
+      {_tglow(318, 294, 36, 14, 15)}
+      {_arrow("M 262 204 L 262 260")}
+      {_arrow("M 282 260 L 282 204")}
+    </g>''')
+
+
+def _pose_glute_bridge():
+    """Supine glute bridge on mat with shoulders grounded and hips lifted."""
+    return _svg_shell(f'''
+    <!-- pose:glute_bridge -->
+    <rect x="110" y="352" width="420" height="12" rx="6" fill="#DCE5EC"/>
+    <g>
+      <!-- Grounded head and shoulders -->
+      {_head(160, 326, 22)}
+      {_limb(194, 336, 316, 268, 42)}
+      <!-- Bent knees down to feet -->
+      {_limb(316, 268, 412, 244, 26)}
+      {_limb(412, 244, 446, 344, 22)}
+      <line x1="436" y1="348" x2="478" y2="348" stroke="url(#bodyGrad)" stroke-width="13" stroke-linecap="round"/>
+      <!-- Arm flat along mat -->
+      {_limb(204, 342, 322, 346, 16)}
+      {_glow(318, 270, 32, 20, -14)}
+      {_tglow(366, 256, 28, 16, -14)}
+      {_arrow("M 316 334 L 316 286")}
+    </g>''')
+
+
+def _pose_calf_raise():
+    """Standing tall raising onto tiptoes with calf activation."""
+    return _svg_shell(f'''
+    <!-- pose:calf_raise -->
+    <g>
+      {_limb(320, 234, 320, 128, 48)}
+      {_limb(300, 146, 280, 236, 18)}
+      {_limb(340, 146, 360, 236, 18)}
+      {_limb(304, 238, 302, 362, 23)}
+      {_limb(336, 238, 338, 362, 23)}
+      <!-- Heels lifted onto toes -->
+      <line x1="292" y1="364" x2="318" y2="386" stroke="url(#bodyGrad)" stroke-width="14" stroke-linecap="round"/>
+      <line x1="328" y1="364" x2="354" y2="386" stroke="url(#bodyGrad)" stroke-width="14" stroke-linecap="round"/>
+      {_head(320, 92, 23)}
+      {_glow(300, 328, 16, 26)}
+      {_glow(340, 328, 16, 26)}
+      {_tglow(320, 278, 24, 16)}
+      {_arrow("M 248 378 L 248 312")}
+      {_arrow("M 392 378 L 392 312")}
+    </g>''')
+
+
+def _pose_neck_shoulder():
+    """Upper-body standing/seated neutral posture with neck & shoulder mobility glow."""
+    return _svg_shell(f'''
+    <!-- pose:neck_shoulder -->
+    <g>
+      {_limb(320, 280, 320, 152, 62)}
+      {_limb(284, 164, 250, 258, 22)}
+      {_limb(356, 164, 390, 258, 22)}
+      {_limb(320, 152, 320, 126, 22)}
+      {_head(328, 100, 28)}
+      {_limb(296, 284, 288, 386, 28)}
+      {_limb(344, 284, 352, 386, 28)}
+      {_glow(320, 146, 36, 18)}
+      {_tglow(284, 166, 20, 18)}
+      {_tglow(356, 166, 20, 18)}
+      {_arrow("M 272 82 Q 320 46 372 82")}
+    </g>''')
+
+
+def _pose_yoga_stretch():
+    """Flowing yoga/tai-chi standing reach with elevated arms and spine elongation."""
+    return _svg_shell(f'''
+    <!-- pose:yoga_stretch -->
+    <g>
+      {_limb(320, 238, 320, 134, 46)}
+      {_limb(304, 242, 276, 378, 24)}
+      {_limb(336, 242, 364, 378, 24)}
+      {_limb(298, 146, 244, 90, 18)}
+      {_limb(342, 146, 396, 90, 18)}
+      {_head(320, 98, 22)}
+      {_glow(320, 186, 30, 34)}
+      {_tglow(274, 122, 20, 24, -40)}
+      {_tglow(366, 122, 20, 24, 40)}
+      {_arrow("M 218 170 Q 212 108 238 66")}
+      {_arrow("M 422 170 Q 428 108 402 66")}
+    </g>''')
+
+
 def _pose_dumbbell_strength():
     return _svg_shell(f'''
+    <!-- pose:dumbbell_strength -->
     <g>
       {_limb(320, 236, 320, 134, 52)}
       {_limb(302, 242, 294, 384, 24)}
@@ -521,56 +674,127 @@ _EXACT_RENDERERS = {
 }
 
 
+def _match_keywords(text, keywords):
+    """Word-boundary matcher for ASCII phrases; direct substring for non-ASCII (e.g. Hindi)."""
+    if not text:
+        return False
+    for kw in keywords:
+        if all(ord(ch) < 128 for ch in kw):
+            if re.search(r"(?<![a-z])" + re.escape(kw) + r"(?![a-z])", text):
+                return True
+        else:
+            if kw in text:
+                return True
+    return False
+
+
+def _match_pose(text):
+    """Match an exercise description string to the best anatomical pose renderer, or None."""
+    if not text:
+        return None
+    cleaned = text.lower()
+    # 1. Cycling
+    if _match_keywords(cleaned, ("cycle", "cycling", "bike", "biking", "bicycle", "pedal", "pedaling", "spin", "spinning", "साइकिल")):
+        return _pose_road_cycling
+    # 2. Swimming
+    if _match_keywords(cleaned, ("swim", "swimming", "pool", "freestyle", "backstroke", "breaststroke", "aqua", "तैराकी")):
+        return _pose_swimming
+    # 3. Lunges (must precede squats and any equipment checks)
+    if _match_keywords(cleaned, ("lunge", "lunges", "forward lunge", "reverse lunge", "walking lunge", "split squat", "chair lunge", "लंजेस", "लंज")):
+        return _pose_forward_lunge
+    # 4. Mini/supported/chair squat
+    if _match_keywords(cleaned, ("mini squat", "supported squat", "chair squat", "sit to stand", "sit-to-stand")):
+        return _pose_supported_mini_squat
+    # 5. Squats
+    if _match_keywords(cleaned, ("squat", "squats", "स्क्वाट")):
+        return _pose_bodyweight_squat
+    # 6. Push-ups
+    if _match_keywords(cleaned, ("pushup", "pushups", "push-up", "push-ups", "push up", "push ups", "पुशअप")):
+        return _pose_pushup_floor
+    # 7. Glute / hip bridge
+    if _match_keywords(cleaned, ("bridge", "bridges", "glute bridge", "hip thrust", "ब्रिज")):
+        return _pose_glute_bridge
+    # 8. Plank / core hold / crunch / dead bug
+    if _match_keywords(cleaned, ("plank", "planks", "core hold", "crunch", "crunches", "dead bug", "bird dog", "प्लैंक")):
+        return _pose_plank_core
+    # 9. Calf raise / heel raise
+    if _match_keywords(cleaned, ("calf raise", "calf raises", "heel raise", "heel raises", "tiptoe", "tiptoes")):
+        return _pose_calf_raise
+    # 10. Step / stair
+    if _match_keywords(cleaned, ("stair", "stairs", "step-up", "step-ups", "step up", "step ups", "step tap", "सीढ़ी")):
+        return _pose_gentle_stair_tap
+    # 11. Band / row / pull
+    if _match_keywords(cleaned, ("row", "rows", "rowing", "band", "pull-apart", "towel pull", "बैंड")):
+        return _pose_light_band_row
+    # 12. Wall angel / wall slide
+    if _match_keywords(cleaned, ("wall angel", "wall posture", "wall slide")):
+        return _pose_wall_angel_glide
+    # 13. Side leg lift / abductor
+    if _match_keywords(cleaned, ("side leg", "leg lift", "leg raise", "abductor")):
+        return _pose_side_leg_lift
+    # 14. Single-leg balance / heel-to-toe
+    if _match_keywords(cleaned, ("single-leg", "single leg", "one leg", "heel-to-toe", "heel to toe", "tandem", "balance")):
+        return _pose_single_leg_stand
+    # 15. Cat-cow / spine / back mobility
+    if _match_keywords(cleaned, ("cat-cow", "cat cow", "spine", "spinal", "back stretch", "back mobility", "पीठ", "रीढ़")):
+        return _pose_seated_cat_cow
+    # 16. Chest opener / posture
+    if _match_keywords(cleaned, ("chest opener", "pec stretch", "posture")):
+        return _pose_seated_chest_opener
+    # 17. Marching / high knees
+    if _match_keywords(cleaned, ("march", "marching", "high knees", "मार्च")):
+        return _pose_seated_marching
+    # 18. Heel slide / leg slide / knee extension
+    if _match_keywords(cleaned, ("heel slide", "leg slide", "knee extension", "leg extension")):
+        return _pose_seated_leg_slides
+    # 19. Hamstring / calf / leg stretch
+    if _match_keywords(cleaned, ("hamstring", "calf stretch", "leg stretch", "quad stretch", "stretch", "stretching")):
+        return _pose_seated_hamstring_stretch
+    # 20. Clam / seated hip abduction / knee press
+    if _match_keywords(cleaned, ("clam", "clamshell", "hip abduction", "knee press")):
+        return _pose_seated_hip_abduction
+    # 21. Neck / shoulder rolls / arm raises
+    if _match_keywords(cleaned, ("neck", "shoulder roll", "shoulder rolls", "shoulder circle", "shoulder circles", "arm raise", "arm raises", "arm circle", "arm circles", "traps", "गर्दन", "कंधा")):
+        return _pose_neck_shoulder
+    # 22. Wrist / finger / hand / grip / ankle
+    if _match_keywords(cleaned, ("wrist", "finger", "fingers", "hand", "grip", "ankle", "ankles", "कलाई", "टखना")):
+        return _pose_wrist_finger_mobility
+    # 23. Yoga / surya namaskar / tai chi / pilates
+    if _match_keywords(cleaned, ("yoga", "surya", "namaskar", "tai chi", "pilates", "asana", "योग", "आसन")):
+        return _pose_yoga_stretch
+    # 24. Breathing / pranayama / meditation / cool-down
+    if _match_keywords(cleaned, ("breath", "breathing", "pranayama", "anulom", "bhramari", "meditat", "meditation", "cool-down", "cooldown", "relax", "relaxation", "श्वास", "प्राणायाम")):
+        return _pose_box_breathing
+    # 25. Walk / jog / run / sprint / cardio / skipping / jumping
+    if _match_keywords(cleaned, ("jog", "jogging", "run", "running", "sprint", "walk", "walking", "brisk", "skipping", "jump rope", "jumping jack", "jumping jacks", "burpee", "burpees", "cardio", "दौड़", "सैर")):
+        return _pose_tempo_walk_jog
+    # 26. Equipment strength LAST (explicitly strip 'bodyweight' / 'body weight' first)
+    eq_text = re.sub(r"\bbody[\s-]*weight\b", " ", cleaned)
+    if _match_keywords(eq_text, ("dumbbell", "dumbbells", "barbell", "kettlebell", "bicep curl", "bicep curls", "hammer curl", "curl", "curls", "overhead press", "shoulder press", "chest press", "bench press", "deadlift", "deadlifts", "free weights", "weight training", "weight lifting", "बांह")):
+        return _pose_dumbbell_strength
+    return None
+
+
 def render_bevel_svg(exercise_name, target_muscles="", workout_type="recovery", posture="standing", exercise_id=""):
     """Render a deterministic zero-quota Bevel-style anatomical SVG illustration."""
     if exercise_id in _EXACT_RENDERERS:
         return _EXACT_RENDERERS[exercise_id]()
-    blob = f"{exercise_name or ''} {target_muscles or ''}".lower()
-    if any(k in blob for k in ("cycl", "bike", "bicycle", "pedal", "साइकिल")):
-        return _pose_road_cycling()
-    if any(k in blob for k in ("swim", "pool", "freestyle", "तैराकी")):
-        return _pose_swimming()
-    if any(k in blob for k in ("plank", "pushup", "push-up", "core hold", "bridge", "प्लैंक")):
-        return _pose_plank_core()
-    if any(k in blob for k in ("dumbbell", "weight", "curl", "press", "deadlift", "gym", "बांह")):
-        return _pose_dumbbell_strength()
-    if any(k in blob for k in ("mini squat", "supported squat")):
-        return _pose_supported_mini_squat()
-    if any(k in blob for k in ("squat", "lunge", "स्क्वाट")):
-        return _pose_bodyweight_squat()
-    if any(k in blob for k in ("step", "stair", "सीढ़ी")):
-        return _pose_gentle_stair_tap()
-    if any(k in blob for k in ("row", "band", "towel", "बैंड")):
-        return _pose_light_band_row()
-    if any(k in blob for k in ("angel", "wall posture", "wall slide")):
-        return _pose_wall_angel_glide()
-    if any(k in blob for k in ("side leg", "abductor")):
-        return _pose_side_leg_lift()
-    if any(k in blob for k in ("single-leg", "single leg", "one leg", "balance")):
-        return _pose_single_leg_stand()
-    if any(k in blob for k in ("cat-cow", "cat cow", "spine", "back", "पीठ", "रीढ़")):
-        return _pose_seated_cat_cow()
-    if any(k in blob for k in ("chest", "opener", "posture")):
-        return _pose_seated_chest_opener()
-    if any(k in blob for k in ("march", "मार्च")):
-        return _pose_seated_marching()
-    if any(k in blob for k in ("heel slide", "leg slide")):
-        return _pose_seated_leg_slides()
-    if any(k in blob for k in ("hamstring", "calf stretch", "leg stretch", "stretch")):
-        return _pose_seated_hamstring_stretch()
-    if any(k in blob for k in ("clam", "hip abduction", "knee press")):
-        return _pose_seated_hip_abduction()
-    if any(k in blob for k in ("wrist", "finger", "hand", "grip", "कलाई")):
-        return _pose_wrist_finger_mobility()
-    if any(k in blob for k in ("breath", "calm", "meditat", "cool-down", "cooldown", "pranayama", "श्वास")):
-        return _pose_box_breathing()
-    if any(k in blob for k in ("jog", "run", "walk", "cardio", "दौड़", "सैर")):
-        return _pose_tempo_walk_jog()
+    name_text = str(exercise_name or "").lower()
+    muscles_text = str(target_muscles or "").lower()
+    # Match exercise_name FIRST so muscle labels (e.g., Balance/Back/Core) never hijack the pose
+    renderer = _match_pose(name_text)
+    if renderer is not None:
+        return renderer()
+    renderer = _match_pose(muscles_text)
+    if renderer is not None:
+        return renderer()
     wtype = str(workout_type or "recovery").lower()
     if wtype == "cardio":
         return _pose_tempo_walk_jog()
     if wtype == "strength":
-        return _pose_dumbbell_strength() if posture != "seated" else _pose_light_band_row()
+        if re.search(r"\bbody[\s-]*weight\b", name_text):
+            return _pose_bodyweight_squat()
+        return _pose_light_band_row() if posture == "seated" else _pose_dumbbell_strength()
     return _pose_seated_cat_cow() if posture == "seated" else _pose_box_breathing()
 
 
@@ -586,44 +810,107 @@ def _build_ai_prompt(exercise_name, target_muscles, workout_type, posture):
     )
 
 
+def discover_gemini_image_models(gemini_key, force=False):
+    """Auto-discover active Imagen and Gemini Image models via /v1beta/models (6h cache)."""
+    if not gemini_key:
+        return {"imagen": [], "gemini": [], "error": "no_key"}
+    now = time.time()
+    with _GEMINI_IMG_CACHE_LOCK:
+        if not force and (now - _GEMINI_IMG_MODEL_CACHE["ts"]) < 21600 and (_GEMINI_IMG_MODEL_CACHE["imagen"] or _GEMINI_IMG_MODEL_CACHE["gemini"]):
+            return {
+                "imagen": list(_GEMINI_IMG_MODEL_CACHE["imagen"]),
+                "gemini": list(_GEMINI_IMG_MODEL_CACHE["gemini"]),
+                "error": _GEMINI_IMG_MODEL_CACHE["error"],
+            }
+    imagen_models = []
+    gemini_models = []
+    err_msg = ""
+    try:
+        req = urllib.request.Request(
+            "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+            headers={"x-goog-api-key": gemini_key},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        for m in payload.get("models") or []:
+            raw_name = str(m.get("name") or "")
+            short = raw_name.split("/", 1)[1] if "/" in raw_name else raw_name
+            low = short.lower()
+            methods = set(m.get("supportedGenerationMethods") or [])
+            if low.startswith("imagen-") and ("predict" in methods or not methods):
+                imagen_models.append(short)
+            elif low.startswith("gemini-") and "image" in low and "generateContent" in methods:
+                gemini_models.append(short)
+        imagen_models.sort(reverse=True)
+        gemini_models.sort(reverse=True)
+    except Exception as exc:
+        err_msg = f"{type(exc).__name__}: {str(exc)[:140]}"
+    with _GEMINI_IMG_CACHE_LOCK:
+        _GEMINI_IMG_MODEL_CACHE["ts"] = now
+        _GEMINI_IMG_MODEL_CACHE["imagen"] = imagen_models
+        _GEMINI_IMG_MODEL_CACHE["gemini"] = gemini_models
+        _GEMINI_IMG_MODEL_CACHE["error"] = err_msg
+    return {"imagen": list(imagen_models), "gemini": list(gemini_models), "error": err_msg}
+
+
+def _set_img_status(provider, model, ok, detail):
+    LAST_IMAGE_GEN_STATUS["provider"] = provider
+    LAST_IMAGE_GEN_STATUS["model"] = model
+    LAST_IMAGE_GEN_STATUS["ok"] = bool(ok)
+    LAST_IMAGE_GEN_STATUS["detail"] = str(detail)[:220]
+
+
 def _try_external_ai_image(prompt, gemini_key=""):
     """Try optional raster AI providers in priority order; returns (bytes, ext) or (None, None)."""
-    # 1. Google Imagen / Gemini Image
+    # 1. Google Imagen / Gemini Image (auto-discovered active models)
     if gemini_key:
-        try:
-            url = "https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict"
-            body = json.dumps({
-                "instances": [{"prompt": prompt}],
-                "parameters": {"sampleCount": 1, "aspectRatio": "4:3"},
-            }).encode("utf-8")
-            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key})
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                preds = json.loads(resp.read().decode("utf-8")).get("predictions") or []
-            if preds and preds[0].get("bytesBase64Encoded"):
-                raw = base64.b64decode(preds[0]["bytesBase64Encoded"])
-                if len(raw) > 1024:
-                    return raw, "jpg"
-        except Exception:
-            pass
-        try:
-            url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent"
-            body = json.dumps({
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"responseModalities": ["IMAGE"]},
-            }).encode("utf-8")
-            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key})
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                parts = (((json.loads(resp.read().decode("utf-8")).get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
-            for p in parts:
-                inline = (p.get("inlineData") or p.get("inline_data")) if isinstance(p, dict) else None
-                if isinstance(inline, dict) and inline.get("data"):
-                    mime = str(inline.get("mimeType") or inline.get("mime_type") or "image/jpeg").lower()
-                    ext = "png" if "png" in mime else ("webp" if "webp" in mime else "jpg")
-                    raw = base64.b64decode(inline["data"])
+        disc = discover_gemini_image_models(gemini_key)
+        imagen_list = list(disc.get("imagen") or [])
+        gemini_list = list(disc.get("gemini") or [])
+        if not imagen_list and not gemini_list:
+            imagen_list = ["imagen-4.0-fast-generate-001", "imagen-3.0-generate-002"]
+            gemini_list = ["gemini-2.5-flash-image", "gemini-2.0-flash-preview-image-generation"]
+
+        for model_name in imagen_list[:3]:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:predict"
+                body = json.dumps({
+                    "instances": [{"prompt": prompt}],
+                    "parameters": {"sampleCount": 1, "aspectRatio": "4:3"},
+                }).encode("utf-8")
+                req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key})
+                with urllib.request.urlopen(req, timeout=14) as resp:
+                    preds = json.loads(resp.read().decode("utf-8")).get("predictions") or []
+                if preds and preds[0].get("bytesBase64Encoded"):
+                    raw = base64.b64decode(preds[0]["bytesBase64Encoded"])
                     if len(raw) > 1024:
-                        return raw, ext
-        except Exception:
-            pass
+                        _set_img_status("imagen", model_name, True, f"Generated {len(raw)} bytes")
+                        return raw, "jpg"
+            except Exception as exc:
+                _set_img_status("imagen", model_name, False, f"{type(exc).__name__}: {str(exc)[:120]}")
+
+        for model_name in gemini_list[:3]:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                body = json.dumps({
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+                }).encode("utf-8")
+                req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key})
+                with urllib.request.urlopen(req, timeout=14) as resp:
+                    parts = (((json.loads(resp.read().decode("utf-8")).get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+                for p in parts:
+                    inline = (p.get("inlineData") or p.get("inline_data")) if isinstance(p, dict) else None
+                    if isinstance(inline, dict) and inline.get("data"):
+                        mime = str(inline.get("mimeType") or inline.get("mime_type") or "image/jpeg").lower()
+                        ext = "png" if "png" in mime else ("webp" if "webp" in mime else "jpg")
+                        raw = base64.b64decode(inline["data"])
+                        if len(raw) > 1024:
+                            _set_img_status("gemini_image", model_name, True, f"Generated {len(raw)} bytes")
+                            return raw, ext
+                _set_img_status("gemini_image", model_name, False, "No inline image returned")
+            except Exception as exc:
+                _set_img_status("gemini_image", model_name, False, f"{type(exc).__name__}: {str(exc)[:120]}")
 
     # 2. HuggingFace Inference API (optional HF_API_TOKEN)
     hf_tok = (os.environ.get("HF_API_TOKEN") or "").strip()
@@ -638,9 +925,10 @@ def _try_external_ai_image(prompt, gemini_key=""):
             with urllib.request.urlopen(req, timeout=12) as resp:
                 raw = resp.read()
             if len(raw) > 2048 and resp.headers.get("Content-Type", "").startswith("image/"):
+                _set_img_status("huggingface", "FLUX.1-schnell", True, f"Generated {len(raw)} bytes")
                 return raw, "jpg"
-        except Exception:
-            pass
+        except Exception as exc:
+            _set_img_status("huggingface", "FLUX.1-schnell", False, f"{type(exc).__name__}: {str(exc)[:120]}")
 
     # 3. OpenAI gpt-image-1 (optional OPENAI_API_KEY)
     oai_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
@@ -657,9 +945,10 @@ def _try_external_ai_image(prompt, gemini_key=""):
             if data and data[0].get("b64_json"):
                 raw = base64.b64decode(data[0]["b64_json"])
                 if len(raw) > 2048:
+                    _set_img_status("openai", "gpt-image-1", True, f"Generated {len(raw)} bytes")
                     return raw, "png"
-        except Exception:
-            pass
+        except Exception as exc:
+            _set_img_status("openai", "gpt-image-1", False, f"{type(exc).__name__}: {str(exc)[:120]}")
 
     return None, None
 
@@ -673,14 +962,19 @@ def resolve_exercise_image(
     gemini_key="",
     allow_external_ai=True,
     exercise_id="",
+    force_refresh=False,
 ):
-    """Cache-first resolver: returns existing cached file, optional AI raster, or persistent Bevel SVG."""
+    """Cache-first resolver: returns existing raster/current v2 SVG, optional AI raster, or persistent Bevel SVG."""
     os.makedirs(cache_dir, exist_ok=True)
     slug = slugify_exercise(exercise_name)
-    for ext in ("jpg", "png", "webp", "svg"):
-        candidate = os.path.join(cache_dir, f"{slug}.{ext}")
-        if os.path.isfile(candidate) and os.path.getsize(candidate) > 500:
-            return f"/api/exercise-image/{slug}.{ext}"
+    if not force_refresh:
+        for ext in ("jpg", "png", "webp"):
+            candidate = os.path.join(cache_dir, f"{slug}.{ext}")
+            if os.path.isfile(candidate) and os.path.getsize(candidate) > 500:
+                return f"/api/exercise-image/{slug}.{ext}"
+        svg_candidate = os.path.join(cache_dir, f"{slug}.svg")
+        if os.path.isfile(svg_candidate) and os.path.getsize(svg_candidate) > 500 and is_current_svg(svg_candidate):
+            return f"/api/exercise-image/{slug}.svg"
 
     if allow_external_ai and (gemini_key or os.environ.get("HF_API_TOKEN") or os.environ.get("OPENAI_API_KEY")):
         prompt = _build_ai_prompt(exercise_name, target_muscles, workout_type, posture)

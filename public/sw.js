@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aarogyamitr-v21';
+const CACHE_NAME = 'aarogyamitr-v22';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
