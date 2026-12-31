@@ -3934,17 +3934,22 @@ def _resolve_fitness_tier(profile, requested_level=None, state=None):
     ailments = set(profile.get("ailments") or [])
     jp = ((state or {}).get("journal") or {}).get("joint_pain_level")
     rec_zone = (((state or {}).get("systems") or {}).get("recovery") or {}).get("zone")
+    genuine_red = (rec_zone == "red") and (
+        bool((state or {}).get("has_metrics_today"))
+        or bool((state or {}).get("is_demo"))
+        or bool((state or {}).get("urgent_alerts"))
+    )
     has_high_risk = bool(
         age >= 75
         or (ailments & {"heart", "osteoporosis"})
         or (jp is not None and int(jp) >= 4)
-        or rec_zone == "red"
+        or genuine_red
         or (age >= 65 and "joint_pain" in ailments)
     )
     if req in ("athletic", "moderate", "gentle"):
         if has_high_risk and req == "athletic":
             return "gentle"
-        if has_high_risk and (ailments & {"heart", "osteoporosis"} or (jp is not None and int(jp) >= 4) or rec_zone == "red"):
+        if (ailments & {"heart", "osteoporosis"}) or (jp is not None and int(jp) >= 4) or genuine_red:
             return "gentle"
         return req
     if has_high_risk:
@@ -4080,8 +4085,43 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", inte
     lv = ((state.get("vitals") or {}).get("latest") or {})
     slp = ((state.get("systems") or {}).get("sleep") or {}).get("hours")
     jp = ((state.get("journal") or {}).get("joint_pain_level"))
-    recovery_zone = ((state.get("systems") or {}).get("recovery") or {}).get("zone") or "green"
+    recovery_zone = ((state.get("systems") or {}).get("recovery") or {}).get("zone") or "unknown"
+    recovery_ctx = "no metrics logged today (normal baseline)" if recovery_zone == "unknown" else recovery_zone
+    downgrade_reasons_en, downgrade_reasons_hi = [], []
+    req_lvl = str(intensity_level or "auto").strip().lower()
+    if req_lvl in ("moderate", "athletic") and tier == "gentle":
+        ail_set = set(ailments)
+        if "heart" in ail_set:
+            downgrade_reasons_en.append("heart condition")
+            downgrade_reasons_hi.append("हृदय समस्या")
+        if "osteoporosis" in ail_set:
+            downgrade_reasons_en.append("osteoporosis")
+            downgrade_reasons_hi.append("ऑस्टियोपोरोसिस")
+        if age >= 75 and req_lvl == "athletic":
+            downgrade_reasons_en.append(f"age {age}")
+            downgrade_reasons_hi.append(f"उम्र {age}")
+        if age >= 65 and "joint_pain" in ail_set and req_lvl == "athletic":
+            downgrade_reasons_en.append("joint pain")
+            downgrade_reasons_hi.append("जोड़ों का दर्द")
+        if jp is not None and int(jp) >= 4:
+            downgrade_reasons_en.append(f"joint pain {jp}/5")
+            downgrade_reasons_hi.append(f"जोड़ों का दर्द {jp}/5")
+        if recovery_zone == "red" and (state.get("has_metrics_today") or state.get("is_demo") or state.get("urgent_alerts")):
+            downgrade_reasons_en.append("low/urgent recovery")
+            downgrade_reasons_hi.append("कम/अत्यावश्यक रिकवरी")
     ai_err_msg = ""
+
+    def _apply_downgrade_notice(ex_obj):
+        if downgrade_reasons_en and isinstance(ex_obj, dict):
+            rs_en = ", ".join(downgrade_reasons_en)
+            rs_hi = ", ".join(downgrade_reasons_hi)
+            prefix_en = f"Adjusted from {req_lvl} to Gentle for safety ({rs_en}). "
+            prefix_hi = f"सुरक्षा हेतु {req_lvl} से सरल स्तर किया गया ({rs_hi})। "
+            if not str(ex_obj.get("suitability_note_en") or "").startswith("Adjusted from"):
+                ex_obj["suitability_note_en"] = prefix_en + str(ex_obj.get("suitability_note_en") or "")
+            if not str(ex_obj.get("suitability_note_hi") or "").startswith("सुरक्षा हेतु"):
+                ex_obj["suitability_note_hi"] = prefix_hi + str(ex_obj.get("suitability_note_hi") or "")
+        return ex_obj
 
     if tier == "athletic":
         tier_guidance = (
@@ -4091,7 +4131,8 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", inte
     elif tier == "moderate":
         tier_guidance = (
             f"Design a balanced, moderate-intensity {exercise_name} workout appropriate for a {age}-year-old with '{activity}' fitness level. "
-            "Use normal real-world form (not chair-bound unless requested) with sensible pacing and safety cues."
+            "Do NOT convert into a chair-supported or senior-seated modification unless the user explicitly asked for chair/seated. "
+            "Use real standing/active form, authentic name, sets/reps, and duration with sensible pacing and safety cues."
         )
     else:
         tier_guidance = (
@@ -4108,7 +4149,7 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", inte
                 f"fitness/activity level: {activity}, target intensity tier: {tier}, "
                 f"ailments: {', '.join(ailments) if ailments else 'none listed'}, BP: {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, "
                 f"fasting sugar: {lv.get('blood_sugar_fasting')} mg/dL, SpO2: {lv.get('spo2')}%, resting HR: {lv.get('resting_hr')} bpm, "
-                f"sleep: {slp}h, joint pain: {jp}/5, recovery zone: {recovery_zone}). "
+                f"sleep: {slp}h, joint pain: {jp}/5, recovery zone: {recovery_ctx}). "
                 "STRICT SAFETY RULES: NEVER diagnose conditions, NEVER prescribe or change medications or doses. "
                 f"{tier_guidance}\n"
                 f"Requested activity/exercise: {ex_name}. Extra goal note: {goal_clean or 'none'}.\n"
@@ -4130,7 +4171,7 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", inte
                 parsed["name_en"] = ex_name.title()
             san = _sanitize_custom_exercises([parsed])
             if san:
-                safe_ex = _apply_frail_exercise_filter(san[0], profile)
+                safe_ex = _apply_downgrade_notice(_apply_frail_exercise_filter(san[0], profile))
                 safe_ex["image_file"] = _generate_or_match_exercise_image(
                     safe_ex.get("name_en") or ex_name,
                     target_muscles=safe_ex.get("target_muscles_en") or "",
@@ -4388,7 +4429,7 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", inte
             "suitability_note_hi": f"उम्र {age} व '{activity}' स्तर के अनुसार {tier} तीव्रता।",
         }
 
-    san = _sanitize_custom_exercises([data_fb])[0]
+    san = _apply_downgrade_notice(_sanitize_custom_exercises([data_fb])[0])
     san["image_file"] = _generate_or_match_exercise_image(
         san.get("name_en") or ex_name,
         target_muscles=san.get("target_muscles_en") or "",
@@ -4425,7 +4466,8 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note="", 
                 },
             }
     tier = _resolve_fitness_tier(profile, intensity_level, state=state)
-    recovery_zone = ((state.get("systems") or {}).get("recovery") or {}).get("zone") or "green"
+    recovery_zone = ((state.get("systems") or {}).get("recovery") or {}).get("zone") or "unknown"
+    recovery_ctx = "no metrics logged today (normal baseline)" if recovery_zone == "unknown" else recovery_zone
     lv = ((state.get("vitals") or {}).get("latest") or {})
     slp = ((state.get("systems") or {}).get("sleep") or {}).get("hours")
     jp = ((state.get("journal") or {}).get("joint_pain_level"))
@@ -4445,7 +4487,7 @@ def _suggest_plan_for_member(profile, state, plan_type="fitness", goal_note="", 
                 f"conditions/ailments: {', '.join(ailments) if ailments else 'none listed'}, "
                 f"diet: {profile.get('dietary_preference')}, latest BP: {lv.get('bp_systolic')}/{lv.get('bp_diastolic')}, "
                 f"fasting sugar: {lv.get('blood_sugar_fasting')} mg/dL, SpO2: {lv.get('spo2')}%, resting HR: {lv.get('resting_hr')} bpm, "
-                f"sleep: {slp}h, joint pain: {jp}/5, recovery zone: {recovery_zone}. Goal note: {goal_clean or 'balanced daily fitness'}."
+                f"sleep: {slp}h, joint pain: {jp}/5, recovery zone: {recovery_ctx}. Goal note: {goal_clean or 'balanced daily fitness'}."
             )
             if plan_type == "fitness":
                 if tier in ("athletic", "moderate"):
@@ -5043,13 +5085,16 @@ def compute_member_state(conn, member_id):
     h_score = 70 + (8 if habits.get("medicines_on_time") else 0) + (8 if habits.get("pranayama") else 0) + (6 if habits.get("afternoon_nap") or nap_minutes >= 15 else 0) + (5 if habits.get("morning_sunlight") else 0) - (12 if habits.get("late_dinner") else 0) - (10 if habits.get("high_salt_snack") else 0) - max(0, (_jp - 2) * 6)
     h_score = max(20, min(100, h_score))
     recovery_score = min(99, max(1, round(hrv_z_score * 0.35 + rhr_z_score * 0.20 + sleep_score * 0.30 + h_score * 0.15))) if (has_metrics_today or is_demo_member) else 0
-    recovery_zone = "green" if recovery_score >= 67 else ("yellow" if recovery_score >= 34 else "red")
+    if not (has_metrics_today or is_demo_member):
+        recovery_zone = "unknown"
+    else:
+        recovery_zone = "green" if recovery_score >= 67 else ("yellow" if recovery_score >= 34 else "red")
 
     # Adaptive Strain Target Band (0-100% AND WHOOP 0.0-21.0)
     if recovery_zone == "green" and _jp <= 3:
         target_strain = [34, 54]
         target_min_21, target_max_21 = 8.0, 12.5
-    elif recovery_zone == "yellow":
+    elif recovery_zone in ("yellow", "unknown"):
         target_strain = [20, 36]
         target_min_21, target_max_21 = 5.0, 8.5
     else:
@@ -5221,7 +5266,7 @@ def compute_member_state(conn, member_id):
         hl_en, hl_hi = f"Strong {recovery_score}% Recovery — Ready for Today's Plan", f"उत्तम {recovery_score}% रिकवरी — आज की दिनचर्या हेतु तैयार"
         summary_en = f"Energy Bank is {energy_bank}%, sleep was {sleep_hours}h ({sleep_bank_hours:+.1f}h 7-day bank), fasting sugar {fbs if fbs is not None else '—'} mg/dL, BP {f'{bp_sys}/{bp_dia}' if bp_sys is not None else '—'}."
         summary_hi = f"एनर्जी बैंक {energy_bank}%, नींद {sleep_hours} घंटे ({sleep_bank_hours:+.1f} घंटे बैंक), शुगर {fbs if fbs is not None else '—'} mg/dL और बीपी {f'{bp_sys}/{bp_dia}' if bp_sys is not None else '—'} है।"
-    elif recovery_zone == "yellow":
+    elif recovery_zone in ("yellow", "unknown"):
         hl_en, hl_hi = f"Steady {recovery_score}% Recovery — Pace Gently Today", f"संतुलित {recovery_score}% रिकवरी — आज सहज गति से चलें"
         summary_en = f"Energy Bank is {energy_bank}%, sleep was {sleep_hours}h ({sleep_bank_hours:+.1f}h 7-day bank), fasting sugar {fbs if fbs is not None else '—'} mg/dL, BP {f'{bp_sys}/{bp_dia}' if bp_sys is not None else '—'}."
         summary_hi = f"एनर्जी बैंक {energy_bank}%, नींद {sleep_hours} घंटे ({sleep_bank_hours:+.1f} घंटे बैंक), शुगर {fbs if fbs is not None else '—'} mg/dL और बीपी {f'{bp_sys}/{bp_dia}' if bp_sys is not None else '—'} है।"
