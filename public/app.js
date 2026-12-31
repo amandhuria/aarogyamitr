@@ -863,6 +863,7 @@ function renderParentShell() {
             </div>
           </div>
           <p class="muted-txt">${escapeHtml(isHi ? ex.duration_hi : ex.duration_en)}${(ex.recommended_time_en || ex.recommended_time_hi) ? ` · ${escapeHtml(t("care.ex_best_time_prefix"))}: ${escapeHtml(isHi ? (ex.recommended_time_hi || ex.recommended_time_en) : (ex.recommended_time_en || ex.recommended_time_hi))}` : ""}</p>
+          ${(ex.target_muscles_en || ex.target_muscles_hi) ? `<span class="ex-muscles-pill">${window.iconSvg("activity", 14)} ${escapeHtml(isHi ? (ex.target_muscles_hi || ex.target_muscles_en) : (ex.target_muscles_en || ex.target_muscles_hi))}</span>` : ""}
           <ol class="ex-steps">${((isHi ? ex.steps_hi : ex.steps_en) || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
           <div class="watch-box"><strong>${escapeHtml(t("move.precaution"))}:</strong> ${escapeHtml((isHi ? ex.precautions_hi : ex.precautions_en) || "")}</div>
           <div class="row-gap wrap">
@@ -1507,7 +1508,7 @@ function addRandomExercise() {
   const customObj = {
     id: newId, ...bPick,
     category_en: "Custom Care Routine", category_hi: "कस्टम अभ्यास",
-    image_file: bPick.workout_type === "cardio" ? "/exercises/brisk_walk.png" : "/exercises/chair_yoga.png",
+    image_file: bPick.workout_type === "cardio" ? "/exercises/shatapawali_brisk_walk.jpg" : "/exercises/chair_surya_namaskar.jpg",
     is_custom: true,
   };
   fitnessDraft.custom_exercises.push(customObj);
@@ -1617,7 +1618,8 @@ async function generateExerciseWithAi(sourceInput) {
       const note = isHi ? (ex.suitability_note_hi || ex.suitability_note_en || "") : (ex.suitability_note_en || "");
       suitBox.style.display = "block";
       suitBox.title = res.model_used || res.ai_error || "";
-      suitBox.innerHTML = `<strong>${escapeHtml(srcBadge + tierTxt)}:</strong> ${escapeHtml(note || t("care.ex_generated_ready"))}${res.source !== "gemini" && res.ai_error ? `<div class="meta-txt" style="margin-top:0.2rem;">${escapeHtml(res.ai_error)}</div>` : ""}`;
+      const previewImg = ex.image_file ? `<img class="cx-preview-img" src="${escapeHtml(ex.image_file)}" alt="${escapeHtml(isHi ? (ex.name_hi || ex.name_en) : ex.name_en)}">` : "";
+      suitBox.innerHTML = `<strong>${escapeHtml(srcBadge + tierTxt)}:</strong> ${escapeHtml(note || t("care.ex_generated_ready"))}${previewImg}${res.source !== "gemini" && res.ai_error ? `<div class="meta-txt" style="margin-top:0.2rem;">${escapeHtml(res.ai_error)}</div>` : ""}`;
     }
     if (sourceInput === "quick" && srcEl) srcEl.value = "";
     const formBox = document.getElementById("custom-ex-form-box");
@@ -1642,7 +1644,7 @@ function addCustomExerciseToDraft() {
   const stepsRaw = (document.getElementById("cx-steps").value || "").split("\n").map((s) => s.trim()).filter(Boolean);
   const prec = (document.getElementById("cx-prec").value || "Stop immediately if you feel pain or dizziness.").trim();
   const newId = `custom_${Math.random().toString(16).slice(2, 10)}`;
-  const imgMap = { recovery: "/exercises/chair_yoga.png", cardio: "/exercises/brisk_walk.png", strength: "/exercises/knee_strengthen.png" };
+  const imgMap = { recovery: "/exercises/chair_surya_namaskar.jpg", cardio: "/exercises/shatapawali_brisk_walk.jpg", strength: "/exercises/chair_knee_extension.jpg" };
   const pm = pendingAiExMeta;
   fitnessDraft.custom_exercises.push({
     id: newId,
@@ -1659,7 +1661,7 @@ function addCustomExerciseToDraft() {
     steps_en: stepsRaw.length ? stepsRaw : ((pm && pm.steps_en) || ["Move gently with steady support and breathe naturally."]),
     steps_hi: stepsRaw.length ? ((pm && pm.steps_hi) || stepsRaw) : ((pm && pm.steps_hi) || ["स्थिर सहारे के साथ धीरे-धीरे करें और सामान्य सांस लें।"]),
     precautions_en: prec, precautions_hi: (pm && pm.precautions_hi) || prec,
-    image_file: imgMap[wtype] || "/exercises/chair_yoga.png",
+    image_file: (pm && pm.image_file) || imgMap[wtype] || "/exercises/chair_surya_namaskar.jpg",
     is_custom: true,
   });
   pendingAiExMeta = null;
@@ -2117,6 +2119,17 @@ function openTimer(exId) {
   const isHi = window.AM_I18N.getLang() === "hi";
   setText("timer-title", isHi ? ex.name_hi : ex.name_en);
   setText("timer-sub", isHi ? ex.duration_hi : ex.duration_en);
+  const tImg = document.getElementById("timer-img");
+  if (tImg) {
+    if (ex.image_file) { tImg.src = ex.image_file; tImg.alt = isHi ? (ex.name_hi || ex.name_en) : ex.name_en; tImg.style.display = "block"; }
+    else { tImg.style.display = "none"; tImg.src = ""; }
+  }
+  const tMus = document.getElementById("timer-muscles");
+  const musTxt = isHi ? (ex.target_muscles_hi || ex.target_muscles_en || "") : (ex.target_muscles_en || ex.target_muscles_hi || "");
+  if (tMus) {
+    if (musTxt) { tMus.textContent = musTxt; tMus.style.display = "inline-flex"; }
+    else { tMus.style.display = "none"; }
+  }
   timerTotal = ex.timer_seconds || 60;
   timerLeft = timerTotal;
   timerHalfSpoken = false;

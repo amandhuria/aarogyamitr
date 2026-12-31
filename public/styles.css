@@ -438,7 +438,7 @@ textarea:focus-visible,
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--r-hero); overflow: hidden;
 }
-.ex-card img { width: 100%; height: 190px; object-fit: cover; display: block; background: var(--surface-alt); }
+.ex-card img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; display: block; background: #F6F8F7; border-bottom: 1px solid var(--border); padding: 0.35rem; }
 .ex-card-body { padding: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
 .ex-steps { padding-left: 1.25rem; color: var(--ink-sec); font-size: 0.95rem; }
 
@@ -532,6 +532,30 @@ textarea:focus-visible,
 }
 .modal-card.wide { max-width: 580px; }
 .timer-num { font-size: 4rem; font-weight: 700; color: var(--neem-ink); text-align: center; margin: 1rem 0; font-variant-numeric: tabular-nums; }
+.timer-visual-wrap { display: flex; justify-content: center; width: 100%; }
+.timer-visual {
+  width: 100%; max-width: 340px; max-height: 210px;
+  aspect-ratio: 4 / 3; object-fit: contain;
+  border-radius: var(--r-hero); background: #F6F8F7;
+  border: 1px solid var(--border); padding: 0.25rem;
+}
+.timer-muscles-chip {
+  align-self: center; display: inline-flex; align-items: center; gap: 0.35rem;
+  padding: 0.3rem 0.75rem; border-radius: var(--r-chip);
+  background: var(--neem-soft); color: var(--neem-ink);
+  font-size: 0.85rem; font-weight: 700;
+}
+.ex-muscles-pill {
+  display: inline-flex; align-items: center; gap: 0.3rem; align-self: flex-start;
+  padding: 0.22rem 0.65rem; border-radius: var(--r-chip);
+  background: var(--neem-soft); color: var(--neem-ink);
+  font-size: 0.82rem; font-weight: 700;
+}
+.cx-preview-img {
+  width: 100%; max-width: 240px; aspect-ratio: 4 / 3; object-fit: contain;
+  border-radius: var(--r-row); background: #F6F8F7; border: 1px solid var(--border);
+  margin-top: 0.45rem; display: block;
+}
 
 /* Toasts */
 .toast-wrap {

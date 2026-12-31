@@ -8,6 +8,7 @@ Strict single-language fields (_en / _hi) throughout.
 import re
 import os
 import io
+import base64
 import csv
 import json
 import math
@@ -1057,7 +1058,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "सुरक्षित व आसान",
         "duration_en": "10 reps per leg, 2 sets",
         "duration_hi": "प्रत्येक पैर 10 बार, 2 सेट",
-        "image_file": "/exercises/knee_strengthen.png",
+        "image_file": "/exercises/chair_knee_extension.jpg",
         "description_en": "Strengthens muscles around the knee joint without putting pressure on cartilage.",
         "description_hi": "कार्टिलेज पर दबाव डाले बिना घुटने को सहारा देने वाली मांसपेशियों को मजबूत बनाता है।",
         "steps_en": [
@@ -1092,7 +1093,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "सरल व शांतकारी",
         "duration_en": "5 minutes",
         "duration_hi": "5 मिनट",
-        "image_file": "/exercises/pranayama.png",
+        "image_file": "/exercises/anulom_vilom_pranayama.jpg",
         "description_en": "Calms the nervous system, naturally lowering blood pressure and cardiac stress.",
         "description_hi": "तंत्रिका तंत्र को शांत कर रक्तचाप और मानसिक तनाव को कम करता है।",
         "steps_en": [
@@ -1127,7 +1128,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "हल्की सैर",
         "duration_en": "15 mins after meal",
         "duration_hi": "भोजन बाद 15 मिनट",
-        "image_file": "/exercises/brisk_walk.png",
+        "image_file": "/exercises/shatapawali_brisk_walk.jpg",
         "description_en": "Gentle post-meal walking pulls sugar directly into muscles without insulin spikes.",
         "description_hi": "भोजन के बाद हल्की सैर से शुगर तुरंत मांसपेशियों में उपयोग हो जाती है।",
         "steps_en": [
@@ -1162,7 +1163,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "आरामदायक व सुरक्षित",
         "duration_en": "5 rounds (6 mins)",
         "duration_hi": "5 चक्र (6 मिनट)",
-        "image_file": "/exercises/chair_yoga.png",
+        "image_file": "/exercises/chair_surya_namaskar.jpg",
         "description_en": "A zero-fall-risk seated stretch sequence to relieve morning stiffness.",
         "description_hi": "बिना गिरने के खतरे के सुबह की जकड़न दूर करने वाला सुरक्षित योगाभ्यास।",
         "steps_en": [
@@ -1197,7 +1198,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "हल्का शक्ति व्यायाम",
         "duration_en": "10 reps, 2 sets",
         "duration_hi": "10 बार, 2 सेट",
-        "image_file": "/exercises/wall_pushup.png",
+        "image_file": "/exercises/wall_pushups.jpg",
         "description_en": "Improves upper-body strength and bone density with zero floor strain.",
         "description_hi": "बिना जमीन पर झुके हाथों और कलाई की हड्डियों को मजबूत बनाता है।",
         "steps_en": [
@@ -1232,7 +1233,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "संतुलन वर्धक",
         "duration_en": "12 reps, 2 sets",
         "duration_hi": "12 बार, 2 सेट",
-        "image_file": "/exercises/calf_raise.png",
+        "image_file": "/exercises/calf_raises_chair.jpg",
         "description_en": "Pumps blood from lower legs back toward the heart, reducing ankle swelling.",
         "description_hi": "पैरों से रक्त संचार को बेहतर बनाता है और टखनों की सूजन घटाता है।",
         "steps_en": [
@@ -1267,7 +1268,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "बेहद आसान",
         "duration_en": "12 pumps + 8 circles each foot",
         "duration_hi": "प्रत्येक पैर 12 पंप व 8 गोले",
-        "image_file": "/exercises/calf_raise.png",
+        "image_file": "/exercises/ankle_pumps_circles.jpg",
         "description_en": "Boosts lower-leg blood flow and eases ankle stiffness from long sitting.",
         "description_hi": "लंबे समय तक बैठने से हुई टखनों की जकड़न और सूजन कम करने में सहायक।",
         "steps_en": [
@@ -1302,7 +1303,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "सुरक्षित व आसान",
         "duration_en": "10 rolls each direction (90s)",
         "duration_hi": "दोनों दिशाओं में 10 बार (90 सेकंड)",
-        "image_file": "/exercises/chair_yoga.png",
+        "image_file": "/exercises/seated_shoulder_rolls.jpg",
         "description_en": "Releases tension in shoulders and upper neck while improving posture.",
         "description_hi": "कंधों व गर्दन के तनाव को कम करता है और बैठने की मुद्रा सुधारता है।",
         "steps_en": [
@@ -1337,7 +1338,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "हल्का शक्ति व्यायाम",
         "duration_en": "6 to 8 slow reps, 2 sets",
         "duration_hi": "6 से 8 धीमे दोहराव, 2 सेट",
-        "image_file": "/exercises/knee_strengthen.png",
+        "image_file": "/exercises/chair_sit_to_stand.jpg",
         "description_en": "Builds everyday strength for standing up safely from chairs and beds.",
         "description_hi": "कुर्सी या बिस्तर से सुरक्षित उठने के लिए दैनिक मजबूती बढ़ाता है।",
         "steps_en": [
@@ -1372,7 +1373,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "सरल व शांतकारी",
         "duration_en": "4 minutes",
         "duration_hi": "4 मिनट",
-        "image_file": "/exercises/pranayama.png",
+        "image_file": "/exercises/deep_belly_breathing.jpg",
         "description_en": "Slow nasal breathing with gentle humming settles heart rate and evening stress.",
         "description_hi": "धीमी नासिका श्वास और हल्की गुंजन दिल की धड़कन व शाम का तनाव शांत करती है।",
         "steps_en": [
@@ -1407,7 +1408,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "हल्की मजबूती",
         "duration_en": "10 slow reps, 2 sets",
         "duration_hi": "10 धीमे दोहराव, 2 सेट",
-        "image_file": "/exercises/wall_pushup.png",
+        "image_file": "/exercises/seated_arm_raises.jpg",
         "description_en": "Maintains shoulder reach for dressing, bathing, and daily household tasks.",
         "description_hi": "कंधों का लचीलापन बनाए रखता है जिससे दैनिक कार्य आसानी से हों।",
         "steps_en": [
@@ -1442,7 +1443,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "हल्का संतुलन अभ्यास",
         "duration_en": "2 minutes near wall/counter",
         "duration_hi": "दीवार के पास 2 मिनट",
-        "image_file": "/exercises/brisk_walk.png",
+        "image_file": "/exercises/standing_heel_toe_walk.jpg",
         "description_en": "Improves walking steadiness and foot placement when done beside a wall or kitchen counter.",
         "description_hi": "दीवार या रसोई काउंटर के सहारे करने पर चाल का संतुलन बेहतर होता है।",
         "steps_en": [
@@ -1477,7 +1478,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "बेहद आसान",
         "duration_en": "10 gentle opens + wrist turns",
         "duration_hi": "10 बार मुट्ठी खोलना व कलाई घुमाना",
-        "image_file": "/exercises/chair_yoga.png",
+        "image_file": "/exercises/seated_arm_raises.jpg",
         "description_en": "Eases morning finger stiffness and supports comfortable grip.",
         "description_hi": "सुबह उंगलियों की जकड़न कम करता है और पकड़ को मजबूत बनाता है।",
         "steps_en": [
@@ -1512,7 +1513,7 @@ EXERCISES_DATABASE = [
         "difficulty_hi": "हल्का गतिशील व्यायाम",
         "duration_en": "2 minutes comfortable pace",
         "duration_hi": "आरामदायक गति से 2 मिनट",
-        "image_file": "/exercises/knee_strengthen.png",
+        "image_file": "/exercises/chair_knee_extension.jpg",
         "description_en": "Safe indoor walking alternative for hot, rainy, or polluted days.",
         "description_hi": "गर्मी, बारिश या प्रदूषण वाले दिनों में घर के अंदर सैर का सुरक्षित विकल्प।",
         "steps_en": [
@@ -1540,7 +1541,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Neck & Upper Trapezius", "target_muscles_hi": "गर्दन व ऊपरी कंधा",
         "strain_points": 3.0, "calories_burned": 12, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
         "duration_en": "5 gentle holds per side", "duration_hi": "दोनों तरफ 5 हल्के अभ्यास",
-        "image_file": "/exercises/chair_yoga.png", "description_en": "Releases upper neck tightness safely while seated.",
+        "image_file": "/exercises/gentle_neck_tilt.jpg", "description_en": "Releases upper neck tightness safely while seated.",
         "description_hi": "बैठकर गर्दन की जकड़न आराम से कम करता है।",
         "steps_en": ["Sit upright with relaxed shoulders.", "Slowly tilt right ear toward right shoulder.", "Hold gently for 5 seconds and breathe out.", "Return to center and switch sides."],
         "steps_hi": ["कंधे ढीले रखकर सीधे बैठें।", "दाएं कान को धीरे दाएं कंधे की ओर झुकाएं।", "5 सेकंड आराम से रुकें और सांस छोड़ें।", "बीच में लौटें और दूसरी तरफ करें।"],
@@ -1554,7 +1555,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Thoracic Spine & Posture", "target_muscles_hi": "पीठ व रीढ़",
         "strain_points": 4.0, "calories_burned": 18, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
         "duration_en": "8 slow breath cycles", "duration_hi": "8 धीमी सांस चक्र",
-        "image_file": "/exercises/chair_yoga.png", "description_en": "Mobilizes stiff upper back safely without getting on the floor.",
+        "image_file": "/exercises/chair_surya_namaskar.jpg", "description_en": "Mobilizes stiff upper back safely without getting on the floor.",
         "description_hi": "जमीन पर लेटे बिना पीठ की अकड़न दूर करता है।",
         "steps_en": ["Sit tall with hands resting on knees.", "Inhale, gently lift chest and look slightly forward.", "Exhale, return to a tall comfortable neutral back.", "Repeat smoothly with calm breathing."],
         "steps_hi": ["घुटनों पर हाथ रखकर सीधे बैठें।", "सांस लें और सीना हल्का आगे उठाएं।", "सांस छोड़ते हुए सीधी सामान्य स्थिति में लौटें।", "शांत सांस के साथ दोहराएं।"],
@@ -1568,7 +1569,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Chest & Upper Back", "target_muscles_hi": "सीना व ऊपरी पीठ",
         "strain_points": 4.0, "calories_burned": 14, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
         "duration_en": "6 slow breaths", "duration_hi": "6 गहरी सांसें",
-        "image_file": "/exercises/chair_yoga.png", "description_en": "Encourages fuller breathing and upright posture.",
+        "image_file": "/exercises/chair_surya_namaskar.jpg", "description_en": "Encourages fuller breathing and upright posture.",
         "description_hi": "खुली सांस और सही बैठने की मुद्रा में सहायक।",
         "steps_en": ["Sit tall with palms facing forward beside shoulders.", "Inhale and gently draw shoulder blades together.", "Hold 3 seconds keeping chin level.", "Exhale and soften arms forward."],
         "steps_hi": ["कंधों के पास हथेलियां सामने रखकर सीधे बैठें।", "सांस लेते हुए कंधे पीछे हल्का मिलाएं।", "3 सेकंड रुकें और ठोड़ी सीधी रखें।", "सांस छोड़ते हुए हाथ ढीले छोड़ें।"],
@@ -1582,7 +1583,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Knee Mobility & Hamstrings", "target_muscles_hi": "घुटने की लचक व जांघ",
         "strain_points": 5.0, "calories_burned": 18, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
         "duration_en": "10 slides each leg", "duration_hi": "प्रत्येक पैर 10 बार",
-        "image_file": "/exercises/knee_strengthen.png", "description_en": "Zero-load lubrication movement for stiff arthritic knees.",
+        "image_file": "/exercises/chair_knee_extension.jpg", "description_en": "Zero-load lubrication movement for stiff arthritic knees.",
         "description_hi": "कठोर घुटनों की हल्की गतिशीलता के लिए सुरक्षित।",
         "steps_en": ["Sit upright on a firm chair with feet on floor.", "Slide right heel slowly forward until knee relaxes open.", "Pause 2 seconds breathing steadily.", "Slide heel gently back under chair; switch legs."],
         "steps_hi": ["मजबूत कुर्सी पर सीधे बैठें।", "दाईं एड़ी धीरे आगे सरकाएं।", "सांस लेते हुए 2 सेकंड रुकें।", "धीरे वापस लाएं और दूसरा पैर बदलें।"],
@@ -1596,7 +1597,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Outer Hips & Glutes", "target_muscles_hi": "कूल्हे व जांघ",
         "strain_points": 7.0, "calories_burned": 24, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
         "duration_en": "10 reps, 2 sets", "duration_hi": "10 बार, 2 सेट",
-        "image_file": "/exercises/knee_strengthen.png", "description_en": "Builds hip stability to support knees and balance.",
+        "image_file": "/exercises/chair_knee_extension.jpg", "description_en": "Builds hip stability to support knees and balance.",
         "description_hi": "संतुलन व घुटनों की सुरक्षा के लिए कूल्हे मजबूत करता है।",
         "steps_en": ["Sit tall with feet hip-width apart.", "Place palms gently on the outside of your knees.", "Press knees outward lightly against steady hands for 3 seconds.", "Release, breathe out, and repeat 10 times."],
         "steps_hi": ["सीधे बैठकर पैर बराबर दूरी पर रखें।", "हथेलियां घुटनों के बाहर रखें।", "3 सेकंड हल्का बाहर दबाव डालें।", "सांस छोड़ते हुए ढीला छोड़ें और 10 बार दोहराएं।"],
@@ -1610,7 +1611,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Upper Back & Shoulders", "target_muscles_hi": "पीठ व कंधे",
         "strain_points": 8.0, "calories_burned": 26, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
         "duration_en": "8 slow glides", "duration_hi": "8 धीमे अभ्यास",
-        "image_file": "/exercises/wall_pushup.png", "description_en": "Improves upright posture against a supportive wall.",
+        "image_file": "/exercises/wall_pushups.jpg", "description_en": "Improves upright posture against a supportive wall.",
         "description_hi": "दीवार के सहारे शरीर की सीधी मुद्रा सुधारता है।",
         "steps_en": ["Stand with back resting lightly against a bare wall.", "Keep elbows bent gently at sides near wall.", "Inhale and slide arms slightly upward without arching back.", "Exhale and lower smoothly."],
         "steps_hi": ["पीठ दीवार से हल्के टिकाकर खड़े हों।", "कोहनियां मोड़कर बगल में रखें।", "सांस लेते हुए हाथ हल्का ऊपर ले जाएं।", "सांस छोड़ते हुए धीरे नीचे लाएं।"],
@@ -1624,7 +1625,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Hip Abductors & Balance", "target_muscles_hi": "कूल्हे व संतुलन",
         "strain_points": 9.0, "calories_burned": 30, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
         "duration_en": "8 lifts per leg", "duration_hi": "प्रत्येक पैर 8 बार",
-        "image_file": "/exercises/calf_raise.png", "description_en": "Strengthens lateral hip stabilizers for steadier walking.",
+        "image_file": "/exercises/calf_raises_chair.jpg", "description_en": "Strengthens lateral hip stabilizers for steadier walking.",
         "description_hi": "स्थिर चाल के लिए बगल की मांसपेशियां मजबूत करता है।",
         "steps_en": ["Stand tall behind a sturdy chair holding the backrest.", "Keep toes pointing forward.", "Lift right leg out to the side just a few inches.", "Lower with control; switch legs after 8 lifts."],
         "steps_hi": ["मजबूत कुर्सी की पीठ पकड़कर सीधे खड़े हों।", "पंजे सामने की ओर रखें।", "दायां पैर बगल में कुछ इंच उठाएं।", "धीरे नीचे रखें; फिर दूसरा पैर बदलें।"],
@@ -1638,7 +1639,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Thighs & Glutes", "target_muscles_hi": "जांघ व कूल्हे",
         "strain_points": 12.0, "calories_burned": 42, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
         "duration_en": "8 slow reps, 2 sets", "duration_hi": "8 बार, 2 सेट",
-        "image_file": "/exercises/knee_strengthen.png", "description_en": "Builds functional lower-body strength using large muscle groups.",
+        "image_file": "/exercises/chair_sit_to_stand.jpg", "description_en": "Builds functional lower-body strength using large muscle groups.",
         "description_hi": "पैरों की ताकत व शुगर नियंत्रण हेतु उपयोगी।",
         "steps_en": ["Stand holding a firm kitchen counter or heavy chair.", "Place feet slightly wider than hip-width.", "Bend knees slightly as if starting to sit back a few inches.", "Exhale and press through heels back to standing."],
         "steps_hi": ["मजबूत कुर्सी या काउंटर पकड़कर खड़े हों।", "पैर कंधों से थोड़ा चौड़े रखें।", "हल्का घुटने मोड़कर बैठने की मुद्रा बनाएं।", "सांस छोड़ते हुए धीरे सीधे खड़े हों।"],
@@ -1652,7 +1653,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Ankle & Core Balance", "target_muscles_hi": "टखना व संतुलन",
         "strain_points": 6.0, "calories_burned": 16, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
         "duration_en": "15 seconds per leg, 2 sets", "duration_hi": "प्रत्येक पैर 15 सेकंड, 2 सेट",
-        "image_file": "/exercises/calf_raise.png", "description_en": "Improves single-leg stability safely next to a counter.",
+        "image_file": "/exercises/calf_raises_chair.jpg", "description_en": "Improves single-leg stability safely next to a counter.",
         "description_hi": "काउंटर के सहारे संतुलन अभ्यास।",
         "steps_en": ["Stand next to a firm wall or kitchen counter with both hands ready.", "Shift weight onto left foot.", "Lift right foot 1 to 2 inches off the floor.", "Hold calmly breathing naturally, then switch sides."],
         "steps_hi": ["मजबूत दीवार या काउंटर के सहारे खड़े हों।", "शरीर का भार बाएं पैर पर लाएं।", "दायां पैर 1–2 इंच ऊपर उठाएं।", "सामान्य सांस के साथ रुकें और फिर पैर बदलें।"],
@@ -1666,7 +1667,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Legs & Aerobic Capacity", "target_muscles_hi": "पैर व हृदय क्षमता",
         "strain_points": 11.0, "calories_burned": 38, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
         "duration_en": "2 minutes steady pace", "duration_hi": "2 मिनट नियमित गति",
-        "image_file": "/exercises/brisk_walk.png", "description_en": "Gentle step cadence without full stair climbing strain.",
+        "image_file": "/exercises/shatapawali_brisk_walk.jpg", "description_en": "Gentle step cadence without full stair climbing strain.",
         "description_hi": "पूरी सीढ़ी चढ़े बिना हल्का कार्डियो अभ्यास।",
         "steps_en": ["Stand beside a stair railing facing the bottom step.", "Tap right toes gently onto the bottom step, then step down.", "Alternate with left toes at a talkable pace.", "Breathe smoothly throughout."],
         "steps_hi": ["सीढ़ी की रेलिंग पकड़कर सबसे निचली सीढ़ी के पास खड़े हों।", "दाएं पंजे से सीढ़ी को हल्का छुएं और नीचे रखें।", "अब बाएं पैर से आरामदायक लय में दोहराएं।", "नियमित सांस लेते रहें।"],
@@ -1680,7 +1681,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Mid-Back & Arms", "target_muscles_hi": "पीठ व भुजाएं",
         "strain_points": 8.0, "calories_burned": 28, "difficulty_en": "Gentle", "difficulty_hi": "सरल",
         "duration_en": "10 pulls, 2 sets", "duration_hi": "10 बार, 2 सेट",
-        "image_file": "/exercises/wall_pushup.png", "description_en": "Strengthens upper back using a folded towel or light band.",
+        "image_file": "/exercises/wall_pushups.jpg", "description_en": "Strengthens upper back using a folded towel or light band.",
         "description_hi": "हल्के तौलिए या बैंड से पीठ मजबूत करता है।",
         "steps_en": ["Sit upright holding a towel or light band with arms forward.", "Exhale and pull elbows gently back toward ribs.", "Squeeze shoulder blades lightly for 2 seconds.", "Inhale and extend arms forward slowly."],
         "steps_hi": ["सीधे बैठकर सामने तौलिया या हल्का बैंड पकड़ें।", "सांस छोड़ते हुए कोहनियां पीछे की ओर खींचें।", "कंधे हल्का पीछे मिलाते हुए 2 सेकंड रुकें।", "सांस लेते हुए हाथ धीरे आगे लाएं।"],
@@ -1694,7 +1695,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Legs & Cardiovascular Engine", "target_muscles_hi": "पैर व हृदय सहनशक्ति",
         "strain_points": 16.0, "calories_burned": 310, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
         "duration_en": "30 minutes steady tempo", "duration_hi": "30 मिनट निरंतर गति",
-        "image_file": "/exercises/brisk_walk.png", "description_en": "Authentic aerobic cycling session for healthy active adults.",
+        "image_file": "/exercises/shatapawali_brisk_walk.jpg", "description_en": "Authentic aerobic cycling session for healthy active adults.",
         "description_hi": "स्वस्थ सक्रिय वयस्कों के लिए नियमित साइकिलिंग सत्र।",
         "steps_en": ["Check helmet, brakes, and saddle height.", "Warm up 5 minutes at easy 70 RPM cadence.", "Ride 20 minutes steady 80-90 RPM aerobic effort.", "Cool down 5 minutes easy spinning and stretch calves."],
         "steps_hi": ["हेलमेट, ब्रेक व सीट की ऊंचाई जांचें।", "5 मिनट 70 RPM पर हल्का वार्म-अप करें।", "20 मिनट 80-90 RPM पर निरंतर चलाएं।", "5 मिनट धीमा कूल-डाउन व स्ट्रेच करें।"],
@@ -1708,7 +1709,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Quads, Glutes & Core", "target_muscles_hi": "जांघ, कूल्हे व कोर",
         "strain_points": 14.0, "calories_burned": 120, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
         "duration_en": "12 reps, 3 sets", "duration_hi": "12 बार, 3 सेट",
-        "image_file": "/exercises/knee_strengthen.png", "description_en": "Compound strength exercise for active adults without knee flares.",
+        "image_file": "/exercises/chair_sit_to_stand.jpg", "description_en": "Compound strength exercise for active adults without knee flares.",
         "description_hi": "स्वस्थ सक्रिय वयस्कों हेतु पैरों की शक्ति।",
         "steps_en": ["Stand feet shoulder-width apart with chest proud.", "Inhale, push hips back and bend knees to comfortable depth.", "Keep knees aligned over toes.", "Exhale and drive up cleanly through mid-foot."],
         "steps_hi": ["कंधे की चौड़ाई पर पैर रखकर सीधे खड़े हों।", "सांस लेते हुए कूल्हे पीछे ले जाकर नीचे झुकें।", "घुटने पंजों की सीध में रखें।", "सांस छोड़ते हुए पैरों के बल सीधे उठें।"],
@@ -1722,7 +1723,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Cardiovascular & Legs", "target_muscles_hi": "हृदय व पैर",
         "strain_points": 17.0, "calories_burned": 260, "difficulty_en": "Moderate", "difficulty_hi": "मध्यम",
         "duration_en": "25 minutes (3m walk / 1m jog)", "duration_hi": "25 मिनट (3 मि. वॉक / 1 मि. जॉग)",
-        "image_file": "/exercises/brisk_walk.png", "description_en": "Progressive aerobic conditioning for active adults.",
+        "image_file": "/exercises/shatapawali_brisk_walk.jpg", "description_en": "Progressive aerobic conditioning for active adults.",
         "description_hi": "सक्रिय वयस्कों के लिए कार्डियो अंतराल अभ्यास।",
         "steps_en": ["Warm up with 5 minutes of easy walking.", "Alternate 3 minutes brisk walk with 1 minute light jog.", "Keep posture tall and shoulders loose.", "Cool down with 5 minutes slow walk and calf stretch."],
         "steps_hi": ["5 मिनट धीमी सैर से वार्म-अप करें।", "3 मिनट तेज़ वॉक और 1 मिनट हल्का जॉग करें।", "शरीर सीधा और कंधे ढीले रखें।", "अंत में 5 मिनट धीरे टहलकर कूल-डाउन करें।"],
@@ -1736,7 +1737,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Calves & Back of Thigh", "target_muscles_hi": "पिंडली व जांघ",
         "strain_points": 3.0, "calories_burned": 12, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
         "duration_en": "20 seconds per leg", "duration_hi": "प्रत्येक पैर 20 सेकंड",
-        "image_file": "/exercises/knee_strengthen.png", "description_en": "Calms tight leg muscles after walking or standing exercises.",
+        "image_file": "/exercises/chair_knee_extension.jpg", "description_en": "Calms tight leg muscles after walking or standing exercises.",
         "description_hi": "सैर के बाद पैरों के खिंचाव को शांत करता है।",
         "steps_en": ["Sit upright toward the front half of a sturdy chair.", "Extend one heel forward on the floor with toes up.", "Keep back tall and breathe softly without bouncing.", "Hold 20 seconds, then switch legs."],
         "steps_hi": ["मजबूत कुर्सी पर आगे की ओर सीधे बैठें।", "एक पैर सीधा कर एड़ी ज़मीन पर और पंजा ऊपर रखें।", "पीठ सीधी रखकर आराम से सांस लें।", "20 सेकंड रुकें और दूसरा पैर बदलें।"],
@@ -1750,7 +1751,7 @@ EXERCISES_DATABASE = [
         "target_muscles_en": "Autonomic Calm & Heart Rate", "target_muscles_hi": "मानसिक शांति व हृदय गति",
         "strain_points": 2.0, "calories_burned": 8, "difficulty_en": "Very Gentle", "difficulty_hi": "बहुत सरल",
         "duration_en": "3 minutes calm rhythm", "duration_hi": "3 मिनट शांत लय",
-        "image_file": "/exercises/pranayama.png", "description_en": "Gentle heart-rate lowering breath without long breath holds.",
+        "image_file": "/exercises/deep_belly_breathing.jpg", "description_en": "Gentle heart-rate lowering breath without long breath holds.",
         "description_hi": "बिना सांस रोके हृदय गति शांत करने का अभ्यास।",
         "steps_en": ["Sit comfortably with shoulders dropped and hands on lap.", "Inhale slowly through the nose for 4 counts.", "Pause softly for 1 count (no straining).", "Exhale calmly for 4 counts; continue for 3 minutes."],
         "steps_hi": ["कंधे ढीले रखकर आराम से बैठें।", "नाक से 4 गिनती तक धीरे सांस अंदर लें।", "बिना ज़ोर लगाए 1 सेकंड रुकें।", "4 गिनती तक सांस बाहर छोड़ें; 3 मिनट करें।"],
@@ -3470,17 +3471,123 @@ def _evaluate_urgent_vitals(cur, member_id, bp_sys, bp_dia, fbs, ppbs, spo2):
     return found
 
 
+_EXERCISE_IMG_API_RE = re.compile(r"^/api/exercise-image/([a-z0-9_-]{2,80}\.(?:jpg|jpeg|png|webp))$")
+_GENERATED_EX_IMG_LOCK = threading.Lock()
+
+
+def _generated_exercises_dir():
+    base_dir = os.path.dirname(os.path.abspath(DB_PATH))
+    d = os.path.join(base_dir, "generated_exercises")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _match_best_exercise_image(name_en, workout_type="recovery", target_muscles=""):
+    """Map any custom/arbitrary exercise to the closest cohesive Bevel-style illustration."""
+    blob = f"{name_en or ''} {target_muscles or ''}".lower()
+    if any(k in blob for k in ("neck", "trapezius", "cervical", "गर्दन")):
+        return "/exercises/gentle_neck_tilt.jpg"
+    if any(k in blob for k in ("shoulder roll", "shoulder circle", "shrug")):
+        return "/exercises/seated_shoulder_rolls.jpg"
+    if any(k in blob for k in ("arm raise", "overhead", "wrist", "finger", "hand", "grip", "bicep", "shoulder")):
+        return "/exercises/seated_arm_raises.jpg"
+    if any(k in blob for k in ("push", "chest", "tricep", "wall", "row", "band", "upper back", "bench")):
+        return "/exercises/wall_pushups.jpg"
+    if any(k in blob for k in ("squat", "sit-to-stand", "sit to stand", "lunge", "glute", "bridge", "plank", "core", "deadlift")):
+        return "/exercises/chair_sit_to_stand.jpg"
+    if any(k in blob for k in ("knee", "quad", "hamstring", "thigh", "hip", "leg slide", "march", "leg extension", "stretch leg")):
+        return "/exercises/chair_knee_extension.jpg"
+    if any(k in blob for k in ("ankle", "shin", "foot circle", "toe pump")):
+        return "/exercises/ankle_pumps_circles.jpg"
+    if any(k in blob for k in ("heel-to-toe", "heel to toe", "tandem")):
+        return "/exercises/standing_heel_toe_walk.jpg"
+    if any(k in blob for k in ("calf", "balance", "single-leg", "single leg", "tiptoe", "side leg")):
+        return "/exercises/calf_raises_chair.jpg"
+    if any(k in blob for k in ("walk", "jog", "run", "sprint", "cycl", "bike", "step", "stair", "swim", "cardio", "treadmill")):
+        return "/exercises/shatapawali_brisk_walk.jpg"
+    if any(k in blob for k in ("anulom", "nostril", "pranayama")):
+        return "/exercises/anulom_vilom_pranayama.jpg"
+    if any(k in blob for k in ("breath", "bhramari", "belly", "calm", "meditat", "cool-down", "cooldown")):
+        return "/exercises/deep_belly_breathing.jpg"
+    if any(k in blob for k in ("yoga", "surya", "spine", "cat-cow", "cat cow", "back", "posture", "twist", "tai chi", "stretch")):
+        return "/exercises/chair_surya_namaskar.jpg"
+    wtype = str(workout_type or "recovery").lower()
+    if wtype == "cardio":
+        return "/exercises/shatapawali_brisk_walk.jpg"
+    if wtype == "strength":
+        return "/exercises/chair_knee_extension.jpg"
+    return "/exercises/chair_surya_namaskar.jpg"
+
+
+def _generate_or_match_exercise_image(exercise_name, target_muscles="", workout_type="recovery", posture="standing"):
+    """Generate & cache a Bevel-style AI anatomical image via Gemini image models, or match the closest Bevel asset."""
+    fallback = _match_best_exercise_image(exercise_name, workout_type, target_muscles)
+    clean_slug = re.sub(r"[^a-z0-9]+", "_", str(exercise_name or "").lower()).strip("_")[:56]
+    if len(clean_slug) < 2:
+        return fallback
+
+    try:
+        cache_dir = _generated_exercises_dir()
+        for ext in ("jpg", "png", "webp"):
+            p = os.path.join(cache_dir, f"{clean_slug}.{ext}")
+            if os.path.isfile(p) and os.path.getsize(p) > 1024:
+                return f"/api/exercise-image/{clean_slug}.{ext}"
+    except Exception:
+        return fallback
+
+    api_key = _get_gemini_key()
+    if not api_key:
+        return fallback
+
+    mus_hint = target_muscles or ("primary active muscles" if workout_type != "recovery" else "back, spine and shoulders")
+    prompt = (
+        f"Minimalist 3D anatomical fitness illustration in the style of the Bevel fitness app: "
+        f"a matte light-slate sculpted human figure performing {exercise_name} ({posture} posture). "
+        f"Active target muscles ({mus_hint}) glow smoothly in neem teal (#0F766E) with warm turmeric amber (#E8A317) peak highlights. "
+        f"One subtle crisp neem-teal directional motion arrow shows the movement path. "
+        f"Clean flat #F6F8F7 studio background, soft grounded shadow, balanced 4:3 framing, strictly zero text, zero numbers, zero letters, zero watermarks."
+    )
+    for model in ("gemini-2.5-flash-image", "gemini-2.0-flash-exp-image-generation"):
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            body = json.dumps({
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseModalities": ["IMAGE"]},
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                url, data=body,
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            )
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+            for p in parts:
+                if not isinstance(p, dict):
+                    continue
+                inline = p.get("inlineData") or p.get("inline_data")
+                if not isinstance(inline, dict) or not inline.get("data"):
+                    continue
+                mime = str(inline.get("mimeType") or inline.get("mime_type") or "image/jpeg").lower()
+                ext = "png" if "png" in mime else ("webp" if "webp" in mime else "jpg")
+                raw = base64.b64decode(inline["data"])
+                if len(raw) < 1024:
+                    continue
+                out_path = os.path.join(_generated_exercises_dir(), f"{clean_slug}.{ext}")
+                with _GENERATED_EX_IMG_LOCK:
+                    with open(out_path, "wb") as f:
+                        f.write(raw)
+                return f"/api/exercise-image/{clean_slug}.{ext}"
+        except Exception:
+            continue
+    return fallback
+
+
 def _sanitize_custom_exercises(raw_list):
     """Validate and normalize caregiver/AI custom exercises with safety filtering."""
     if not isinstance(raw_list, list):
         return []
     out = []
     seen = set()
-    img_map = {
-        "recovery": "/exercises/chair_yoga.png",
-        "cardio": "/exercises/brisk_walk.png",
-        "strength": "/exercises/knee_strengthen.png",
-    }
     for item in raw_list[:12]:
         if not isinstance(item, dict):
             continue
@@ -3515,9 +3622,12 @@ def _sanitize_custom_exercises(raw_list):
         steps_hi = [_apply_medical_safety_text(str(s).strip()[:180], "hi") for s in steps_hi if str(s).strip()][:6]
         prec_en = _apply_medical_safety_text(str(item.get("precautions_en") or item.get("precautions") or "Stop immediately if you feel pain or dizziness.").strip()[:180], "en")
         prec_hi = _apply_medical_safety_text(str(item.get("precautions_hi") or "दर्द या चक्कर महसूस होने पर तुरंत रुक जाएं।").strip()[:180], "hi")
-        img = str(item.get("image_file") or img_map[wtype]).strip()
-        if not img.startswith("/exercises/"):
-            img = img_map[wtype]
+        default_img = _match_best_exercise_image(name_en, wtype, str(item.get("target_muscles_en") or ""))
+        img = str(item.get("image_file") or default_img).strip()
+        is_valid_static = img.startswith("/exercises/") and ".." not in img and bool(re.match(r"^/exercises/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$", img))
+        is_valid_gen = bool(_EXERCISE_IMG_API_RE.match(img))
+        if not (is_valid_static or is_valid_gen):
+            img = default_img
         try:
             strain_pts = round(max(1.0, min(21.0, float(item.get("strain_points") or (5.0 if wtype == "recovery" else (10.0 if wtype == "strength" else 13.0))))), 1)
         except Exception:
@@ -3840,6 +3950,12 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", inte
             san = _sanitize_custom_exercises([parsed])
             if san:
                 safe_ex = _apply_frail_exercise_filter(san[0], profile)
+                safe_ex["image_file"] = _generate_or_match_exercise_image(
+                    safe_ex.get("name_en") or ex_name,
+                    target_muscles=safe_ex.get("target_muscles_en") or "",
+                    workout_type=safe_ex.get("workout_type") or "recovery",
+                    posture=safe_ex.get("posture") or "standing",
+                )
                 return {"source": "gemini", "model_used": used_model, "ai_error": "", "fitness_tier": tier, "exercise": safe_ex}
         except Exception as exc:
             ai_err_msg = str(exc)[:140]
@@ -4092,6 +4208,12 @@ def _generate_exercise_with_ai(profile, state, exercise_name, goal_note="", inte
         }
 
     san = _sanitize_custom_exercises([data_fb])[0]
+    san["image_file"] = _generate_or_match_exercise_image(
+        san.get("name_en") or ex_name,
+        target_muscles=san.get("target_muscles_en") or "",
+        workout_type=san.get("workout_type") or "recovery",
+        posture=san.get("posture") or "standing",
+    )
     return {"source": "wellness_engine", "model_used": "wellness_engine", "ai_error": ai_err_msg, "fitness_tier": tier, "exercise": san}
 
 
@@ -5197,7 +5319,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
         if path == "/health":
             self._send_json({
                 "status": "ok",
-                "version": "4.0.0-live-production",
+                "version": "4.1.0-bevel-ai-visuals",
                 "background_regulator": REGULATOR_ACTIVE,
                 "ai_mode": "gemini_live" if _has_any_gemini_key() else "clinical_engine",
                 "gemini_model": _get_gemini_model(),
@@ -5206,6 +5328,27 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
                 "wearables_api": True,
                 "exercises_count": len(EXERCISES_DATABASE),
             })
+            return
+
+        if path.startswith("/api/exercise-image/"):
+            fname = path.split("/api/exercise-image/", 1)[1]
+            if not re.match(r"^[a-z0-9_-]{2,80}\.(?:jpg|jpeg|png|webp)$", fname):
+                self._send_json({"error": "Invalid image name"}, 400)
+                return
+            img_path = os.path.join(_generated_exercises_dir(), fname)
+            if not os.path.isfile(img_path):
+                self._send_json({"error": "Image not found"}, 404)
+                return
+            ext = fname.rsplit(".", 1)[1]
+            ctype = "image/png" if ext == "png" else ("image/webp" if ext == "webp" else "image/jpeg")
+            with open(img_path, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=604800")
+            self.end_headers()
+            self.wfile.write(body)
             return
 
         if path == "/robots.txt":
@@ -7530,7 +7673,7 @@ def run_server():
     init_db()
     start_background_regulator()
     httpd = ThreadingHTTPServer(("0.0.0.0", PORT), AarogyaRequestHandler)
-    print(f"AarogyaMitr 4.0.0-live-production (Wearables + Safety + 30 Exercises) live on http://0.0.0.0:{PORT}")
+    print(f"AarogyaMitr 4.1.0-bevel-ai-visuals (Bevel AI Exercise Visuals + Wearables + 30 Exercises) live on http://0.0.0.0:{PORT}")
     httpd.serve_forever()
 
 
