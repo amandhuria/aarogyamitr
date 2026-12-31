@@ -212,13 +212,18 @@ class TestPhase1To3Production(unittest.TestCase):
             self.assertEqual(m_gen.call_count, 1, "AI must NOT re-run for cached exercise!")
             self.assertGreaterEqual(r2["exercise"]["use_count"], 2)
 
-        # Saved exercise appears in GET /api/exercises/library and GET /api/plan-templates
+        # Saved exercise appears in GET /api/exercises/library and authenticated GET /api/plan-templates (private per family)
         st_lib, lib, _ = self._req("GET", "/api/exercises/library", token=tok)
         self.assertEqual(st_lib, 200)
         self.assertTrue(any(e["name_en"] == "Aqua Pool Walking" for e in lib["exercises"]))
-        st_pt, pt, _ = self._req("GET", "/api/plan-templates")
+        st_pt, pt, _ = self._req("GET", "/api/plan-templates", token=tok)
         self.assertEqual(st_pt, 200)
         self.assertTrue(any(e["name_en"] == "Aqua Pool Walking" for e in pt["exercises"]))
+        # Unauthenticated GET /api/plan-templates exposes ONLY the 30 built-in exercises
+        st_pt_anon, pt_anon, _ = self._req("GET", "/api/plan-templates")
+        self.assertEqual(st_pt_anon, 200)
+        self.assertEqual(len(pt_anon["exercises"]), 30)
+        self.assertFalse(any(e["name_en"] == "Aqua Pool Walking" for e in pt_anon["exercises"]))
 
         # Manual save via POST /api/exercises/library generates & serves zero-quota Bevel SVG
         st_s, saved, _ = self._req("POST", "/api/exercises/library", {
@@ -453,13 +458,47 @@ class TestPhase1To3Production(unittest.TestCase):
         saved_count_before = conn.execute("SELECT COUNT(*) FROM saved_exercises").fetchone()[0]
         conn.close()
 
-        # Verify GET /api/plan-templates and GET /api/exercises/library also have zero plank duplicates
-        st_pt, pt, _ = self._req("GET", "/api/plan-templates")
+        # Verify GET /api/plan-templates (authenticated) and GET /api/exercises/library also have zero plank duplicates
+        st_pt, pt, _ = self._req("GET", "/api/plan-templates", token=tok)
         self.assertEqual(st_pt, 200)
         self.assertEqual(len([e for e in pt["exercises"] if "core stability plank" in e["name_en"].lower()]), 1)
         st_lib, lib, _ = self._req("GET", "/api/exercises/library", token=tok)
         self.assertEqual(st_lib, 200)
         self.assertEqual(len([e for e in lib["exercises"] if "core stability plank" in e["name_en"].lower()]), 1)
+
+        # Verify strict per-family privacy isolation (Family B cannot see Family A's saved exercises)
+        tok_b, fam_b_id, _ = self._register_family("private_b@v4test.example", family_name="FamilyB")
+        st_pt_b, pt_b, _ = self._req("GET", "/api/plan-templates", token=tok_b)
+        self.assertEqual(st_pt_b, 200)
+        self.assertFalse(any("core stability plank" in e["name_en"].lower() for e in pt_b["exercises"]))
+        st_lib_b, lib_b, _ = self._req("GET", "/api/exercises/library", token=tok_b)
+        self.assertEqual(st_lib_b, 200)
+        self.assertFalse(any("core stability plank" in e["name_en"].lower() for e in lib_b["exercises"]))
+        # Unauthenticated /api/plan-templates returns ONLY the 30 built-in exercises
+        st_pt_u, pt_u, _ = self._req("GET", "/api/plan-templates")
+        self.assertEqual(st_pt_u, 200)
+        self.assertEqual(len(pt_u["exercises"]), 30)
+        # Family B can save its OWN copy independently with different sets/reps & zero conflict
+        st_sb, sb, _ = self._req("POST", "/api/exercises/library", {
+            "name_en": "Core Stability Plank Series",
+            "workout_type": "strength",
+            "duration_en": "5 sets of 60 seconds hold",
+            "timer_seconds": 300,
+        }, token=tok_b)
+        self.assertEqual(st_sb, 200)
+        self.assertEqual(sb["exercise"]["duration_en"], "5 sets of 60 seconds hold")
+        # Family A still sees ONLY Family A's copy (not Family B's!)
+        st_lib_a2, lib_a2, _ = self._req("GET", "/api/exercises/library", token=tok)
+        self.assertEqual(st_lib_a2, 200)
+        a_planks = [e for e in lib_a2["exercises"] if "core stability plank" in e["name_en"].lower()]
+        self.assertEqual(len(a_planks), 1)
+        self.assertNotEqual(a_planks[0]["duration_en"], "5 sets of 60 seconds hold")
+        self.assertNotEqual(fam_id, fam_b_id)
+
+        # Snapshot saved_exercises count right before editing sets/reps on built-in 'wall_pushups'
+        conn_mid = sqlite3.connect(self.db_path)
+        saved_count_before = conn_mid.execute("SELECT COUNT(*) FROM saved_exercises").fetchone()[0]
+        conn_mid.close()
 
         # Verify inline sets/reps override on built-in 'wall_pushups' stays scoped to plan & does NOT duplicate saved_exercises
         st_fp, fp, _ = self._req("POST", f"/api/member/{mid}/fitness-plan", {

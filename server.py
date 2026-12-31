@@ -2461,9 +2461,59 @@ def init_db():
             use_count INTEGER DEFAULT 1,
             created_at TEXT,
             updated_at TEXT,
-            UNIQUE(slug, fitness_tier)
+            UNIQUE(family_id, slug, fitness_tier)
         )
     """)
+    # Safe idempotent migration: upgrade legacy global UNIQUE(slug, fitness_tier) -> UNIQUE(family_id, slug, fitness_tier)
+    _se_ddl_row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='saved_exercises'").fetchone()
+    if _se_ddl_row and _se_ddl_row[0] and "UNIQUE(slug, fitness_tier)" in _se_ddl_row[0]:
+        _se_cols = (
+            "id, slug, fitness_tier, family_id, created_by_user_id, "
+            "name_en, name_hi, category_en, category_hi, workout_type, posture, "
+            "target_muscles_en, target_muscles_hi, duration_en, duration_hi, "
+            "recommended_time_en, recommended_time_hi, timer_seconds, calories_burned, strain_points, "
+            "steps_en_json, steps_hi_json, precautions_en, precautions_hi, "
+            "suitability_note_en, suitability_note_hi, image_file, source, use_count, created_at, updated_at"
+        )
+        conn.execute("""
+            CREATE TABLE saved_exercises_v2 (
+                id TEXT PRIMARY KEY,
+                slug TEXT NOT NULL,
+                fitness_tier TEXT NOT NULL DEFAULT 'gentle',
+                family_id INTEGER,
+                created_by_user_id INTEGER,
+                name_en TEXT NOT NULL,
+                name_hi TEXT,
+                category_en TEXT,
+                category_hi TEXT,
+                workout_type TEXT DEFAULT 'recovery',
+                posture TEXT DEFAULT 'standing',
+                target_muscles_en TEXT,
+                target_muscles_hi TEXT,
+                duration_en TEXT,
+                duration_hi TEXT,
+                recommended_time_en TEXT,
+                recommended_time_hi TEXT,
+                timer_seconds INTEGER DEFAULT 60,
+                calories_burned INTEGER DEFAULT 25,
+                strain_points REAL DEFAULT 6.0,
+                steps_en_json TEXT DEFAULT '[]',
+                steps_hi_json TEXT DEFAULT '[]',
+                precautions_en TEXT,
+                precautions_hi TEXT,
+                suitability_note_en TEXT,
+                suitability_note_hi TEXT,
+                image_file TEXT,
+                source TEXT DEFAULT 'wellness_engine',
+                use_count INTEGER DEFAULT 1,
+                created_at TEXT,
+                updated_at TEXT,
+                UNIQUE(family_id, slug, fitness_tier)
+            )
+        """)
+        conn.execute(f"INSERT OR IGNORE INTO saved_exercises_v2 ({_se_cols}) SELECT {_se_cols} FROM saved_exercises")
+        conn.execute("DROP TABLE saved_exercises")
+        conn.execute("ALTER TABLE saved_exercises_v2 RENAME TO saved_exercises")
     _dedupe_saved_exercises(conn)
     conn.commit()
     conn.close()
@@ -3575,11 +3625,11 @@ def _builtin_canonical_map():
 
 
 def _dedupe_saved_exercises(conn):
-    """Startup-safe, idempotent deduplication of saved_exercises + plan ID remapping."""
+    """Startup-safe, idempotent per-family deduplication of saved_exercises + plan ID remapping."""
     try:
         cur = conn.cursor()
         rows = cur.execute(
-            "SELECT id, slug, name_en, use_count, updated_at FROM saved_exercises ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC"
+            "SELECT id, family_id, slug, name_en, use_count, updated_at FROM saved_exercises ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC"
         ).fetchall()
         if not rows:
             return 0
@@ -3589,9 +3639,10 @@ def _dedupe_saved_exercises(conn):
         remap = {}
         delete_ids = []
         bonus_uses = {}
-        for ex_id, _slug, name_en, use_cnt, _upd in rows:
+        for ex_id, fam_id, _slug, name_en, use_cnt, _upd in rows:
             uc = int(use_cnt or 0)
             key = _canonical_exercise_key(name_en)
+            scoped_key = (int(fam_id or 0), key)
             if ex_id in builtin_ids:
                 delete_ids.append(ex_id)
                 continue
@@ -3599,13 +3650,13 @@ def _dedupe_saved_exercises(conn):
                 remap[ex_id] = builtin_map[key]["id"]
                 delete_ids.append(ex_id)
                 continue
-            if key in kept_by_key:
-                keeper_id = kept_by_key[key]
+            if scoped_key in kept_by_key:
+                keeper_id = kept_by_key[scoped_key]
                 remap[ex_id] = keeper_id
                 delete_ids.append(ex_id)
                 bonus_uses[keeper_id] = bonus_uses.get(keeper_id, 0) + uc
             else:
-                kept_by_key[key] = ex_id
+                kept_by_key[scoped_key] = ex_id
         if not delete_ids:
             return 0
         # Remap any assigned fitness plans referencing removed duplicate IDs
@@ -3715,9 +3766,18 @@ _SAVED_EX_SELECT = """
 """
 
 
-def _lookup_saved_exercise(conn, slug, fitness_tier):
+def _lookup_saved_exercise(conn, slug, fitness_tier, family_id=None):
     cur = conn.cursor()
-    row = cur.execute(_SAVED_EX_SELECT + " WHERE slug = ? AND fitness_tier = ? LIMIT 1", (slug, fitness_tier)).fetchone()
+    if family_id is not None:
+        row = cur.execute(
+            _SAVED_EX_SELECT + " WHERE slug = ? AND fitness_tier = ? AND (family_id = ? OR family_id IS NULL) ORDER BY CASE WHEN family_id = ? THEN 0 ELSE 1 END LIMIT 1",
+            (slug, fitness_tier, family_id, family_id),
+        ).fetchone()
+    else:
+        row = cur.execute(
+            _SAVED_EX_SELECT + " WHERE slug = ? AND fitness_tier = ? AND family_id IS NULL LIMIT 1",
+            (slug, fitness_tier),
+        ).fetchone()
     if not row:
         return None
     cur.execute("UPDATE saved_exercises SET use_count = COALESCE(use_count, 0) + 1, updated_at = ? WHERE id = ?", (_utc_now_str(), row[0]))
@@ -3743,8 +3803,9 @@ def _upsert_saved_exercise(conn, ex_obj, fitness_tier="gentle", family_id=None, 
     if ft not in ("gentle", "moderate", "athletic"):
         ft = "gentle"
     ex_id = raw_in_id
+    id_prefix = f"saved_f{family_id}_{slug[:22]}_{ft[:3]}" if family_id is not None else f"saved_{slug[:30]}_{ft[:3]}"
     if not ex_id or not re.match(r"^[a-zA-Z0-9_-]{4,64}$", ex_id) or ex_id in builtin_ids:
-        ex_id = f"saved_{slug[:30]}_{ft[:3]}"
+        ex_id = id_prefix
     wtype = str(ex_obj.get("workout_type") or "recovery").strip().lower()
     if wtype not in ("recovery", "strength", "cardio"):
         wtype = "recovery"
@@ -3760,15 +3821,32 @@ def _upsert_saved_exercise(conn, ex_obj, fitness_tier="gentle", family_id=None, 
         )
     now_s = _utc_now_str()
     cur = conn.cursor()
-    # One row per canonical exercise in saved_exercises (no double-ups across tiers or sets/reps)
-    existing = cur.execute("SELECT id, use_count, fitness_tier FROM saved_exercises WHERE slug = ? AND fitness_tier = ? LIMIT 1", (slug, ft)).fetchone()
-    if not existing:
-        existing = cur.execute("SELECT id, use_count, fitness_tier FROM saved_exercises WHERE slug = ? ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC LIMIT 1", (slug,)).fetchone()
-    if not existing:
-        for cand_id, cand_name, cand_uc, cand_ft in cur.execute("SELECT id, name_en, use_count, fitness_tier FROM saved_exercises ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC").fetchall():
-            if _canonical_exercise_key(cand_name) == canon_key:
-                existing = (cand_id, cand_uc, cand_ft)
-                break
+    # Prevent colliding on PRIMARY KEY with another family's saved row
+    _owner_row = cur.execute("SELECT family_id FROM saved_exercises WHERE id = ? LIMIT 1", (ex_id,)).fetchone()
+    if _owner_row and _owner_row[0] != family_id:
+        ex_id = id_prefix
+        _owner_row2 = cur.execute("SELECT family_id FROM saved_exercises WHERE id = ? LIMIT 1", (ex_id,)).fetchone()
+        if _owner_row2 and _owner_row2[0] != family_id:
+            ex_id = f"{id_prefix[:52]}_{secrets.token_hex(3)}"
+    # One row per canonical exercise PER FAMILY in saved_exercises (strictly isolated)
+    if family_id is not None:
+        existing = cur.execute("SELECT id, use_count, fitness_tier FROM saved_exercises WHERE family_id = ? AND slug = ? AND fitness_tier = ? LIMIT 1", (family_id, slug, ft)).fetchone()
+        if not existing:
+            existing = cur.execute("SELECT id, use_count, fitness_tier FROM saved_exercises WHERE family_id = ? AND slug = ? ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC LIMIT 1", (family_id, slug)).fetchone()
+        if not existing:
+            for cand_id, cand_name, cand_uc, cand_ft in cur.execute("SELECT id, name_en, use_count, fitness_tier FROM saved_exercises WHERE family_id = ? ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC", (family_id,)).fetchall():
+                if _canonical_exercise_key(cand_name) == canon_key:
+                    existing = (cand_id, cand_uc, cand_ft)
+                    break
+    else:
+        existing = cur.execute("SELECT id, use_count, fitness_tier FROM saved_exercises WHERE family_id IS NULL AND slug = ? AND fitness_tier = ? LIMIT 1", (slug, ft)).fetchone()
+        if not existing:
+            existing = cur.execute("SELECT id, use_count, fitness_tier FROM saved_exercises WHERE family_id IS NULL AND slug = ? ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC LIMIT 1", (slug,)).fetchone()
+        if not existing:
+            for cand_id, cand_name, cand_uc, cand_ft in cur.execute("SELECT id, name_en, use_count, fitness_tier FROM saved_exercises WHERE family_id IS NULL ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC").fetchall():
+                if _canonical_exercise_key(cand_name) == canon_key:
+                    existing = (cand_id, cand_uc, cand_ft)
+                    break
     if existing:
         ex_id = existing[0]
         if source in ("user_saved", "plan_assigned") and existing[2]:
@@ -3851,7 +3929,7 @@ def _get_all_library_exercises(conn, family_id=None):
         if family_id is not None:
             rows = cur.execute(_SAVED_EX_SELECT + " WHERE family_id IS NULL OR family_id = ? ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC LIMIT 200", (family_id,)).fetchall()
         else:
-            rows = cur.execute(_SAVED_EX_SELECT + " ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC LIMIT 200").fetchall()
+            rows = cur.execute(_SAVED_EX_SELECT + " WHERE family_id IS NULL ORDER BY COALESCE(use_count, 0) DESC, updated_at DESC LIMIT 200").fetchall()
         for r in rows:
             ex_obj = _row_to_saved_exercise(r)
             ckey = _canonical_exercise_key(ex_obj.get("name_en", ""))
@@ -5927,7 +6005,11 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/plan-templates":
             _pt_conn = sqlite3.connect(DB_PATH)
-            _all_ex = _get_all_library_exercises(_pt_conn, None)
+            _pt_user = _get_session_user(_pt_conn, self.headers)
+            if _pt_user and _pt_user.get("family_id") is not None:
+                _all_ex = _get_all_library_exercises(_pt_conn, _pt_user.get("family_id"))
+            else:
+                _all_ex = list(EXERCISES_DATABASE)
             _pt_conn.close()
             self._send_json({"meal_plans": MEAL_PLAN_TEMPLATES, "fitness_plans": FITNESS_PLAN_TEMPLATES, "exercises": _all_ex, "food_presets": INDIAN_FOOD_PRESETS, "disclaimer_en": DISCLAIMER_EN, "disclaimer_hi": DISCLAIMER_HI})
             return
@@ -7539,7 +7621,7 @@ class AarogyaRequestHandler(SimpleHTTPRequestHandler):
             if not safety_block and not force_regen:
                 tier = _resolve_fitness_tier(profile, intensity_level, state=state)
                 slug = _exercise_slug(ex_name)
-                cached_ex = _lookup_saved_exercise(conn, slug, tier)
+                cached_ex = _lookup_saved_exercise(conn, slug, tier, family_id=user.get("family_id"))
                 if cached_ex:
                     safe_cached = _apply_frail_exercise_filter(cached_ex, profile)
                     conn.commit()
