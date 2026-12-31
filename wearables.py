@@ -80,11 +80,18 @@ def get_wearable_status(conn, member_id):
         FROM wearable_devices WHERE member_id = ? ORDER BY id ASC
     """, (member_id,)).fetchall()
     devices = []
+    connected_apps = []
+    seen_apps = set()
     for r in rows:
         try:
             perms = json.loads(r[5]) if r[5] else {}
         except Exception:
             perms = {}
+        for app_name in (perms.get("connected_apps") or []):
+            an = str(app_name or "").strip()[:50]
+            if an and an not in seen_apps:
+                seen_apps.add(an)
+                connected_apps.append(an)
         cnt = cur.execute(
             "SELECT COUNT(*) FROM wearable_samples WHERE member_id = ? AND source_platform = ?",
             (member_id, r[1]),
@@ -95,10 +102,26 @@ def get_wearable_status(conn, member_id):
             "status": r[6], "last_sync_at": r[7], "connected_at": r[8],
             "disconnected_at": r[9], "samples_ingested": int(cnt or 0),
         })
+    try:
+        for (pjson,) in cur.execute(
+            "SELECT payload_json FROM wearable_samples WHERE member_id = ? ORDER BY id DESC LIMIT 300",
+            (member_id,),
+        ).fetchall():
+            try:
+                p = json.loads(pjson) if pjson else {}
+                an = str(p.get("source_app") or "").strip()[:50] if isinstance(p, dict) else ""
+                if an and an not in seen_apps:
+                    seen_apps.add(an)
+                    connected_apps.append(an)
+            except Exception:
+                pass
+    except Exception:
+        pass
     connected = any(d["status"] == "connected" for d in devices)
     return {
         "member_id": member_id,
         "connected": connected,
+        "connected_apps": connected_apps,
         "supported_platforms": list(ALLOWED_PLATFORMS),
         "devices": devices,
         "web_note_en": "Direct Apple Health & Android Health Connect sync runs inside the native iOS/Android app. Manual entry is always available on web.",
@@ -213,6 +236,7 @@ def handle_post(handler, conn, user, path, data, ctx):
         duplicates = 0
         rejected = 0
         touched_dates = set()
+        hr_dates = set()
         urgent_triggered = []
 
         for s in samples:
@@ -245,6 +269,19 @@ def handle_post(handler, conn, user, path, data, ctx):
                 steps = _safe_num(payload.get("value"), 0, 200000, as_int=True)
                 if steps is not None:
                     cur.execute("UPDATE member_daily_metrics SET steps = MAX(COALESCE(steps, 0), ?) WHERE member_id = ? AND log_date = ?", (steps, mid, log_date))
+            elif stype == "hr":
+                bpm = _safe_num(payload.get("bpm") if payload.get("bpm") is not None else payload.get("value"), 25, 240, as_int=True)
+                min_bpm = _safe_num(payload.get("min_bpm"), 35, 110, as_int=True)
+                if bpm is not None:
+                    hr_dates.add(log_date)
+                    seed_rhr = min_bpm if min_bpm is not None else (bpm if 35 <= bpm <= 110 else None)
+                    if seed_rhr is not None:
+                        cur.execute(
+                            "UPDATE member_daily_metrics SET resting_hr = ? WHERE member_id = ? AND log_date = ? AND (resting_hr IS NULL OR resting_hr = 0)",
+                            (seed_rhr, mid, log_date),
+                        )
+            elif stype == "active_kcal":
+                _safe_num(payload.get("kcal") if payload.get("kcal") is not None else payload.get("value"), 1, 6000)
             elif stype == "resting_hr":
                 rhr = _safe_num(payload.get("value"), 25, 240, as_int=True)
                 if rhr is not None:
@@ -308,11 +345,34 @@ def handle_post(handler, conn, user, path, data, ctx):
                 wtype = str(payload.get("workout_type") or "cardio").lower()
                 if wtype not in ("recovery", "strength", "cardio"):
                     wtype = "cardio"
+                source_app = str(payload.get("source_app") or "").strip()[:50]
+                plat_en = "Apple Health" if platform == "apple_health" else "Health Connect"
+                plat_hi = "एप्पल हेल्थ" if platform == "apple_health" else "हेल्थ कनेक्ट"
+                cat_en = f"{plat_en} · {source_app}" if source_app else plat_en
+                cat_hi = f"{plat_hi} · {source_app}" if source_app else plat_hi
                 strain_a = round(min(21.0, max(1.0, dur_m * 0.25)), 1)
                 cur.execute("""
                     INSERT INTO member_workout_logs (member_id, log_date, exercise_id, name_en, name_hi, category_en, category_hi, workout_type, duration_minutes, strain_added, calories_burned)
-                    VALUES (?, ?, ?, ?, ?, 'Wearable Sync', 'वॉच सिंक', ?, ?, ?, ?)
-                """, (mid, log_date, f"watch_{platform}", wname, wname, wtype, dur_m, strain_a, kcal))
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (mid, log_date, f"watch_{platform}", wname, wname, cat_en, cat_hi, wtype, dur_m, strain_a, kcal))
+
+        # Recompute persisted daily stress_score for any date receiving intraday HR samples
+        for ld in hr_dates:
+            rhr_row = cur.execute("SELECT resting_hr FROM member_daily_metrics WHERE member_id = ? AND log_date = ?", (mid, ld)).fetchone()
+            base_rhr = int(rhr_row[0]) if (rhr_row and rhr_row[0] and int(rhr_row[0]) >= 40) else 65
+            hr_vals = []
+            for (pjson,) in cur.execute("SELECT payload_json FROM wearable_samples WHERE member_id = ? AND log_date = ? AND sample_type = 'hr'", (mid, ld)).fetchall():
+                try:
+                    p = json.loads(pjson) if pjson else {}
+                    bv = _safe_num(p.get("bpm") if p.get("bpm") is not None else p.get("value"), 25, 240)
+                    if bv is not None:
+                        hr_vals.append(bv)
+                except Exception:
+                    pass
+            if hr_vals:
+                hr_scores = [max(10, min(95, int(round(24 + max(0.0, bv - base_rhr) * 1.55)))) for bv in hr_vals]
+                avg_stress = int(round(sum(hr_scores) / len(hr_scores)))
+                cur.execute("UPDATE member_daily_metrics SET stress_score = ? WHERE member_id = ? AND log_date = ?", (avg_stress, mid, ld))
 
         cur.execute("UPDATE wearable_devices SET last_sync_at = ? WHERE member_id = ? AND platform = ?", (now_s, mid, platform))
         cur.execute("UPDATE family_members SET last_sync_at = ? WHERE id = ?", (now_s, mid))

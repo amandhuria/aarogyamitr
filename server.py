@@ -5231,6 +5231,56 @@ def compute_member_state(conn, member_id):
         spo2 = int(lv[10] or 0)
         steps = 0
 
+    # Read today's real synced Health Connect / Apple Health samples (HR for stress, active kcal, provenance)
+    hr_samples = []
+    hr_platform = None
+    active_kcal = 0.0
+    wearable_platform = None
+    try:
+        for _sp, _st, _rec, _pj in cur.execute(
+            "SELECT source_platform, sample_type, recorded_at, payload_json FROM wearable_samples WHERE member_id = ? AND log_date = ? ORDER BY recorded_at ASC",
+            (member_id, today_str),
+        ).fetchall():
+            if not wearable_platform and _sp:
+                wearable_platform = _sp
+            try:
+                _p = json.loads(_pj) if _pj else {}
+            except Exception:
+                _p = {}
+            if _st == "hr":
+                _bpm = _p.get("bpm") if _p.get("bpm") is not None else _p.get("value")
+                try:
+                    _bpm_f = float(_bpm)
+                except (TypeError, ValueError):
+                    _bpm_f = 0.0
+                if 25 <= _bpm_f <= 240:
+                    _hr_ist = _p.get("hour_ist")
+                    if _hr_ist is None:
+                        try:
+                            _dt = datetime.strptime(str(_rec)[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S") + timedelta(hours=5, minutes=30)
+                            _hr_ist = _dt.hour
+                        except Exception:
+                            _hr_ist = 12
+                    hr_samples.append({"hour": int(_hr_ist) % 24, "bpm": _bpm_f})
+                    if not hr_platform and _sp:
+                        hr_platform = _sp
+            elif _st == "active_kcal":
+                _kv = _p.get("kcal") if _p.get("kcal") is not None else _p.get("value")
+                try:
+                    _kf = float(_kv)
+                except (TypeError, ValueError):
+                    _kf = 0.0
+                if 1 <= _kf <= 6000:
+                    active_kcal = max(active_kcal, _kf)
+    except Exception:
+        pass
+    try:
+        wearable_status = wearables.get_wearable_status(conn, member_id)
+    except Exception:
+        wearable_status = {"connected": False, "connected_apps": [], "devices": []}
+    if steps > 0 or hr_samples or wrows:
+        has_metrics_today = True
+
     # 7-Day Rolling Baseline Regulators (only from real rows present)
     hrv_vals = [float(r[15]) for r in m_rows if r[15]]
     rhr_vals = [float(r[14]) for r in m_rows if r[14]]
@@ -5283,7 +5333,9 @@ def compute_member_state(conn, member_id):
             "name_en": w[3], "name_hi": w[4], "category_en": w[5], "category_hi": w[6],
             "workout_type": wt, "duration_minutes": w[8], "strain_added": sa, "calories_burned": w[10],
         })
-    strain_score = min(100.0, round(base_ambient + cardio_strain + muscular_strain, 1))
+    step_strain = min(28.0, round((steps / 1000.0) * 2.4, 1)) if steps > 0 else 0.0
+    kcal_strain = min(22.0, round(active_kcal / 35.0, 1)) if active_kcal > 0 else 0.0
+    strain_score = min(100.0, round(base_ambient + cardio_strain + muscular_strain + step_strain + kcal_strain, 1))
     # WHOOP iconic logarithmic 0.0 - 21.0 Strain scale
     strain_21 = round(min(21.0, max(0.0, 21.0 * math.log1p(strain_score * 0.068) / math.log1p(100.0 * 0.068))), 1)
 
@@ -5348,9 +5400,26 @@ def compute_member_state(conn, member_id):
     pranayama_done = bool(habits.get("pranayama")) or any(w["exercise_id"] == "anulom_vilom_pranayama" for w in workouts)
     _bp_s = bp_sys or 120
     _rhr_s = rhr or 68
-    stress_score = int(max(12, min(92, round(34 + (_rhr_s - 66) * 1.1 + max(0, (_bp_s - 125) * 0.7) + (_jp - 1) * 4 + (8 if habits.get("late_dinner") else 0) - (9 if pranayama_done else 0) - (6 if nap_minutes >= 15 else 0))))) if (has_metrics_today or is_demo_member) else 0
-    stress_3 = round(min(3.0, max(0.0, (stress_score / 100.0) * 3.0)), 1) if stress_score else 0.0
-    stress_curve = [{"label": lbl, "value": int(max(10, min(95, round(max(14, stress_score - 8) + math.sin(i * 0.65) * 8 - (8 if pranayama_done and i in (2, 3) else 0) - (9 if nap_minutes >= 15 and i in (6, 7) else 0)))))} for i, lbl in enumerate(["6a", "7a", "8a", "9a", "11a", "1p", "2p", "4p", "5p", "7p", "8p", "9p"])] if stress_score else []
+    if hr_samples:
+        _by_hr = {}
+        for _hs in hr_samples:
+            _by_hr.setdefault(_hs["hour"], []).append(_hs["bpm"])
+        _base_rhr = rhr if rhr >= 40 else 65
+        stress_curve = []
+        for _h in sorted(_by_hr.keys()):
+            _avg_bpm = sum(_by_hr[_h]) / len(_by_hr[_h])
+            _val = int(max(10, min(95, round(24 + max(0.0, _avg_bpm - _base_rhr) * 1.55 - (hrv_delta_ms * 0.55) - (8 if pranayama_done else 0)))))
+            _h12 = _h % 12 or 12
+            _lbl = f"{_h12}{'a' if _h < 12 else 'p'}"
+            stress_curve.append({"label": _lbl, "value": _val})
+        stress_score = int(round(sum(p["value"] for p in stress_curve) / len(stress_curve)))
+        stress_3 = round(min(3.0, max(0.0, (stress_score / 100.0) * 3.0)), 1)
+        stress_source = hr_platform or wearable_platform or "health_connect"
+    else:
+        stress_score = int(max(12, min(92, round(34 + (_rhr_s - 66) * 1.1 + max(0, (_bp_s - 125) * 0.7) + (_jp - 1) * 4 + (8 if habits.get("late_dinner") else 0) - (9 if pranayama_done else 0) - (6 if nap_minutes >= 15 else 0))))) if (has_metrics_today or is_demo_member) else 0
+        stress_3 = round(min(3.0, max(0.0, (stress_score / 100.0) * 3.0)), 1) if stress_score else 0.0
+        stress_curve = [{"label": lbl, "value": int(max(10, min(95, round(max(14, stress_score - 8) + math.sin(i * 0.65) * 8 - (8 if pranayama_done and i in (2, 3) else 0) - (9 if nap_minutes >= 15 and i in (6, 7) else 0)))))} for i, lbl in enumerate(["6a", "7a", "8a", "9a", "11a", "1p", "2p", "4p", "5p", "7p", "8p", "9p"])] if stress_score else []
+        stress_source = "estimated" if stress_score else "none"
 
     # Health Monitor Vitals (honestly labelled with source; no fake values for empty real profiles)
     hm_vitals = []
@@ -5560,21 +5629,35 @@ def compute_member_state(conn, member_id):
         timeline.append({"kind": "vitals", "id": lv[0], "time": (lv[2] or "")[11:16] or "08:15", "title_en": f"Vitals ({src_lbl})", "title_hi": f"स्वास्थ्य मानक ({src_lbl_hi})", "meta_en": f"BP {bp_sys}/{bp_dia} • Sugar {fbs if fbs is not None else '—'} • RHR {rhr or '—'} bpm", "meta_hi": f"बीपी {bp_sys}/{bp_dia} • शुगर {fbs if fbs is not None else '—'} • हृदय गति {rhr or '—'}"})
     timeline.sort(key=lambda x: x["time"], reverse=True)
 
+    _active_devs = [d for d in (wearable_status.get("devices") or []) if d.get("status") == "connected"]
+    _active_dev = _active_devs[0] if _active_devs else None
+    wearable_summary = {
+        "connected": bool(wearable_status.get("connected")),
+        "platform": _active_dev["platform"] if _active_dev else wearable_platform,
+        "device_name": _active_dev["device_name"] if _active_dev else "",
+        "connected_apps": wearable_status.get("connected_apps") or [],
+        "last_sync_at": _active_dev.get("last_sync_at") if _active_dev else None,
+        "steps_today": steps,
+        "active_kcal_today": round(active_kcal),
+        "synced_workouts_today": sum(1 for w in workouts if str(w.get("exercise_id") or "").startswith("watch_")),
+    }
+
     return {
         "today": today_str,
         "has_metrics_today": has_metrics_today,
         "has_vitals": has_vitals or is_demo_member,
         "is_demo": is_demo_member,
         "data_source": _src_tag,
+        "wearable_summary": wearable_summary,
         "disclaimer_en": DISCLAIMER_EN,
         "disclaimer_hi": DISCLAIMER_HI,
         "profile": profile,
         "systems": {
-            "strain": {"score": strain_score, "strain_21": strain_21, "target_min": target_strain[0], "target_max": target_strain[1], "target_min_21": target_min_21, "target_max_21": target_max_21, "cardio_load": round(base_ambient + cardio_strain, 1), "muscular_load": round(muscular_strain, 1), "steps": steps, "workouts_count": len(workouts), "data_source": _src_tag},
+            "strain": {"score": strain_score, "strain_21": strain_21, "target_min": target_strain[0], "target_max": target_strain[1], "target_min_21": target_min_21, "target_max_21": target_max_21, "cardio_load": round(base_ambient + cardio_strain + step_strain + kcal_strain, 1), "muscular_load": round(muscular_strain, 1), "steps": steps, "active_kcal": round(active_kcal), "workouts_count": len(workouts), "source": wearable_platform or _src_tag, "data_source": _src_tag},
             "recovery": {"score": recovery_score, "zone": recovery_zone, "resting_hr": rhr, "rhr_baseline": rhr_baseline, "rhr_delta_bpm": rhr_delta_bpm, "hrv_ms": hrv, "hrv_baseline": hrv_baseline, "hrv_delta_ms": hrv_delta_ms, "data_source": latest_vitals_source},
             "sleep": {"score": sleep_score if (has_metrics_today or is_demo_member) else 0, "hours": sleep_hours, "quality": sleep_quality, "goal_hours": sleep_goal, "sleep_need_hours": sleep_need_hours, "sleep_efficiency": sleep_efficiency, "stages_tracked": stages_tracked, "sleep_consistency": sleep_consistency, "sleep_bank_hours": sleep_bank_hours, "nap_minutes": nap_minutes, "deep_min": deep_min, "rem_min": rem_min, "core_min": core_min, "awake_min": awake_min, "recommended_bedtime": peak_bedtime, "peak_bedtime": peak_bedtime, "perform_bedtime": perform_bedtime, "get_by_bedtime": get_by_bedtime, "data_source": _src_tag},
             "energy_bank": {"score": energy_bank if (has_metrics_today or is_demo_member) else 0, "curve": energy_curve if (has_metrics_today or is_demo_member) else [], "recharged_by_nap": nap_minutes >= 15, "data_source": _src_tag},
-            "stress": {"score": stress_score, "stress_3": stress_3, "zone": "low" if stress_score < 35 else ("moderate" if stress_score < 65 else "elevated"), "curve": stress_curve, "data_source": _src_tag},
+            "stress": {"score": stress_score, "stress_3": stress_3, "zone": "low" if stress_score < 35 else ("moderate" if stress_score < 65 else "elevated"), "curve": stress_curve, "source": stress_source, "hr_samples_count": len(hr_samples), "data_source": stress_source},
             "nutrition_score": {"food_quality": avg_fq, "glycemic_impact": overall_gi, "meals_count": len(meals), "water_glasses": water_glasses, "water_goal": water_goal, "glucose_curve": latest_glucose_curve, "data_source": _src_tag},
             "health_monitor": {"in_range_count": in_range_count, "total_vitals_count": len(hm_vitals), "skin_temp_delta_c": skin_temp_delta_c, "vitals": hm_vitals, "data_source": latest_vitals_source},
             "vitality": {"pace_of_aging": pace_of_aging, "healthspan_years_delta": healthspan_years_delta, "data_source": _src_tag},

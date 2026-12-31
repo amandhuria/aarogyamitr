@@ -246,6 +246,12 @@ async function bootstrapApp() {
     activeMemberId = currentUser.linked_member_id || (me.members[0] && me.members[0].id) || null;
     showView(currentUser.role === "parent" ? "parent" : "caregiver");
     await refreshAll();
+    if (window.AM_NATIVE_HEALTH && typeof window.AM_NATIVE_HEALTH.setupAutoSync === "function") {
+      window.AM_NATIVE_HEALTH.setupAutoSync(
+        () => ({ memberId: activeMemberId, authToken }),
+        () => refreshAll()
+      );
+    }
   } catch (err) {
     if (err.status === 401) {
       authToken = "";
@@ -624,10 +630,11 @@ function buildAdvancedCardsHtml(prefix) {
       <div class="row-between wrap">
         <div>
           <h3 class="card-title">${escapeHtml(t("health.stress_monitor"))}</h3>
-          <p class="meta-txt">${escapeHtml(t("health.stress_monitor_sub"))}</p>
+          <p class="meta-txt">${escapeHtml(t("health.stress_monitor_sub"))}${st.source === "health_connect" ? ` · ${escapeHtml(t("health.stress_src_hc"))}` : (st.source === "apple_health" ? ` · ${escapeHtml(t("health.stress_src_hk"))}` : (st.source === "estimated" ? ` · ${escapeHtml(t("health.stress_src_est"))}` : ""))}</p>
         </div>
         <span class="badge ${st.zone === 'elevated' ? 'badge-urgent' : (st.zone === 'moderate' ? 'badge-watch' : 'badge-good')}">${escapeHtml(String(st.stress_3 != null ? st.stress_3 : "0.0"))} / 3.0</span>
       </div>
+      ${(dash.wearable_summary && dash.wearable_summary.connected_apps && dash.wearable_summary.connected_apps.length) ? `<p class="meta-txt">${escapeHtml(t("health.apps_connected", { apps: dash.wearable_summary.connected_apps.join(", ") }))}</p>` : ""}
       <div class="chart-box">${buildBarSvg(st.curve || [], st.zone === "elevated" ? "var(--urgent)" : "var(--turmeric)")}</div>
     </div>
 
@@ -715,6 +722,13 @@ function renderHabitsGrid(targetId) {
 function renderParentShell() {
   const isHi = window.AM_I18N.getLang() === "hi";
   if (window.AM_NATIVE_HEALTH) window.AM_NATIVE_HEALTH.updateWearableButtonsUI(isHi);
+  const ws = dash.wearable_summary;
+  if (ws && ws.connected) {
+    const appsTxt = (ws.connected_apps && ws.connected_apps.length) ? ` (${ws.connected_apps.join(", ")})` : "";
+    const stepTxt = ws.steps_today ? ` · ${t("health.steps_today", { n: ws.steps_today.toLocaleString("en-IN") })}` : "";
+    const syncTxt = ws.last_sync_at ? ` · ${window.AM_I18N.formatDateTimeIN(ws.last_sync_at)}` : "";
+    setText("p-wearable-status", `${t("health.synced_from", { src: ws.device_name || ws.platform || "Health Connect" })}${appsTxt}${stepTxt}${syncTxt}`);
+  }
   const p = dash.profile;
   const mp = dash.assigned_meal_plan;
   const fp = dash.assigned_fitness_plan;
@@ -1119,11 +1133,11 @@ function renderCaregiverShell() {
       <h2 class="card-title">${escapeHtml(t("care.exercise_history"))}</h2>
       <span class="badge badge-neem">${fp ? `${fp.completed_count}/${fp.total_count} ${escapeHtml(t("task.done"))}` : `${wList.length}`}</span>
     </div>
-    <p class="meta-txt">${escapeHtml(t("care.target_strain_line", { min: stSys.target_min_21 != null ? stSys.target_min_21 : "—", max: stSys.target_max_21 != null ? stSys.target_max_21 : "—", cur: stSys.strain_21 != null ? stSys.strain_21 : "—" }))}</p>
+    <p class="meta-txt">${escapeHtml(t("care.target_strain_line", { min: stSys.target_min_21 != null ? stSys.target_min_21 : "—", max: stSys.target_max_21 != null ? stSys.target_max_21 : "—", cur: stSys.strain_21 != null ? stSys.strain_21 : "—" }))}${stSys.steps ? ` · ${escapeHtml(t("health.steps_today", { n: Number(stSys.steps).toLocaleString("en-IN") }))}` : ""}${stSys.active_kcal ? ` · ${Math.round(stSys.active_kcal)} kcal` : ""}</p>
     <div class="list-group">
       ${wList.length ? wList.map((w) => `
         <div class="list-row">
-          <div><strong>${escapeHtml(isHi ? w.name_hi : w.name_en)}</strong><div class="meta-txt">${escapeHtml(String(w.duration_minutes || ""))} min · +${escapeHtml(String(w.strain_added || 0))} strain</div></div>
+          <div><strong>${escapeHtml(isHi ? w.name_hi : w.name_en)}</strong><div class="meta-txt">${escapeHtml(String(w.duration_minutes || ""))} min · +${escapeHtml(String(w.strain_added || 0))} strain${(w.category_en && String(w.exercise_id || "").startsWith("watch_")) ? ` · ${escapeHtml(isHi ? (w.category_hi || w.category_en) : w.category_en)}` : ""}</div></div>
           <span class="badge badge-good">${window.iconSvg("check", 14)} ${escapeHtml(t("task.done"))}</span>
         </div>`).join("") : `<p class="muted-txt">${escapeHtml(t("care.no_exercises"))}</p>`}
     </div>`;

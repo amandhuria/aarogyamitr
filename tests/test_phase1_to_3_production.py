@@ -716,6 +716,59 @@ class TestPhase1To3Production(unittest.TestCase):
         self.assertIn("health_connect", nh)
         self.assertIn("READ_TYPES_BASIC", nh)
 
+    def test_09_health_connect_stress_steps_workouts_pipeline(self):
+        tok, _, mid = self._register_family("hcfull@v4test.example")
+        today_ist = wearables._today_ist()
+        st, conn_res, _ = self._req("POST", "/api/v1/wearables/connect", {
+            "member_id": mid,
+            "platform": "health_connect",
+            "device_name": "Android Health Connect",
+            "os_version": "Android 15",
+            "app_version": "1.1.0",
+            "permissions": {"connected_apps": ["Samsung Health", "Google Fit"]},
+        }, token=tok)
+        self.assertEqual(st, 200)
+        self.assertTrue(conn_res["connected"])
+
+        payload = {
+            "member_id": mid,
+            "platform": "health_connect",
+            "samples": [
+                {"external_id": "hc_rhr_1", "type": "resting_hr", "log_date": today_ist, "value": 60},
+                {"external_id": "hc_hrv_1", "type": "hrv_ms", "log_date": today_ist, "value": 48},
+                {"external_id": "hc_hr_morn", "type": "hr", "log_date": today_ist, "value": {"bpm": 62, "min_bpm": 58, "max_bpm": 68, "hour_ist": 7, "source_app": "Samsung Health"}},
+                {"external_id": "hc_hr_aft", "type": "hr", "log_date": today_ist, "value": {"bpm": 96, "min_bpm": 88, "max_bpm": 108, "hour_ist": 15, "source_app": "Samsung Health"}},
+                {"external_id": "hc_steps_1", "type": "steps", "log_date": today_ist, "value": 7850},
+                {"external_id": "hc_kcal_1", "type": "active_kcal", "log_date": today_ist, "value": {"kcal": 340}},
+                {"external_id": "hc_wo_1", "type": "workout", "log_date": today_ist, "value": {"name": "Outdoor Walk", "duration_minutes": 35, "calories_burned": 180, "workout_type": "cardio", "source_app": "Samsung Health"}},
+            ],
+        }
+        st_s, s_res, _ = self._req("POST", "/api/v1/wearables/sync", payload, token=tok)
+        self.assertEqual(st_s, 200)
+        self.assertEqual(s_res["accepted"], 7)
+
+        st_d, dash, _ = self._req("GET", f"/api/dashboard?member_id={mid}", token=tok)
+        self.assertEqual(st_d, 200)
+        stress = dash["systems"]["stress"]
+        self.assertEqual(stress["source"], "health_connect")
+        self.assertEqual(stress["hr_samples_count"], 2)
+        self.assertEqual(len(stress["curve"]), 2)
+        self.assertGreater(stress["curve"][1]["value"], stress["curve"][0]["value"], "96 bpm afternoon stress must exceed 62 bpm morning stress")
+
+        strain = dash["systems"]["strain"]
+        self.assertEqual(strain["steps"], 7850)
+        self.assertEqual(strain["active_kcal"], 340)
+        self.assertGreater(strain["strain_21"], 0)
+
+        wos = dash["workouts"]
+        self.assertTrue(any(w["name_en"] == "Outdoor Walk" and "Samsung Health" in w["category_en"] for w in wos))
+
+        ws = dash["wearable_summary"]
+        self.assertTrue(ws["connected"])
+        self.assertEqual(ws["steps_today"], 7850)
+        self.assertIn("Samsung Health", ws["connected_apps"])
+        self.assertIn("Google Fit", ws["connected_apps"])
+
 
 if __name__ == "__main__":
     unittest.main()
