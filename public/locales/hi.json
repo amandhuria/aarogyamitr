@@ -591,5 +591,17 @@
   "pb.acknowledged": "स्वीकृत",
   "pb.quiet_deferred": "(रात्रि शांत समय में रोका गया)",
   "care.ai_source_cache": "सहेजी गई सूची (AI कोटा बचत)",
-  "care.ex_saved_badge": "सहेजा गया"
+  "care.ex_saved_badge": "सहेजा गया",
+  "care.ex_lib_search_ph": "व्यायाम खोजें (जैसे: घुटना, सैर, प्राणायाम)...",
+  "care.ex_lib_cat_all": "सभी",
+  "care.ex_lib_cat_saved": "सहेजे गए और AI",
+  "care.ex_lib_cat_strength": "ताकत और मांसपेशियाँ",
+  "care.ex_lib_cat_cardio": "कार्डियो और सहनशक्ति",
+  "care.ex_lib_cat_mobility": "लचीलापन और जोड़ों की देखभाल",
+  "care.ex_lib_cat_balance": "संतुलन और स्थिरता",
+  "care.ex_lib_cat_breathing": "प्राणायाम और शांति",
+  "care.ex_lib_posture_seated": "बैठकर",
+  "care.ex_lib_posture_standing": "खड़े होकर",
+  "care.ex_lib_no_match": "इस फ़िल्टर से कोई व्यायाम मेल नहीं खाता।",
+  "care.ex_lib_clear_filter": "सभी व्यायाम दिखाएं"
 }

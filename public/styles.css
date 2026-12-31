@@ -831,6 +831,84 @@ textarea:focus-visible,
   width: 44px; height: 44px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
 }
+.ex-lib-panel {
+  display: flex; flex-direction: column; gap: 0.85rem;
+  padding: 0.85rem;
+  background: var(--paper);
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-row);
+}
+.ex-lib-toolbar {
+  display: flex; flex-direction: column; gap: 0.6rem;
+}
+.ex-lib-search-row {
+  display: flex; align-items: center; gap: 0.5rem;
+}
+.ex-lib-search-row .input {
+  flex: 1; min-height: 44px;
+}
+.ex-lib-chips {
+  display: flex; flex-wrap: wrap; gap: 0.45rem;
+}
+.ex-lib-chip {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  min-height: 40px; padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.88rem; font-weight: 600;
+  cursor: pointer;
+}
+.ex-lib-chip:hover {
+  border-color: var(--neem);
+}
+.ex-lib-chip.active {
+  background: var(--neem);
+  border-color: var(--neem);
+  color: #ffffff;
+}
+.ex-lib-chip-count {
+  font-size: 0.78rem; opacity: 0.85; font-weight: 700;
+}
+.ex-lib-groups {
+  display: flex; flex-direction: column; gap: 1rem;
+}
+.ex-lib-group {
+  display: flex; flex-direction: column; gap: 0.55rem;
+}
+.ex-lib-group-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1.5px solid var(--border);
+}
+.ex-lib-group-title {
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  font-size: 0.98rem; font-weight: 700; color: var(--ink); margin: 0;
+}
+.ex-lib-group-count {
+  font-size: 0.82rem; font-weight: 600; color: var(--ink-muted, #4A5A6A);
+}
+.ex-lib-meta-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem;
+  margin-top: 0.15rem;
+}
+.ex-lib-tag {
+  display: inline-block;
+  font-size: 0.72rem; font-weight: 600;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+.ex-lib-empty {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem;
+  padding: 0.9rem;
+  background: var(--surface);
+  border: 1.5px dashed var(--border);
+  border-radius: var(--r-row);
+}
 .ex-lib-grid {
   display: grid; gap: 0.6rem;
   grid-template-columns: 1fr;

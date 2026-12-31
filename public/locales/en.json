@@ -591,5 +591,17 @@
   "pb.acknowledged": "Acknowledged",
   "pb.quiet_deferred": "(quiet hours deferred)",
   "care.ai_source_cache": "Saved library (0 AI quota)",
-  "care.ex_saved_badge": "Saved"
+  "care.ex_saved_badge": "Saved",
+  "care.ex_lib_search_ph": "Search exercises (e.g. knee, walk, breathing)...",
+  "care.ex_lib_cat_all": "All",
+  "care.ex_lib_cat_saved": "Saved & AI",
+  "care.ex_lib_cat_strength": "Strength & Toning",
+  "care.ex_lib_cat_cardio": "Cardio & Endurance",
+  "care.ex_lib_cat_mobility": "Mobility & Joint Care",
+  "care.ex_lib_cat_balance": "Balance & Stability",
+  "care.ex_lib_cat_breathing": "Breathing & Calm",
+  "care.ex_lib_posture_seated": "Seated",
+  "care.ex_lib_posture_standing": "Standing",
+  "care.ex_lib_no_match": "No exercises match this filter.",
+  "care.ex_lib_clear_filter": "Show all exercises"
 }

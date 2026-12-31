@@ -33,6 +33,8 @@ let fitnessDraft = null;
 let aiSuggestions = { meal: null, fitness: null };
 let showExLibrary = false;
 let showCustomExForm = false;
+let exLibraryCategory = "all";
+let exLibraryQuery = "";
 const RANDOM_BONUS_EXERCISES = [
   { name_en: "Neck Side Tilt Stretch", name_hi: "गर्दन का हल्का साइड स्ट्रेच", workout_type: "recovery", duration_en: "6 slow holds each side", duration_hi: "दोनों ओर 6 धीमे होल्ड", timer_seconds: 60, steps_en: ["Sit upright with relaxed shoulders.", "Tilt your right ear gently toward your right shoulder and hold 5 seconds.", "Return to center and switch sides slowly."], steps_hi: ["कंधे ढीले रखकर सीधे बैठें।", "दायां कान हल्के से दाएं कंधे की ओर झुकाएं और 5 सेकंड रुकें।", "मध्य में आकर दूसरी ओर धीरे दोहराएं।"], precautions_en: "Never roll the neck backward forcefully.", precautions_hi: "गर्दन को जबरदस्ती पीछे न घुमाएं।" },
   { name_en: "Seated Torso Twist", name_hi: "कुर्सी पर हल्का कमर घुमाव", workout_type: "recovery", duration_en: "5 gentle twists each side", duration_hi: "दोनों ओर 5 हल्के घुमाव", timer_seconds: 60, steps_en: ["Sit tall with feet flat on the floor.", "Place right hand on outer left knee and gently turn chest left.", "Breathe calmly for 5 seconds, then switch sides."], steps_hi: ["पैर ज़मीन पर टिकाकर सीधे बैठें।", "दायां हाथ बाएं घुटने पर रखकर सीने को हल्के से बाईं ओर मोड़ें।", "5 सेकंड सामान्य सांस लें और फिर दूसरी ओर दोहराएं।"], precautions_en: "Keep the twist gentle; stop if lower back hurts.", precautions_hi: "मोड़ बिल्कुल हल्का रखें; कमर दर्द होने पर रुकें।" },
@@ -1693,6 +1695,196 @@ async function addCustomExerciseToDraft() {
   renderFitnessPlanEditor();
   showToast(t("care.ex_added_custom", { name }));
 }
+const EX_LIBRARY_CATEGORIES = [
+  { key: "strength", icon: "activity", labelKey: "care.ex_lib_cat_strength" },
+  { key: "cardio", icon: "footprints", labelKey: "care.ex_lib_cat_cardio" },
+  { key: "mobility", icon: "sun", labelKey: "care.ex_lib_cat_mobility" },
+  { key: "balance", icon: "shield", labelKey: "care.ex_lib_cat_balance" },
+  { key: "breathing", icon: "wind", labelKey: "care.ex_lib_cat_breathing" },
+];
+
+function getExerciseLibraryCategory(ex) {
+  const blob = `${ex.name_en || ""} ${ex.category_en || ""} ${ex.name_hi || ""}`.toLowerCase();
+  if (/(pranayama|breath|breathing|calm|bhramari|anulom|box breathing|meditat|stress cool|प्राणायाम|श्वास|ध्यान)/.test(blob)) {
+    return "breathing";
+  }
+  if (/(balance|heel-to-toe|heel to toe|single-leg|single leg|side leg lift|fall prevention|संतुलन)/.test(blob)) {
+    return "balance";
+  }
+  const wtype = String(ex.workout_type || "").toLowerCase();
+  if (wtype === "cardio" || /(cycl|bike|walk|jog|run|swim|march|stair|step|endurance|cardio|सैर|साइकिल|तैराकी)/.test(blob)) {
+    return "cardio";
+  }
+  if (wtype === "strength" || /(squat|lunge|push-?up|plank|bridge|calf raise|row|dumbbell|arm raise|knee extension|hip clam|wall angel|toning|ताकत|स्क्वाट|लंज)/.test(blob)) {
+    return "strength";
+  }
+  return "mobility";
+}
+
+function setExLibraryCategory(cat) {
+  exLibraryCategory = cat || "all";
+  const libEl = document.getElementById("ex-library-picker");
+  if (!libEl || !fitnessDraft) return;
+  const isHi = window.AM_I18N.getLang() === "hi";
+  const allLib = templates.exercises || [];
+  const ids = fitnessDraft.exercise_ids || [];
+  libEl.querySelectorAll(".ex-lib-chip").forEach((btn) => {
+    const active = btn.getAttribute("data-cat") === exLibraryCategory;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+  const resultsEl = document.getElementById("ex-lib-results");
+  if (resultsEl) renderExerciseLibraryBody(resultsEl, allLib, ids, isHi);
+}
+
+function onExLibrarySearchInput(val) {
+  exLibraryQuery = String(val || "");
+  if (!fitnessDraft) return;
+  const isHi = window.AM_I18N.getLang() === "hi";
+  const allLib = templates.exercises || [];
+  const ids = fitnessDraft.exercise_ids || [];
+  const resultsEl = document.getElementById("ex-lib-results");
+  if (resultsEl) renderExerciseLibraryBody(resultsEl, allLib, ids, isHi);
+}
+
+function clearExLibraryFilters() {
+  exLibraryCategory = "all";
+  exLibraryQuery = "";
+  const searchEl = document.getElementById("ex-lib-search");
+  if (searchEl) searchEl.value = "";
+  setExLibraryCategory("all");
+}
+
+function renderExerciseLibraryCard(ex, added, isHi) {
+  const posture = String(ex.posture || "").toLowerCase();
+  const postureLbl = posture === "seated"
+    ? t("care.ex_lib_posture_seated")
+    : (posture === "standing" ? t("care.ex_lib_posture_standing") : "");
+  return `
+    <div class="ex-lib-item ${added ? 'in-routine' : ''}">
+      <img class="slot-thumb" src="${escapeHtml(ex.image_file || '/exercises/chair_surya_namaskar.jpg')}" alt="">
+      <div style="min-width:0;flex:1;">
+        <strong style="display:block;font-size:0.95rem;">${escapeHtml(isHi ? (ex.name_hi || ex.name_en) : (ex.name_en || ex.name_hi))} ${ex.is_saved_library ? `<span class="badge badge-neem" style="font-size:0.72rem;padding:0.1rem 0.45rem;">${escapeHtml(t("care.ex_saved_badge"))}</span>` : ""}</strong>
+        <div class="ex-lib-meta-row">
+          <span class="meta-txt">${escapeHtml(isHi ? (ex.duration_hi || ex.duration_en) : (ex.duration_en || ex.duration_hi))}</span>
+          ${postureLbl ? `<span class="ex-lib-tag">${escapeHtml(postureLbl)}</span>` : ""}
+        </div>
+      </div>
+      <button type="button" class="btn ${added ? 'btn-soft' : 'btn-secondary'}" style="min-height:42px;padding:0.35rem 0.7rem;font-size:0.86rem;" onclick="toggleExInRoutine('${escapeHtml(ex.id)}')">${added ? `${window.iconSvg("check", 14)} ${escapeHtml(t("care.ex_in_routine"))}` : `${window.iconSvg("plus", 14)} ${escapeHtml(t("care.ex_add"))}`}</button>
+    </div>`;
+}
+
+function renderExerciseLibraryBody(resultsEl, allLib, ids, isHi) {
+  const inSet = new Set(ids);
+  const q = exLibraryQuery.trim().toLowerCase();
+  const matchesQuery = (ex) => {
+    if (!q) return true;
+    const hay = `${ex.name_en || ""} ${ex.name_hi || ""} ${ex.category_en || ""} ${ex.category_hi || ""} ${ex.target_muscles_en || ""} ${ex.posture || ""}`.toLowerCase();
+    return hay.includes(q);
+  };
+
+  if (exLibraryCategory === "all" && !q) {
+    const groups = [];
+    const savedItems = allLib.filter((ex) => ex.is_saved_library);
+    if (savedItems.length) {
+      groups.push({ key: "saved", icon: "sparkles", label: t("care.ex_lib_cat_saved"), items: savedItems });
+    }
+    const builtIn = allLib.filter((ex) => !ex.is_saved_library);
+    EX_LIBRARY_CATEGORIES.forEach((cat) => {
+      const items = builtIn.filter((ex) => getExerciseLibraryCategory(ex) === cat.key);
+      if (items.length) {
+        groups.push({ key: cat.key, icon: cat.icon, label: t(cat.labelKey), items });
+      }
+    });
+    resultsEl.innerHTML = `<div class="ex-lib-groups">${groups.map((g) => `
+      <section class="ex-lib-group" data-group="${escapeHtml(g.key)}">
+        <div class="ex-lib-group-head">
+          <h4 class="ex-lib-group-title">${window.iconSvg(g.icon, 16)} <span>${escapeHtml(g.label)}</span></h4>
+          <span class="ex-lib-group-count">${g.items.length}</span>
+        </div>
+        <div class="ex-lib-grid">${g.items.map((ex) => renderExerciseLibraryCard(ex, inSet.has(ex.id), isHi)).join("")}</div>
+      </section>`).join("")}</div>`;
+    return;
+  }
+
+  const filtered = allLib.filter((ex) => {
+    if (exLibraryCategory === "saved") {
+      if (!ex.is_saved_library) return false;
+    } else if (exLibraryCategory !== "all") {
+      if (getExerciseLibraryCategory(ex) !== exLibraryCategory) return false;
+    }
+    return matchesQuery(ex);
+  });
+
+  if (!filtered.length) {
+    resultsEl.innerHTML = `
+      <div class="ex-lib-empty">
+        <span class="muted-txt">${escapeHtml(t("care.ex_lib_no_match"))}</span>
+        <button type="button" class="btn btn-secondary" style="min-height:40px;padding:0.35rem 0.75rem;font-size:0.86rem;" onclick="clearExLibraryFilters()">${escapeHtml(t("care.ex_lib_clear_filter"))}</button>
+      </div>`;
+    return;
+  }
+
+  resultsEl.innerHTML = `<div class="ex-lib-grid">${filtered.map((ex) => renderExerciseLibraryCard(ex, inSet.has(ex.id), isHi)).join("")}</div>`;
+}
+
+function renderExerciseLibrary(libEl, allLib, ids, isHi) {
+  libEl.style.display = showExLibrary ? "flex" : "none";
+  if (!showExLibrary) return;
+
+  const counts = { all: allLib.length, saved: 0 };
+  EX_LIBRARY_CATEGORIES.forEach((c) => { counts[c.key] = 0; });
+  allLib.forEach((ex) => {
+    if (ex.is_saved_library) counts.saved += 1;
+    const ck = getExerciseLibraryCategory(ex);
+    counts[ck] = (counts[ck] || 0) + 1;
+  });
+  if (exLibraryCategory === "saved" && counts.saved === 0) {
+    exLibraryCategory = "all";
+  }
+
+  const chipDefs = [
+    { key: "all", icon: null, label: t("care.ex_lib_cat_all"), count: counts.all },
+  ];
+  if (counts.saved > 0) {
+    chipDefs.push({ key: "saved", icon: "sparkles", label: t("care.ex_lib_cat_saved"), count: counts.saved });
+  }
+  EX_LIBRARY_CATEGORIES.forEach((c) => {
+    if (counts[c.key] > 0) {
+      chipDefs.push({ key: c.key, icon: c.icon, label: t(c.labelKey), count: counts[c.key] });
+    }
+  });
+
+  const chipsHtml = chipDefs.map((cd) => {
+    const active = exLibraryCategory === cd.key;
+    return `<button type="button" class="ex-lib-chip ${active ? 'active' : ''}" data-cat="${escapeHtml(cd.key)}" aria-pressed="${active ? 'true' : 'false'}" onclick="setExLibraryCategory('${escapeHtml(cd.key)}')">${cd.icon ? window.iconSvg(cd.icon, 14) : ""}<span>${escapeHtml(cd.label)}</span><span class="ex-lib-chip-count">${cd.count}</span></button>`;
+  }).join("");
+
+  let resultsEl = document.getElementById("ex-lib-results");
+  let chipsEl = document.getElementById("ex-lib-chips");
+  let searchEl = document.getElementById("ex-lib-search");
+  if (!resultsEl || !chipsEl || !searchEl) {
+    libEl.innerHTML = `
+      <div class="ex-lib-toolbar">
+        <div class="ex-lib-search-row">
+          <input type="search" id="ex-lib-search" class="input" value="${escapeHtml(exLibraryQuery)}" placeholder="${escapeHtml(t("care.ex_lib_search_ph"))}" aria-label="${escapeHtml(t("care.ex_lib_search_ph"))}" oninput="onExLibrarySearchInput(this.value)">
+        </div>
+        <div id="ex-lib-chips" class="ex-lib-chips" role="group" aria-label="${escapeHtml(t("care.ex_lib_cat_all"))}">${chipsHtml}</div>
+      </div>
+      <div id="ex-lib-results"></div>`;
+    resultsEl = document.getElementById("ex-lib-results");
+  } else {
+    searchEl.placeholder = t("care.ex_lib_search_ph");
+    searchEl.setAttribute("aria-label", t("care.ex_lib_search_ph"));
+    if (document.activeElement !== searchEl && searchEl.value !== exLibraryQuery) {
+      searchEl.value = exLibraryQuery;
+    }
+    chipsEl.innerHTML = chipsHtml;
+  }
+
+  renderExerciseLibraryBody(resultsEl, allLib, ids, isHi);
+}
+
 function renderFitnessPlanEditor() {
   const selEl = document.getElementById("fitness-selected-exercises");
   const libEl = document.getElementById("ex-library-picker");
@@ -1741,22 +1933,7 @@ function renderFitnessPlanEditor() {
   }).join("") : `<p class="muted-txt">${escapeHtml(t("care.ex_none_selected"))}</p>`;
 
   if (libEl) {
-    libEl.style.display = showExLibrary ? "grid" : "none";
-    if (showExLibrary) {
-      const inSet = new Set(ids);
-      libEl.innerHTML = allLib.map((ex) => {
-        const added = inSet.has(ex.id);
-        return `
-          <div class="ex-lib-item ${added ? 'in-routine' : ''}">
-            <img class="slot-thumb" src="${escapeHtml(ex.image_file || '/exercises/chair_surya_namaskar.jpg')}" alt="">
-            <div style="min-width:0;flex:1;">
-              <strong style="display:block;font-size:0.95rem;">${escapeHtml(isHi ? ex.name_hi : ex.name_en)} ${ex.is_saved_library ? `<span class="badge badge-neem" style="font-size:0.72rem;padding:0.1rem 0.45rem;">${escapeHtml(t("care.ex_saved_badge"))}</span>` : ""}</strong>
-              <span class="meta-txt">${escapeHtml(isHi ? ex.duration_hi : ex.duration_en)}</span>
-            </div>
-            <button type="button" class="btn ${added ? 'btn-soft' : 'btn-secondary'}" style="min-height:42px;padding:0.35rem 0.7rem;font-size:0.86rem;" onclick="toggleExInRoutine('${escapeHtml(ex.id)}')">${added ? `${window.iconSvg("check", 14)} ${escapeHtml(t("care.ex_in_routine"))}` : `${window.iconSvg("plus", 14)} ${escapeHtml(t("care.ex_add"))}`}</button>
-          </div>`;
-      }).join("");
-    }
+    renderExerciseLibrary(libEl, allLib, ids, isHi);
   }
 }
 
