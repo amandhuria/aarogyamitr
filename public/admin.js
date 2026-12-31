@@ -8,6 +8,29 @@ function esc(s) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+function fmtDateIN(val) {
+  if (!val) return "";
+  const s = String(val).trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  let clean = s.includes("T") ? s : s.replace(" ", "T");
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(clean) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(clean)) clean += "Z";
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return s;
+  try { return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Kolkata" }).format(d); } catch (_) { return s; }
+}
+
+function fmtDateTimeIN(val) {
+  if (!val) return "";
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtDateIN(s);
+  let clean = s.includes("T") ? s : s.replace(" ", "T");
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(clean) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(clean)) clean += "Z";
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return s;
+  try { return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).format(d) + " IST"; } catch (_) { return s; }
+}
+
 function isDemo() {
   return new URLSearchParams(window.location.search).get("demo") === "1";
 }
@@ -145,10 +168,10 @@ async function loadAdminOverview() {
 
     // Audit & Consent logs
     document.getElementById("adm-audit-tbody").innerHTML = (data.audit_logs || []).map((a) => `
-      <tr><td>${esc(a.created_at)}</td><td>${esc(a.actor_email || a.actor_role)}</td><td><strong>${esc(a.action)}</strong></td><td>${esc(a.target_type)}:${esc(a.target_id)}</td><td>${esc(a.reason)}</td></tr>
+      <tr><td>${esc(fmtDateTimeIN(a.created_at))}</td><td>${esc(a.actor_email || a.actor_role)}</td><td><strong>${esc(a.action)}</strong></td><td>${esc(a.target_type)}:${esc(a.target_id)}</td><td>${esc(a.reason)}</td></tr>
     `).join("");
     document.getElementById("adm-consent-tbody").innerHTML = (data.consent_logs || []).map((c) => `
-      <tr><td>${esc(c.created_at)}</td><td>#${esc(c.member_id)}</td><td>${esc(c.actor_name)}</td><td>${esc(c.consent_type)}</td><td>${c.granted ? "Granted" : "Revoked"}</td></tr>
+      <tr><td>${esc(fmtDateTimeIN(c.created_at))}</td><td>#${esc(c.member_id)}</td><td>${esc(c.actor_name)}</td><td>${esc(c.consent_type)}</td><td>${c.granted ? "Granted" : "Revoked"}</td></tr>
     `).join("");
 
     // Spec 2 Phase B Clinical & Programs overview
@@ -235,7 +258,7 @@ async function loadAdminOverview() {
       document.getElementById("adm-pf-partners-tbody").innerHTML = (prt.partners || []).map((p) => `
         <tr><td><strong>${esc(p.name)}</strong></td><td>${esc(p.partner_type)}</td><td>${p.min_cohort_size}</td><td><a href="${esc(p.landing_url)}?ff=partners" target="_blank" rel="noopener">${esc(p.landing_url)}</a></td><td><button class="btn btn-secondary" onclick="admAddCodePack(${p.id})" type="button">+ Code pack</button></td></tr>`).join("") || `<tr><td colspan="5" class="muted-txt">No partners yet.</td></tr>`;
       document.getElementById("adm-pf-codes-tbody").innerHTML = (prt.codes || []).map((c) => `
-        <tr><td><strong>${esc(c.code)}</strong></td><td>#${c.partner_id}</td><td>${esc(c.plan_key)}</td><td>${c.months}</td><td>${c.seats_used} / ${c.seats_total}</td><td>${esc(c.expires_at || "—")}</td></tr>`).join("") || `<tr><td colspan="6" class="muted-txt">No code packs yet.</td></tr>`;
+        <tr><td><strong>${esc(c.code)}</strong></td><td>#${c.partner_id}</td><td>${esc(c.plan_key)}</td><td>${c.months}</td><td>${c.seats_used} / ${c.seats_total}</td><td>${esc(c.expires_at ? fmtDateIN(c.expires_at) : "—")}</td></tr>`).join("") || `<tr><td colspan="6" class="muted-txt">No code packs yet.</td></tr>`;
     } catch (_) {}
 
     try {
@@ -270,7 +293,7 @@ async function loadAdminOverview() {
       if (box) {
         box.innerHTML = (fc.calendar || []).map((c) => `
           <div class="list-row">
-            <div><strong>${esc(c.name_en)} (${esc(c.event_date)})</strong><div class="meta-txt">${esc(c.region)} · ${c.clinician_approved ? `Approved by ${esc(c.approved_by)}` : "Draft — pending clinical review"}</div></div>
+            <div><strong>${esc(c.name_en)} (${esc(fmtDateIN(c.event_date))})</strong><div class="meta-txt">${esc(c.region)} · ${c.clinician_approved ? `Approved by ${esc(c.approved_by)}` : "Draft — pending clinical review"}</div></div>
             ${c.clinician_approved ? `<span class="badge badge-good">Approved</span>` : `<button class="btn btn-primary" onclick="admApproveFasting(${c.id})" type="button">Approve</button>`}
           </div>`).join("") || `<p class="muted-txt">No calendar entries yet.</p>`;
       }
@@ -288,7 +311,7 @@ async function loadAdminOverview() {
       document.getElementById("adm-pd-cost-tbody").innerHTML = (ms.per_family || []).length ? ms.per_family.map((f) => `
         <tr><td>${esc(f.family_name)} (#${f.family_id})</td><td>${f.utility_templates}</td><td>${f.sms_fallbacks}</td><td>${f.inbound}</td><td><strong>₹${Number(f.estimated_cost_inr || 0).toFixed(3)}</strong></td></tr>`).join("") : `<tr><td colspan="5" class="muted-txt">No messaging activity yet.</td></tr>`;
       document.getElementById("adm-pd-fails-tbody").innerHTML = (ms.failures || []).length ? ms.failures.map((x) => `
-        <tr><td>${esc(x.created_at)}</td><td>#${x.family_id}</td><td>${esc(x.channel)}</td><td>${esc(x.template_key || "—")}</td><td><span class="badge ${x.status === "failed" ? "badge-urgent" : "badge-watch"}">${esc(x.status)}</span></td><td>${esc(x.error_detail || "—")}</td></tr>`).join("") : `<tr><td colspan="6" class="muted-txt">No delivery failures recorded.</td></tr>`;
+        <tr><td>${esc(fmtDateTimeIN(x.created_at))}</td><td>#${x.family_id}</td><td>${esc(x.channel)}</td><td>${esc(x.template_key || "—")}</td><td><span class="badge ${x.status === "failed" ? "badge-urgent" : "badge-watch"}">${esc(x.status)}</span></td><td>${esc(x.error_detail || "—")}</td></tr>`).join("") : `<tr><td colspan="6" class="muted-txt">No delivery failures recorded.</td></tr>`;
     } catch (_) {}
   } catch (err) {
     showAdmShell(false, false);

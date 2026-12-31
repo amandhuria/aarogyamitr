@@ -168,13 +168,13 @@ async function peRenderFastingCard(slotId, isHi, compact) {
       <div class="watch-box stack-sm">
         <div class="row-between wrap">
           <strong>${escapeHtml(t("pe.fasting_title"))}</strong>
-          <span class="badge badge-watch">${escapeHtml(upcoming[0] ? upcoming[0].event_date : "")}</span>
+          <span class="badge badge-watch">${escapeHtml(upcoming[0] ? window.AM_I18N.formatDateIN(upcoming[0].event_date) : "")}</span>
         </div>
         ${res.show_doctor_timing_prompt ? `<p class="body-txt"><strong>${escapeHtml(promptTxt)}</strong></p>` : ""}
         <div class="list-group">
           ${upcoming.slice(0, compact ? 2 : 4).map((u) => `
             <div class="list-row" style="flex-direction:column;align-items:flex-start;gap:0.2rem;">
-              <strong>${escapeHtml(isHi ? u.name_hi : u.name_en)} (${escapeHtml(u.event_date)})</strong>
+              <strong>${escapeHtml(isHi ? u.name_hi : u.name_en)} (${escapeHtml(window.AM_I18N.formatDateIN(u.event_date))})</strong>
               <span class="meta-txt">${escapeHtml(isHi ? u.meal_guidance_hi : u.meal_guidance_en)}</span>
               <span class="meta-txt">${escapeHtml(t("pe.reviewed_by"))}: ${escapeHtml(u.approved_by || "—")}</span>
             </div>`).join("")}
@@ -316,7 +316,7 @@ async function peRenderCaregiverCircle(isHi) {
         <div class="list-group">
           ${(taskRes.tasks || []).map((tk) => `
             <div class="list-row">
-              <div><strong>${escapeHtml(tk.title)}</strong><div class="meta-txt">${escapeHtml(tk.assignee_name || "Family")} · ${escapeHtml(tk.due_date || "—")}</div></div>
+              <div><strong>${escapeHtml(tk.title)}</strong><div class="meta-txt">${escapeHtml(tk.assignee_name || "Family")} · ${escapeHtml(tk.due_date ? window.AM_I18N.formatDateIN(tk.due_date) : "—")}</div></div>
               ${ro ? `<span class="badge badge-neutral">${escapeHtml(tk.status)}</span>` : `<button class="btn ${tk.status === "done" ? "btn-soft" : "btn-secondary"}" onclick="peToggleTask(${tk.id}, '${tk.status === "done" ? "open" : "done"}')" type="button">${escapeHtml(tk.status === "done" ? "Done" : "Mark done")}</button>`}
             </div>`).join("")}
         </div>
@@ -368,7 +368,7 @@ async function peRenderCaregiverCircle(isHi) {
         <h2 class="card-title">${escapeHtml(t("pe.activity_title"))}</h2>
         <div class="list-group">
           ${(actRes.activity || []).slice(0, 8).map((a) => `
-            <div class="list-row"><span>${escapeHtml(a.summary)}</span><span class="meta-txt">${escapeHtml(a.created_at)}</span></div>`).join("") || `<p class="muted-txt">—</p>`}
+            <div class="list-row"><span>${escapeHtml(a.summary)}</span><span class="meta-txt">${escapeHtml(window.AM_I18N.formatDateTimeIN(a.created_at))}</span></div>`).join("") || `<p class="muted-txt">—</p>`}
         </div>
       </div>`;
   } catch (_) { peHideSlot("cg-pe-circle-slot"); }
@@ -385,7 +385,7 @@ async function peInviteSibling(e) {
       }),
     });
     const r = document.getElementById("pe-inv-result");
-    if (r) r.textContent = `Invite code: ${res.code} (${res.role}, expires ${res.expires_at} UTC)`;
+    if (r) r.textContent = `Invite code: ${res.code} (${res.role}, expires ${window.AM_I18N.formatDateTimeIN(res.expires_at)})`;
     showToast(t("toast.saved"));
   } catch (err) { showToast(err.message); }
 }
@@ -461,7 +461,7 @@ async function peRenderCaregiverRecords(isHi) {
           <div class="list-group">
             ${docs.map((d) => `
               <div class="list-row" style="flex-wrap:wrap;gap:0.5rem;">
-                <div><strong>${escapeHtml(d.title)}</strong><div class="meta-txt">${escapeHtml(d.doc_type)} · ${escapeHtml(d.doc_date)} · ${escapeHtml(d.scan_status)}</div></div>
+                <div><strong>${escapeHtml(d.title)}</strong><div class="meta-txt">${escapeHtml(d.doc_type)} · ${escapeHtml(window.AM_I18N.formatDateIN(d.doc_date))} · ${escapeHtml(d.scan_status)}</div></div>
                 <div class="row-gap wrap">
                   <a class="btn btn-secondary" href="${escapeHtml(d.signed_url)}" target="_blank" rel="noopener">Open</a>
                   ${!ro ? `<button class="btn btn-soft" onclick="peCreateShareLink(${d.id})" type="button">${escapeHtml(t("pe.create_share"))}</button>` : ""}
@@ -506,7 +506,7 @@ async function peRenderCaregiverRecords(isHi) {
         <div class="list-group">
           ${(apptRes.appointments || []).map((a) => `
             <div class="list-row" style="flex-direction:column;align-items:flex-start;gap:0.3rem;">
-              <strong>${escapeHtml(a.doctor_name)} · ${escapeHtml(a.appointment_at)}</strong>
+              <strong>${escapeHtml(a.doctor_name)} · ${escapeHtml(window.AM_I18N.formatDateTimeIN(a.appointment_at))}</strong>
               ${a.post_visit_summary ? `<div class="meta-txt">${escapeHtml(a.post_visit_summary)}</div>` : (!ro ? `
                 <form class="inline-form" style="width:100%;" onsubmit="peSaveApptSummary(event, ${a.id})">
                   <label for="pe-sum-${a.id}" class="sr-only">Post-visit note</label>
@@ -638,7 +638,7 @@ async function peRenderCaregiverPlanExtras(flags, isHi) {
           <div class="watch-box stack-sm">
             <strong>${escapeHtml(t("pe.fasting_title"))}</strong>
             ${res.show_doctor_timing_prompt ? `<p class="body-txt">${escapeHtml(isHi ? res.prompt_hi : res.prompt_en)}</p>` : ""}
-            <span class="meta-txt">${upcoming.slice(0, 2).map((u) => `${escapeHtml(isHi ? u.name_hi : u.name_en)} (${escapeHtml(u.event_date)})`).join(" · ")}</span>
+            <span class="meta-txt">${upcoming.slice(0, 2).map((u) => `${escapeHtml(isHi ? u.name_hi : u.name_en)} (${escapeHtml(window.AM_I18N.formatDateIN(u.event_date))})`).join(" · ")}</span>
           </div>`;
       }
     } catch (_) {}
@@ -652,7 +652,7 @@ async function peRenderCaregiverPlanExtras(flags, isHi) {
           <div class="card stack-sm">
             <h2 class="card-title">${escapeHtml(t("pe.plan_versions_title"))}</h2>
             <div class="list-group">${vers.slice(0, 6).map((v) => `
-              <div class="list-row"><span>${escapeHtml(v.plan_type)} v${v.version_num}: ${escapeHtml(v.plan_name)} (${escapeHtml(v.changed_by_name)})</span><span class="meta-txt">${escapeHtml(v.created_at)}</span></div>`).join("")}</div>
+              <div class="list-row"><span>${escapeHtml(v.plan_type)} v${v.version_num}: ${escapeHtml(v.plan_name)} (${escapeHtml(v.changed_by_name)})</span><span class="meta-txt">${escapeHtml(window.AM_I18N.formatDateTimeIN(v.created_at))}</span></div>`).join("")}</div>
           </div>`;
       }
     } catch (_) {}

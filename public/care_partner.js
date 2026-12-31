@@ -10,6 +10,29 @@ function cpEsc(s) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+function cpFmtDateIN(val) {
+  if (!val) return "";
+  const s = String(val).trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  let clean = s.includes("T") ? s : s.replace(" ", "T");
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(clean) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(clean)) clean += "Z";
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return s;
+  try { return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Kolkata" }).format(d); } catch (_) { return s; }
+}
+
+function cpFmtDateTimeIN(val) {
+  if (!val) return "";
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return cpFmtDateIN(s);
+  let clean = s.includes("T") ? s : s.replace(" ", "T");
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(clean) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(clean)) clean += "Z";
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return s;
+  try { return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).format(d) + " IST"; } catch (_) { return s; }
+}
+
 function cpToast(msg) {
   const w = document.getElementById("cp-toasts");
   const d = document.createElement("div");
@@ -134,7 +157,7 @@ async function openCpFamily(fid, jump = true) {
 
     document.getElementById("cp-calls-list").innerHTML = (fam.calls || []).length ? fam.calls.map((c) => `
       <div class="list-row" style="flex-direction:column;align-items:flex-start;gap:0.25rem;">
-        <strong>${cpEsc(c.status)} · ${cpEsc(c.completed_at || c.scheduled_at_utc)} ${c.caregiver_rating ? `· Rating ${c.caregiver_rating}/5` : ""}</strong>
+        <strong>${cpEsc(c.status)} · ${cpEsc(cpFmtDateTimeIN(c.completed_at || c.scheduled_at_utc))} ${c.caregiver_rating ? `· Rating ${c.caregiver_rating}/5` : ""}</strong>
         <div class="meta-txt">Mood: ${cpEsc(c.mood_note || "—")} · Actions: ${cpEsc(c.actions_agreed || "—")}</div>
       </div>`).join("") : `<p class="muted-txt">No call notes logged yet.</p>`;
 
@@ -146,7 +169,7 @@ async function openCpFamily(fid, jump = true) {
           <strong>${cpEsc(l.member_name)} — ${cpEsc(l.file_name)} (${cpEsc(l.phase)})</strong>
           <span class="badge ${l.verification_status === 'verified' ? 'badge-good' : 'badge-watch'}">${cpEsc(l.verification_status)}</span>
         </div>
-        <div class="meta-txt">Report date: ${cpEsc(l.report_date)}${l.verified_by_name ? ` · Verified by ${cpEsc(l.verified_by_name)}` : ""}</div>
+        <div class="meta-txt">Report date: ${cpEsc(cpFmtDateIN(l.report_date))}${l.verified_by_name ? ` · Verified by ${cpEsc(l.verified_by_name)}` : ""}</div>
         <div class="list-group">
           ${(l.extracted || []).map((it, idx) => `
             <div class="list-row">
@@ -159,7 +182,7 @@ async function openCpFamily(fid, jump = true) {
 
     document.getElementById("cp-tasks-list").innerHTML = (fam.tasks || []).length ? fam.tasks.map((tk) => `
       <div class="list-row">
-        <div><strong>${cpEsc(tk.title)}</strong><div class="meta-txt">Due ${cpEsc(tk.due_date)} · ${cpEsc(tk.assignee_name)}</div></div>
+        <div><strong>${cpEsc(tk.title)}</strong><div class="meta-txt">Due ${cpEsc(cpFmtDateIN(tk.due_date))} · ${cpEsc(tk.assignee_name)}</div></div>
         <button class="btn ${tk.status === 'done' ? 'btn-soft' : 'btn-secondary'}" onclick="cpToggleTask(${tk.id})" type="button">${tk.status === "done" ? "Done" : "Mark done"}</button>
       </div>`).join("") : `<p class="muted-txt">No tasks yet.</p>`;
 
@@ -172,7 +195,7 @@ async function openCpFamily(fid, jump = true) {
           const fp = await cpFetch(`/api/fasting/prefs?member_id=${fam.members[0].id}`);
           if (fp.upcoming && fp.upcoming.length) {
             fpBox.style.display = "flex";
-            fpBox.innerHTML = `<strong>Weekly call prompt — upcoming fasting / festival day</strong><span class="body-txt">${cpEsc(fp.upcoming[0].name_en)} (${cpEsc(fp.upcoming[0].event_date)}): ${cpEsc(fp.prompt_en)}</span>`;
+            fpBox.innerHTML = `<strong>Weekly call prompt — upcoming fasting / festival day</strong><span class="body-txt">${cpEsc(fp.upcoming[0].name_en)} (${cpEsc(cpFmtDateIN(fp.upcoming[0].event_date))}): ${cpEsc(fp.prompt_en)}</span>`;
           } else { fpBox.style.display = "none"; }
         } else { fpBox.style.display = "none"; }
       } catch (_) { fpBox.style.display = "none"; }

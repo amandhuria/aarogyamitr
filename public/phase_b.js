@@ -276,9 +276,9 @@ function pbRenderCaregiverPrograms() {
         </form>` : ""}
       </div>`).join("")}
     ${calls.length ? `<div class="card stack-sm"><h3 class="section-title">Care Partner calls</h3>${calls.map((c) => `
-      <div class="list-row"><div><strong>${escapeHtml(c.status)} · ${escapeHtml(c.completed_at || c.scheduled_at_utc)}</strong><div class="meta-txt">${escapeHtml(c.summary_en || "")}</div></div>
+      <div class="list-row"><div><strong>${escapeHtml(c.status)} · ${escapeHtml(window.AM_I18N.formatDateTimeIN(c.completed_at || c.scheduled_at_utc))}</strong><div class="meta-txt">${escapeHtml(c.summary_en || "")}</div></div>
       ${c.caregiver_rating ? `<span class="badge badge-good">${c.caregiver_rating}/5</span>` : (c.status === "completed" ? `<button class="btn btn-secondary" onclick="pbRateCall(${c.id}, 5)" type="button">${escapeHtml(t("pb.rate_call"))} 5/5</button>` : "")}</div>`).join("")}</div>` : ""}
-    ${tasks.length ? `<div class="card stack-sm"><h3 class="section-title">Tasks</h3>${tasks.map((tk) => `<div class="list-row"><span>${escapeHtml(tk.title)} (${escapeHtml(tk.due_date)})</span><span class="badge badge-neutral">${escapeHtml(tk.status)}</span></div>`).join("")}</div>` : ""}`;
+    ${tasks.length ? `<div class="card stack-sm"><h3 class="section-title">Tasks</h3>${tasks.map((tk) => `<div class="list-row"><span>${escapeHtml(tk.title)} (${escapeHtml(window.AM_I18N.formatDateIN(tk.due_date))})</span><span class="badge badge-neutral">${escapeHtml(tk.status)}</span></div>`).join("")}</div>` : ""}`;
 }
 
 async function pbStartCheckout() {

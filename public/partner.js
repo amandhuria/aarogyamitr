@@ -7,6 +7,18 @@ function prtEsc(s) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+function prtFmtDateIN(val) {
+  if (!val) return "";
+  const s = String(val).trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  let clean = s.includes("T") ? s : s.replace(" ", "T");
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(clean) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(clean)) clean += "Z";
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return s;
+  try { return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Kolkata" }).format(d); } catch (_) { return s; }
+}
+
 function prtDemo() {
   return new URLSearchParams(window.location.search).get("demo") === "1";
 }
@@ -103,7 +115,7 @@ async function loadPrtDash() {
         <td>${prtEsc(c.plan_key)}</td>
         <td>${c.months}</td>
         <td>${c.seats_used} / ${c.seats_total}</td>
-        <td>${prtEsc(c.expires_at || "—")}</td>
+        <td>${prtEsc(c.expires_at ? prtFmtDateIN(c.expires_at) : "—")}</td>
         <td><span class="badge ${c.status === "active" ? "badge-good" : "badge-neutral"}">${prtEsc(c.status)}</span></td>
       </tr>`).join("") : `<tr><td colspan="6" class="muted-txt">No code packs issued yet.</td></tr>`;
   } catch (err) {

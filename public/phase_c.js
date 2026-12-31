@@ -91,7 +91,7 @@ function pcRenderPanel() {
       </div>
 
       ${sub && sub.plan_key === "care_circle" && sub.status === "trialing" ? `
-        <div class="consent-box"><strong>${escapeHtml(t("pc.fcg_title"))}</strong><div class="meta-txt">${escapeHtml(t("pc.fcg_sub", { date: (sub.trial_end || "").slice(0, 10) }))}</div></div>` : ""}
+        <div class="consent-box"><strong>${escapeHtml(t("pc.fcg_title"))}</strong><div class="meta-txt">${escapeHtml(t("pc.fcg_sub", { date: window.AM_I18N.formatDateIN(sub.trial_end) }))}</div></div>` : ""}
 
       <div class="progress-row">
         <div class="row-between"><span class="meta-txt">${escapeHtml(t("pc.food_ai_usage"))}</span><strong>${used} / ${quota}</strong></div>

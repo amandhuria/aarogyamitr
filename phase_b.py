@@ -1005,6 +1005,12 @@ def build_program_report(conn, program_id, lang="en"):
     }
 
 
+def _fmt_date_in(s):
+    txt = str(s or "").strip()
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", txt)
+    return f"{m.group(3)}/{m.group(2)}/{m.group(1)}" if m else txt
+
+
 def render_program_report_html(rep):
     is_hi = rep["lang"] == "hi"
     esc = html.escape
@@ -1031,7 +1037,7 @@ th,td{{text-align:left;padding:10px;border-bottom:1px solid #D5E0DC;}} th{{backg
 </style></head><body><div class="sheet">
 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
 <div><h1>{esc(title)}</h1><div>{esc(rep['member_name'])} · {esc(rep['template_name'])}</div>
-<div style="color:#4B5B6B;font-size:14px;">{esc(rep['start_date'])} → {esc(rep['end_date'])} · {'समीक्षक' if is_hi else 'Reviewed by'}: {esc(rep['template_reviewer'])}</div></div>
+<div style="color:#4B5B6B;font-size:14px;">{esc(_fmt_date_in(rep['start_date']))} → {esc(_fmt_date_in(rep['end_date']))} · {'समीक्षक' if is_hi else 'Reviewed by'}: {esc(rep['template_reviewer'])}</div></div>
 <button class="print-btn" onclick="window.print()">{'PDF सहेजें / प्रिंट करें' if is_hi else 'Print / Save PDF'}</button></div>
 <h2>{'पहले और बाद की तुलना (केवल सत्यापित मानक)' if is_hi else 'Before and after (verified measurements only)'}</h2>
 <table><thead><tr><th>{'जाँच' if is_hi else 'Metric'}</th><th>{'प्रारंभिक' if is_hi else 'Baseline'}</th><th>{'दिन-90' if is_hi else 'Day-90'}</th><th>{'सामान्य सीमा' if is_hi else 'Reference'}</th><th>{'सत्यापनकर्ता' if is_hi else 'Verified by'}</th></tr></thead><tbody>{rows_html}</tbody></table>

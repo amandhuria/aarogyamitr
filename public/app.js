@@ -508,7 +508,7 @@ function buildSleepBankSvg(hist, goal) {
   const w = 340, h = 132, px = 12, cw = (w - px * 2) / hist.length, maxH = 10;
   const g = Math.min(maxH, Math.max(4, Number(goal) || 7.5));
   const gy = h - 8 - (g / maxH) * (h - 20);
-  const labels = hist.map((d) => `<span>${escapeHtml(d.day || (d.date || "").slice(5))}</span>`).join("");
+  const labels = hist.map((d) => `<span>${escapeHtml(d.day || window.AM_I18N.formatShortDateIN(d.date))}</span>`).join("");
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="7-day sleep bank">
     <line x1="${px}" y1="${gy}" x2="${w - px}" y2="${gy}" style="stroke:var(--good);" stroke-dasharray="4 4" stroke-width="1.5"/>
     ${hist.map((d, i) => {
@@ -525,7 +525,7 @@ function buildDualLineSvg(hist) {
   if (!hist || !hist.length) return `<p class="meta-txt">${escapeHtml(t("health.no_history"))}</p>`;
   const w = 340, h = 132, px = 12, sx = (w - px * 2) / Math.max(1, hist.length - 1);
   const pf = (k) => hist.map((d, i) => `${i ? "L" : "M"}${(px + i * sx).toFixed(1)},${(h - 10 - (Math.min(100, Math.max(0, Number(d[k]) || 0)) / 100) * (h - 22)).toFixed(1)}`).join(" ");
-  const labels = hist.map((d) => `<span>${escapeHtml(d.day || (d.date || "").slice(5))}</span>`).join("");
+  const labels = hist.map((d) => `<span>${escapeHtml(d.day || window.AM_I18N.formatShortDateIN(d.date))}</span>`).join("");
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Recovery vs Strain">
     <path d="${pf("recovery_score")}" fill="none" style="stroke:var(--good);" stroke-width="2.8" stroke-linecap="round"/>
     <path d="${pf("strain_score")}" fill="none" style="stroke:var(--neem);" stroke-width="2.8" stroke-linecap="round"/>
@@ -593,7 +593,7 @@ function buildVitalsHistoryHtml(hist) {
     const extra = [v.resting_hr != null ? `HR ${v.resting_hr}` : "", v.spo2 != null ? `SpO2 ${v.spo2}%` : ""].filter(Boolean).join(" · ");
     return `<div class="list-row">
       <div style="min-width:0;flex:1;">
-        <strong>${escapeHtml(v.date || "")} · BP ${escapeHtml(bp)}</strong>
+        <strong>${escapeHtml(window.AM_I18N.formatDateIN(v.date))} · BP ${escapeHtml(bp)}</strong>
         <div class="meta-txt">${escapeHtml(t("vitals.fbs"))}: ${escapeHtml(fbs)}${escapeHtml(pp)}${extra ? ` · ${escapeHtml(extra)}` : ""}</div>
       </div>
       <span class="badge badge-neutral">${escapeHtml(sourceLabel(v.data_source))}</span>
@@ -928,7 +928,7 @@ function renderParentShell() {
   document.getElementById("hj-recent-notes").innerHTML = rNotes.length
     ? rNotes.map((rn) => `
       <div class="list-row" style="align-items:flex-start;flex-direction:column;gap:0.25rem;">
-        <strong>${escapeHtml(rn.date)} · ${escapeHtml(t("care.mood_label"))} ${rn.mood != null ? rn.mood : "—"}/5 · ${escapeHtml(t("care.pain_label"))} ${rn.joint_pain_level != null ? rn.joint_pain_level : "—"}/5</strong>
+        <strong>${escapeHtml(window.AM_I18N.formatDateIN(rn.date))} · ${escapeHtml(t("care.mood_label"))} ${rn.mood != null ? rn.mood : "—"}/5 · ${escapeHtml(t("care.pain_label"))} ${rn.joint_pain_level != null ? rn.joint_pain_level : "—"}/5</strong>
         <p class="body-txt">${escapeHtml(rn.notes || "—")}</p>
       </div>`).join("")
     : `<p class="muted-txt">${escapeHtml(t("health.no_notes"))}</p>`;
@@ -1135,7 +1135,7 @@ function renderCaregiverShell() {
   members.forEach((m) => (m.care_alerts || []).forEach((ua) => allUrgent.push({ member: m.profile.name, ...ua })));
   document.getElementById("cg-alerts-list").innerHTML = allUrgent.length ? allUrgent.map((ua) => `
     <div class="urgent-box stack-sm">
-      <div class="row-between wrap"><strong>${window.iconSvg("shield-alert", 18)} ${escapeHtml(ua.member)} — ${escapeHtml(ua.metric_value)}</strong><span class="meta-txt">${escapeHtml(ua.created_at || "")}</span></div>
+      <div class="row-between wrap"><strong>${window.iconSvg("shield-alert", 18)} ${escapeHtml(ua.member)} — ${escapeHtml(ua.metric_value)}</strong><span class="meta-txt">${escapeHtml(window.AM_I18N.formatDateTimeIN(ua.created_at))}</span></div>
       <p>${escapeHtml(isHi ? ua.message_hi : ua.message_en)}</p>
       <div class="row-gap wrap">
         <button class="btn btn-secondary" onclick="resolveCareAlert(${ua.id}, 'resolve')" type="button">${escapeHtml(t("care.resolve"))}</button>
@@ -1240,13 +1240,13 @@ function renderPlanTemplates() {
     <button type="button" class="tpl-card ${p.id === selectedMealPlanId ? 'selected' : ''}" onclick="selectMealTemplate('${escapeHtml(p.id)}')">
       <strong>${escapeHtml(isHi ? p.name_hi : p.name_en)}</strong>
       <span>${escapeHtml(isHi ? p.focus_hi : p.focus_en)}</span>
-      <span>${escapeHtml(isHi ? p.author_hi : p.author_en)} · ${escapeHtml(t("care.reviewed", { date: p.last_reviewed || "" }))} · ${escapeHtml(isHi ? p.who_for_hi : p.who_for_en)}</span>
+      <span>${escapeHtml(isHi ? p.author_hi : p.author_en)} · ${escapeHtml(t("care.reviewed", { date: window.AM_I18N.formatDateIN(p.last_reviewed) }))} · ${escapeHtml(isHi ? p.who_for_hi : p.who_for_en)}</span>
     </button>`).join("");
   document.getElementById("fitness-plan-templates-list").innerHTML = templates.fitness_plans.map((p) => `
     <button type="button" class="tpl-card ${p.id === selectedFitnessPlanId ? 'selected' : ''}" onclick="selectFitnessTemplate('${escapeHtml(p.id)}')">
       <strong>${escapeHtml(isHi ? p.name_hi : p.name_en)}</strong>
       <span>${escapeHtml(isHi ? p.focus_hi : p.focus_en)}</span>
-      <span>${escapeHtml(isHi ? p.author_hi : p.author_en)} · ${escapeHtml(t("care.reviewed", { date: p.last_reviewed || "" }))} · ${escapeHtml(isHi ? p.who_for_hi : p.who_for_en)}</span>
+      <span>${escapeHtml(isHi ? p.author_hi : p.author_en)} · ${escapeHtml(t("care.reviewed", { date: window.AM_I18N.formatDateIN(p.last_reviewed) }))} · ${escapeHtml(isHi ? p.who_for_hi : p.who_for_en)}</span>
     </button>`).join("");
 }
 
@@ -2471,7 +2471,7 @@ async function generateInviteLink() {
     lastGeneratedInvite = res;
     document.getElementById("generated-invite-box").style.display = "block";
     setText("generated-invite-code", res.code);
-    setText("generated-invite-exp", t("care.invite_exp", { ts: res.expires_at }));
+    setText("generated-invite-exp", t("care.invite_exp", { ts: window.AM_I18N.formatDateTimeIN(res.expires_at) }));
     showToast(t("toast.invite_ok"));
   } catch (err) { showToast(err.message); }
 }
@@ -2583,7 +2583,7 @@ async function exportHealthCsv() {
     const neutralized = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
     return `"${neutralized.replace(/"/g, '""')}"`;
   };
-  const rows = [["Date", "SleepHrs", "Recovery", "Strain", "Stress", "EnergyBank"], ...(dash.history_7d || []).map((d) => [d.date, d.sleep_hours, d.recovery_score, d.strain_score, d.stress_score, d.energy_bank])];
+  const rows = [["Date", "SleepHrs", "Recovery", "Strain", "Stress", "EnergyBank"], ...(dash.history_7d || []).map((d) => [window.AM_I18N.formatDateIN(d.date), d.sleep_hours, d.recovery_score, d.strain_score, d.stress_score, d.energy_bank])];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(safe).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `${dash.profile.name}-health.csv`;
@@ -2630,7 +2630,7 @@ async function loadPrivacySettings() {
     ? res.caregivers.map((c) => `<div class="list-row"><strong>${escapeHtml(c.full_name)}</strong><span class="meta-txt">${escapeHtml(c.email)}</span></div>`).join("")
     : `<p class="muted-txt">${escapeHtml(t("me.no_caregivers"))}</p>`;
   document.getElementById("privacy-access-log").innerHTML = (res.access_logs || []).length
-    ? res.access_logs.slice(0, 10).map((l) => `<div class="list-row"><span>${escapeHtml(l.viewer_name)} ${escapeHtml(l.action)}</span><span class="meta-txt">${escapeHtml(window.AM_I18N.formatIST(l.viewed_at))} IST</span></div>`).join("")
+    ? res.access_logs.slice(0, 10).map((l) => `<div class="list-row"><span>${escapeHtml(l.viewer_name)} ${escapeHtml(l.action)}</span><span class="meta-txt">${escapeHtml(window.AM_I18N.formatDateTimeIN(l.viewed_at))}</span></div>`).join("")
     : `<p class="muted-txt">${escapeHtml(t("me.no_logs"))}</p>`;
 }
 async function saveSharingPrefs() {

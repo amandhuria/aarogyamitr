@@ -100,6 +100,70 @@
     }
   }
 
+  function _parseUtcLike(val) {
+    const s = String(val || "").trim();
+    if (!s) return null;
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) {
+      const dLocal = new Date(s);
+      return Number.isNaN(dLocal.getTime()) ? null : { date: dLocal, isLocalOnly: true };
+    }
+    let clean = s.includes("T") ? s : s.replace(" ", "T");
+    if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(clean) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(clean)) {
+      clean += "Z";
+    }
+    const d = new Date(clean);
+    return Number.isNaN(d.getTime()) ? null : { date: d, isLocalOnly: false };
+  }
+
+  function formatDateIN(val) {
+    if (!val) return "";
+    const s = String(val).trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+    const parsed = _parseUtcLike(s);
+    if (!parsed) return s;
+    try {
+      return new Intl.DateTimeFormat("en-IN", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        timeZone: parsed.isLocalOnly ? undefined : "Asia/Kolkata"
+      }).format(parsed.date);
+    } catch (_) {
+      return s;
+    }
+  }
+
+  function formatShortDateIN(val) {
+    if (!val) return "";
+    const s = String(val).trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[3]}/${m[2]}`;
+    return formatDateIN(s);
+  }
+
+  function formatDateTimeIN(val) {
+    if (!val) return "";
+    const s = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return formatDateIN(s);
+    const parsed = _parseUtcLike(s);
+    if (!parsed) return s;
+    try {
+      const formatted = new Intl.DateTimeFormat("en-IN", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+        timeZone: parsed.isLocalOnly ? undefined : "Asia/Kolkata"
+      }).format(parsed.date);
+      return parsed.isLocalOnly ? formatted : `${formatted} IST`;
+    } catch (_) {
+      return s;
+    }
+  }
+
   window.AM_I18N = {
     init,
     setLanguage,
@@ -108,6 +172,9 @@
     getLang: () => currentLang,
     availableLanguages: () => REVIEWED_LANGS.slice(),
     formatIST: (isoStr) => formatTimeInZone(isoStr, "Asia/Kolkata"),
-    formatLocal: (isoStr) => formatTimeInZone(isoStr, undefined)
+    formatLocal: (isoStr) => formatTimeInZone(isoStr, undefined),
+    formatDateIN,
+    formatShortDateIN,
+    formatDateTimeIN
   };
 })();
